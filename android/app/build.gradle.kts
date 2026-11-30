@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "fr.louis.messagerie"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
