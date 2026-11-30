@@ -151,6 +151,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
   bool _busy = false;
   final Map<String, TextEditingController> _inputs = {};
   bool _cancelled = false;
+  bool _chooseManually = false;
 
   BridgeDef get b => widget.bridge;
   bool get _isPhone => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -176,7 +177,8 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
       final flows = List<Map<String, dynamic>>.from(r['flows'] ?? const []);
       flows.sort((x, y) => _score(y['id']).compareTo(_score(x['id'])));
       setState(() => _flows = flows);
-      if (flows.length == 1) _start(flows.first);
+      // moins de clics : on lance directement la méthode la plus simple (« Autre méthode » reste possible)
+      if (flows.isNotEmpty && !_chooseManually) _start(flows.first);
     } catch (e) {
       setState(() => _error = 'Impossible de joindre ${b.label} sur ton serveur.');
     }
@@ -228,9 +230,12 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
       final r = await store.api!.bridge(
           b.id, 'POST', '/v3/login/step/${Uri.encodeComponent(s['login_id'])}/${Uri.encodeComponent(s['step_id'])}/$type',
           body: body, timeout: timeout);
-      if (!_cancelled) _handle(r);
+      if (_cancelled) return;
+      // l'utilisateur a choisi une autre méthode entre-temps : on ignore, sauf si c'est connecté
+      if (r['type'] != 'complete' && _step?['step_id'] != s['step_id']) return;
+      _handle(r);
     } catch (e) {
-      if (!_cancelled) _fail(e);
+      if (!_cancelled && _step?['step_id'] == s['step_id']) _fail(e);
     }
   }
 
@@ -299,6 +304,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
                     setState(() {
                       _step = null;
                       _error = null;
+                      _chooseManually = true;
                     });
                     _loadFlows();
                   },
@@ -334,6 +340,21 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
       if (help == null && instructions.isNotEmpty) Text(instructions, textAlign: TextAlign.center),
       const SizedBox(height: 16),
     ];
+    if ((_flows?.length ?? 0) > 1) {
+      out.insert(
+          0,
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => setState(() {
+                _step = null;
+                _busy = false;
+                _chooseManually = true;
+              }),
+              child: const Text('Autre méthode'),
+            ),
+          ));
+    }
     switch (s['type']) {
       case 'user_input':
         final fields = List<Map<String, dynamic>>.from((s['user_input'] as Map)['fields'] ?? const []);

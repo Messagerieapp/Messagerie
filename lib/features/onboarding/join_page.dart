@@ -29,6 +29,8 @@ class _JoinPageState extends State<JoinPage> {
       final hs = p.getString('hs');
       if (_server.text.isEmpty && hs != null && mounted) setState(() => _server.text = hs);
     });
+    // moins de clics : l'appareil photo s'ouvre tout de suite (retour = taper le code)
+    if (_canScan) WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
   }
   final _name = TextEditingController();
   final _pass = TextEditingController();
