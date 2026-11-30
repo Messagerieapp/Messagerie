@@ -31,8 +31,8 @@ class _CookieLoginPageState extends State<CookieLoginPage> {
   @override
   void initState() {
     super.initState();
-    // on part d'une session vierge : pas de reste d'un ancien compte
-    CookieManager.instance().deleteAllCookies().whenComplete(() => setState(() => _ready = true));
+    // la session web est gardée : déjà connecté une fois → c'est immédiat (bouton « Autre compte » pour changer)
+    _ready = true;
   }
 
   @override
@@ -83,11 +83,20 @@ class _CookieLoginPageState extends State<CookieLoginPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text('Connexion ${widget.title}'),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await CookieManager.instance().deleteAllCookies();
+              await _web?.loadUrl(urlRequest: URLRequest(url: WebUri(_url)));
+            },
+            child: const Text('Autre compte'),
+          ),
+        ],
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(28),
           child: Padding(
             padding: EdgeInsets.only(bottom: 8),
-            child: Text('Connecte-toi : la page se fermera toute seule.', style: TextStyle(fontSize: 13)),
+            child: Text('Connecte-toi (tes mots de passe enregistrés sont proposés) : la page se ferme toute seule.', style: TextStyle(fontSize: 13)),
           ),
         ),
       ),
@@ -98,6 +107,9 @@ class _CookieLoginPageState extends State<CookieLoginPage> {
               initialSettings: InAppWebViewSettings(
                 userAgent: (ua == null || ua.isEmpty) ? null : ua,
                 javaScriptEnabled: true,
+                domStorageEnabled: true,
+                // le remplissage automatique d'Android (mots de passe enregistrés dans Google) marche dans cette page
+                saveFormData: true,
                 thirdPartyCookiesEnabled: true,
               ),
               onWebViewCreated: (c) {
