@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'core/app.dart';
 import 'features/auth/login_page.dart';
 import 'features/contacts/home_page.dart';
+import 'features/desktop/desktop.dart';
 import 'features/notifications/notifications.dart';
 
 // Organisation du code : une brique par fonction, dans lib/features/<fonction>/,
@@ -12,6 +13,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await store.restore();
   await Notifications.instance.init();
+  await Desktop.instance.init();
   runApp(const MessagerieApp());
 }
 

@@ -29,9 +29,13 @@ Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 [Files]
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[Tasks]
+Name: "startup"; Description: "Lancer Messagerie au démarrage de Windows (pour recevoir les notifications)"
+
 [Icons]
 Name: "{userprograms}\Messagerie"; Filename: "{app}\messagerie.exe"
 Name: "{userdesktop}\Messagerie"; Filename: "{app}\messagerie.exe"
+Name: "{userstartup}\Messagerie"; Filename: "{app}\messagerie.exe"; Tasks: startup
 
 [Run]
 Filename: "{app}\messagerie.exe"; Description: "Ouvrir Messagerie"; Flags: nowait postinstall skipifsilent

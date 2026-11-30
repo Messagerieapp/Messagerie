@@ -37,6 +37,11 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
+      - name: Compatibilité Android récent (module de connexion web)
+        run: |
+          for f in ${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/flutter_inappwebview_android-*/android/build.gradle; do
+            sed -i "s/proguard-android.txt/proguard-android-optimize.txt/g; s/lintOptions {/lint {/g" "$f"
+          done
       - name: Clé de signature (si le secret existe)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -61,6 +66,8 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release --build-number=${{ github.run_number }}
+        env:
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
       - shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Messagerie-Windows.zip
       - name: Installateur .exe

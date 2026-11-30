@@ -4,6 +4,7 @@ import '../../core/app.dart';
 import '../ai/ai_access_page.dart';
 import '../common/widgets.dart';
 import '../contacts/blocked_page.dart';
+import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
 import '../onboarding/members_page.dart';
@@ -182,6 +183,13 @@ class _SettingsPageState extends State<SettingsPage> {
             title: Text(store.myUserId ?? ''),
             subtitle: Text(store.api?.homeserver ?? ''),
           ),
+          if (Desktop.isWindows)
+            ListTile(
+              leading: const Icon(Icons.power_settings_new),
+              title: const Text('Quitter complètement'),
+              subtitle: const Text('Fermer la fenêtre garde Messagerie dans la barre des tâches pour tes notifications'),
+              onTap: () => Desktop.instance.quit(),
+            ),
           ListTile(
             leading: Icon(Icons.logout, color: scheme.error),
             title: Text('Se déconnecter', style: TextStyle(color: scheme.error)),
