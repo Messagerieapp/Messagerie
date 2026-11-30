@@ -516,6 +516,29 @@ class AppStore extends ChangeNotifier {
     await _saveContactsData();
   }
 
+  /// Regroupe plusieurs contacts (et toutes leurs identités) en un seul contact nommé.
+  /// Retourne la clé du contact obtenu.
+  Future<String> mergeContacts(List<String> keys, String name) async {
+    final selected = keys.map(contactByKey).whereType<Contact>().toList();
+    if (selected.isEmpty) return keys.first;
+    // On garde la clé d'un contact déjà créé à la main s'il y en a un, sinon on en crée une.
+    final key = selected.map((c) => c.key).firstWhere((k) => k.startsWith('contact:'),
+        orElse: () => 'contact:${DateTime.now().millisecondsSinceEpoch}');
+    for (final c in selected) {
+      for (final r in c.rooms) {
+        links[r.id] = key;
+      }
+      if (c.key != key) customNames.remove(c.key);
+    }
+    if (name.trim().isNotEmpty) {
+      customNames[key] = name.trim();
+    } else {
+      customNames.remove(key);
+    }
+    await _saveContactsData();
+    return key;
+  }
+
   Future<void> renameContact(String contactKey, String name) async {
     if (name.trim().isEmpty) {
       customNames.remove(contactKey);

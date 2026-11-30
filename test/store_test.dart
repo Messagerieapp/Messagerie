@@ -29,6 +29,17 @@ void main() {
     await s.linkRoom(loic.key, smsRoom.id);
     expect(s.contactByKey(loic.key)!.rooms.length, 3);
     expect(s.contacts.length, 2);
+    // regroupement de 2 contacts entiers en un contact nommé
+    final keys = s.contacts.map((c) => c.key).toList();
+    final merged = await s.mergeContacts(keys, 'Loïc');
+    expect(s.contacts.length, 1);
+    expect(s.contacts.first.key, merged);
+    expect(s.contacts.first.name, 'Loïc');
+    expect(s.contacts.first.rooms.length, 4);
+    // séparer une identité
+    await s.unlinkRoom(smsRoom.id);
+    expect(s.contacts.length, 2);
+    expect(s.contactByKey(merged)!.rooms.length, 3);
     await s.send(smsRoom, 'test');
     expect(smsRoom.timeline.last.pending, false);
     expect(smsRoom.timeline.last.failed, false);

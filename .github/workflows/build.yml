@@ -62,8 +62,8 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Messagerie 1.0.${{ github.run_number }}
+          tag_name: v1.1.${{ github.run_number }}
+          name: Messagerie 1.1.${{ github.run_number }}
           body: |
             Téléphone Android : télécharge Messagerie.apk et ouvre-le pour l'installer.
             PC Windows : télécharge Messagerie-Windows.zip, dézippe-le, lance messagerie.exe.

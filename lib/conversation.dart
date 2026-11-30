@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'main.dart' show store;
+import 'main.dart' show store, IdentityRow;
 import 'store.dart';
 import 'widgets.dart';
 
@@ -129,9 +129,8 @@ class _ConversationViewState extends State<ConversationView> {
               PopupMenuButton<String>(
                 onSelected: (v) => _menu(v, c),
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'link', child: Text('Ajouter un réseau à cette conversation')),
-                  if (c.rooms.length > 1)
-                    const PopupMenuItem(value: 'unlink', child: Text('Séparer un réseau')),
+                  const PopupMenuItem(value: 'identities', child: Text('Identités du contact')),
+                  const PopupMenuItem(value: 'link', child: Text('Ajouter une identité')),
                   const PopupMenuItem(value: 'rename', child: Text('Renommer')),
                 ],
               ),
@@ -246,17 +245,32 @@ class _ConversationViewState extends State<ConversationView> {
         if (room != null) {
           await store.linkRoom(c.key, room.id);
         }
-      case 'unlink':
+      case 'identities':
         final room = await showDialog<RoomInfo>(
           context: context,
-          builder: (ctx) => SimpleDialog(
-            title: const Text('Séparer quel réseau ?'),
-            children: [
-              for (final r in c.rooms)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.pop(ctx, r),
-                  child: Text(_roomLabel(c, r)),
-                ),
+          builder: (ctx) => AlertDialog(
+            title: Text('Identités de ${c.name}'),
+            content: SizedBox(
+              width: 380,
+              child: ListView(shrinkWrap: true, children: [
+                for (final r in c.rooms)
+                  IdentityRow(
+                    room: r,
+                    trailing: c.rooms.length > 1
+                        ? TextButton(onPressed: () => Navigator.pop(ctx, r), child: const Text('Séparer'))
+                        : null,
+                  ),
+              ]),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _menu('link', c);
+                },
+                child: const Text('Ajouter une identité'),
+              ),
+              FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fermer')),
             ],
           ),
         );

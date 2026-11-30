@@ -143,6 +143,30 @@ class _HomePageState extends State<HomePage> {
   String? _selected;
   String _query = '';
   Network? _filter;
+  final Set<String> _picked = {}; // contacts cochés pour un regroupement
+  bool _picking = false;
+
+  void _togglePick(String key) => setState(() {
+        if (!_picked.remove(key)) _picked.add(key);
+        if (_picked.isEmpty) _picking = false;
+      });
+
+  void _stopPicking() => setState(() {
+        _picking = false;
+        _picked.clear();
+      });
+
+  Future<void> _merge() async {
+    final contacts = _picked.map(store.contactByKey).whereType<Contact>().toList();
+    if (contacts.length < 2) return;
+    final key = await showDialog<String>(context: context, builder: (_) => MergeDialog(contacts: contacts));
+    if (key == null || !mounted) return;
+    _stopPicking();
+    final c = store.contactByKey(key);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${c?.name ?? 'Contact'} regroupe maintenant ${c?.rooms.length ?? ''} identités')));
+    if (MediaQuery.of(context).size.width >= 820) setState(() => _selected = key);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -182,9 +206,31 @@ class _HomePageState extends State<HomePage> {
 
   Widget _buildList(BuildContext context, List<Contact> contacts, bool wide) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: _picking
+          ? AppBar(
+              leading: IconButton(icon: const Icon(Icons.close), onPressed: _stopPicking),
+              title: Text(_picked.length < 2
+                  ? 'Choisis au moins 2 contacts'
+                  : '${_picked.length} contacts sélectionnés'),
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilledButton.icon(
+                    onPressed: _picked.length >= 2 ? _merge : null,
+                    icon: const Icon(Icons.merge_type),
+                    label: const Text('Regrouper'),
+                  ),
+                ),
+              ],
+            )
+          : AppBar(
         title: const Text('Messages'),
         actions: [
+          IconButton(
+            tooltip: 'Regrouper des identités en un seul contact',
+            icon: const Icon(Icons.group_add_outlined),
+            onPressed: () => setState(() => _picking = true),
+          ),
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'logout') store.logout();
@@ -255,8 +301,16 @@ class _HomePageState extends State<HomePage> {
                         return ContactTile(
                           contact: c,
                           selected: wide && c.key == _selected,
+                          picking: _picking,
+                          picked: _picked.contains(c.key),
+                          onLongPress: () => setState(() {
+                            _picking = true;
+                            _picked.add(c.key);
+                          }),
                           onTap: () {
-                            if (wide) {
+                            if (_picking) {
+                              _togglePick(c.key);
+                            } else if (wide) {
                               setState(() => _selected = c.key);
                             } else {
                               Navigator.of(context).push(MaterialPageRoute(
@@ -275,8 +329,18 @@ class _HomePageState extends State<HomePage> {
 class ContactTile extends StatelessWidget {
   final Contact contact;
   final bool selected;
+  final bool picking;
+  final bool picked;
   final VoidCallback onTap;
-  const ContactTile({super.key, required this.contact, required this.onTap, this.selected = false});
+  final VoidCallback? onLongPress;
+  const ContactTile(
+      {super.key,
+      required this.contact,
+      required this.onTap,
+      this.onLongPress,
+      this.selected = false,
+      this.picking = false,
+      this.picked = false});
 
   @override
   Widget build(BuildContext context) {
@@ -286,9 +350,15 @@ class ContactTile extends StatelessWidget {
     final networks = contact.rooms.map(store.networkOf).whereType<Network>().toSet();
     final unread = contact.unread;
     return ListTile(
-      selected: selected,
+      selected: selected || picked,
       onTap: onTap,
-      leading: ContactAvatar(name: contact.name, networks: networks),
+      onLongPress: onLongPress,
+      leading: picking
+          ? SizedBox(
+              width: 52,
+              child: Checkbox(value: picked, onChanged: (_) => onTap()),
+            )
+          : ContactAvatar(name: contact.name, networks: networks),
       title: Text(contact.name,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -321,6 +391,90 @@ class ContactTile extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Fenêtre de regroupement : nom du contact + aperçu des identités réunies.
+class MergeDialog extends StatefulWidget {
+  final List<Contact> contacts;
+  const MergeDialog({super.key, required this.contacts});
+  @override
+  State<MergeDialog> createState() => _MergeDialogState();
+}
+
+class _MergeDialogState extends State<MergeDialog> {
+  late final TextEditingController _name = TextEditingController(text: _suggestName());
+  bool _busy = false;
+
+  String _suggestName() {
+    final names = widget.contacts.map((c) => c.name).toList();
+    final real = names.where((n) => !RegExp(r'^[+\d\s().-]+$').hasMatch(n)).toList();
+    if (real.isEmpty) return names.first;
+    return real.firstWhere((n) => n.runes.any((r) => r > 127), orElse: () => real.first);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rooms = [for (final c in widget.contacts) ...c.rooms];
+    return AlertDialog(
+      title: const Text('Regrouper en un seul contact'),
+      content: SizedBox(
+        width: 380,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(
+            controller: _name,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Nom du contact', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 16),
+          Text('Identités réunies (${rooms.length})', style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 260),
+            child: ListView(shrinkWrap: true, children: [
+              for (final r in rooms) IdentityRow(room: r),
+            ]),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Annuler')),
+        FilledButton(
+          onPressed: _busy
+              ? null
+              : () async {
+                  setState(() => _busy = true);
+                  final nav = Navigator.of(context);
+                  try {
+                    final key = await store.mergeContacts(widget.contacts.map((c) => c.key).toList(), _name.text);
+                    nav.pop(key);
+                  } catch (e) {
+                    if (mounted) setState(() => _busy = false);
+                  }
+                },
+          child: const Text('Regrouper'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Une ligne « identité » : réseau en couleur + nom sur ce réseau.
+class IdentityRow extends StatelessWidget {
+  final RoomInfo room;
+  final Widget? trailing;
+  const IdentityRow({super.key, required this.room, this.trailing});
+  @override
+  Widget build(BuildContext context) {
+    final net = store.networkOf(room) ?? Network.matrix;
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: CircleAvatar(radius: 16, backgroundColor: net.color, child: Icon(net.icon, color: Colors.white, size: 16)),
+      title: Text(store.roomName(room), maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(net.label, style: TextStyle(color: net.color, fontWeight: FontWeight.w600)),
+      trailing: trailing,
     );
   }
 }
