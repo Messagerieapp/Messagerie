@@ -1,14 +1,24 @@
 name: Compiler l'appli
 
+# Compilation seulement quand on publie une version (étiquette v2.0.0, v2.0.1…) : pas à chaque modification.
 on:
   push:
-    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   android:
     runs-on: ubuntu-latest
     steps:
@@ -17,9 +27,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.50.1
           cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
@@ -43,6 +55,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.50.1
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release --build-number=${{ github.run_number }}
@@ -54,6 +67,7 @@ jobs:
           path: Messagerie-Windows.zip
 
   release:
+    if: startsWith(github.ref, 'refs/tags/')
     needs: [android, windows]
     runs-on: ubuntu-latest
     steps:
@@ -62,10 +76,11 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.${{ github.run_number }}
-          name: Messagerie 1.1.${{ github.run_number }}
+          tag_name: ${{ github.ref_name }}
+          name: Messagerie ${{ github.ref_name }}
           body: |
             Téléphone Android : télécharge Messagerie.apk et ouvre-le pour l'installer.
+            (Si Android refuse la mise à jour, désinstalle d'abord l'ancienne Messagerie : tes messages restent sur ton serveur.)
             PC Windows : télécharge Messagerie-Windows.zip, dézippe-le, lance messagerie.exe.
           files: |
             Messagerie.apk

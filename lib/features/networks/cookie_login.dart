@@ -1,0 +1,111 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+
+/// Page web de connexion (Messenger, Instagram, Google) : on se connecte normalement,
+/// et l'appli récupère toute seule les cookies dont la passerelle a besoin.
+/// Plus besoin de F12 ni de copier des cookies à la main.
+class CookieLoginPage extends StatefulWidget {
+  final String title;
+  final Map<String, dynamic> params; // url, user_agent, fields[{id, required, sources[{type, name, cookie_domain}]}]
+  const CookieLoginPage({super.key, required this.title, required this.params});
+
+  static bool get supported =>
+      !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.windows);
+
+  @override
+  State<CookieLoginPage> createState() => _CookieLoginPageState();
+}
+
+class _CookieLoginPageState extends State<CookieLoginPage> {
+  InAppWebViewController? _web;
+  Timer? _poll;
+  bool _done = false;
+  bool _ready = false;
+
+  String get _url => widget.params['url'].toString();
+  List<Map<String, dynamic>> get _fields => List<Map<String, dynamic>>.from(widget.params['fields'] ?? const []);
+
+  @override
+  void initState() {
+    super.initState();
+    // on part d'une session vierge : pas de reste d'un ancien compte
+    CookieManager.instance().deleteAllCookies().whenComplete(() => setState(() => _ready = true));
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    if (_done || _web == null) return;
+    final values = <String, String>{};
+    final cache = <String, List<Cookie>>{};
+    for (final f in _fields) {
+      String? v;
+      for (final src in List<Map<String, dynamic>>.from(f['sources'] ?? const [])) {
+        final name = src['name']?.toString();
+        if (name == null) continue;
+        if (src['type'] == 'cookie') {
+          var domain = (src['cookie_domain'] ?? Uri.parse(_url).host).toString();
+          if (domain.startsWith('.')) domain = domain.substring(1);
+          final cookies = cache[domain] ??= await CookieManager.instance().getCookies(url: WebUri('https://$domain/'));
+          for (final c in cookies) {
+            if (c.name == name && '${c.value}'.isNotEmpty) v = '${c.value}';
+          }
+        } else if (src['type'] == 'local_storage') {
+          final r = await _web!.evaluateJavascript(source: 'window.localStorage.getItem(${_js(name)})');
+          if (r != null && '$r'.isNotEmpty && '$r' != 'null') v = '$r';
+        }
+        if (v != null) break;
+      }
+      if (v != null) {
+        values[f['id'].toString()] = v;
+      } else if (f['required'] == true) {
+        return; // pas encore connecté
+      }
+    }
+    if (values.isEmpty) return;
+    _done = true;
+    _poll?.cancel();
+    if (mounted) Navigator.pop(context, values);
+  }
+
+  String _js(String s) => "'${s.replaceAll(r'\', r'\\').replaceAll("'", r"\'")}'";
+
+  @override
+  Widget build(BuildContext context) {
+    final ua = widget.params['user_agent']?.toString();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Connexion ${widget.title}'),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(28),
+          child: Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text('Connecte-toi : la page se fermera toute seule.', style: TextStyle(fontSize: 13)),
+          ),
+        ),
+      ),
+      body: !_ready
+          ? const Center(child: CircularProgressIndicator())
+          : InAppWebView(
+              initialUrlRequest: URLRequest(url: WebUri(_url)),
+              initialSettings: InAppWebViewSettings(
+                userAgent: (ua == null || ua.isEmpty) ? null : ua,
+                javaScriptEnabled: true,
+                thirdPartyCookiesEnabled: true,
+              ),
+              onWebViewCreated: (c) {
+                _web = c;
+                _poll = Timer.periodic(const Duration(seconds: 2), (_) => _check());
+              },
+              onLoadStop: (c, u) => _check(),
+            ),
+    );
+  }
+}

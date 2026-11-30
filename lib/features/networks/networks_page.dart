@@ -1,0 +1,423 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../../core/app.dart';
+import '../../core/models.dart';
+import '../common/widgets.dart';
+import 'cookie_login.dart';
+
+/// Une passerelle de ton serveur (WhatsApp, Messenger…).
+class BridgeDef {
+  final String id; // nom dans l'adresse /_bridge/<id>/
+  final Network network;
+  final String label;
+  const BridgeDef(this.id, this.network, this.label);
+}
+
+const bridges = [
+  BridgeDef('whatsapp', Network.whatsapp, 'WhatsApp'),
+  BridgeDef('meta', Network.messenger, 'Messenger'),
+  BridgeDef('instagram', Network.instagram, 'Instagram'),
+  BridgeDef('gmessages', Network.sms, 'SMS (Google Messages)'),
+];
+
+/// « Mes réseaux » : voir ce qui est connecté et connecter un réseau en quelques touches.
+class NetworksPage extends StatefulWidget {
+  final bool firstRun;
+  const NetworksPage({super.key, this.firstRun = false});
+  @override
+  State<NetworksPage> createState() => _NetworksPageState();
+}
+
+class _NetworksPageState extends State<NetworksPage> {
+  final Map<String, List<Map<String, dynamic>>?> _logins = {};
+  final Map<String, bool> _unavailable = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    await Future.wait(bridges.map((b) async {
+      try {
+        final r = await store.api!.bridge(b.id, 'GET', '/v3/whoami');
+        _logins[b.id] = List<Map<String, dynamic>>.from(r['logins'] ?? const []);
+        _unavailable[b.id] = false;
+      } catch (_) {
+        _logins[b.id] = const [];
+        _unavailable[b.id] = true;
+      }
+      if (mounted) setState(() {});
+    }));
+  }
+
+  Future<void> _connect(BridgeDef b) async {
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => ConnectFlowPage(bridge: b)));
+    if (ok == true && mounted) toast(context, '${b.label} connecté ! Tes conversations arrivent.');
+    _refresh();
+  }
+
+  Future<void> _disconnect(BridgeDef b, Map<String, dynamic> login) async {
+    final ok = await confirm(context, 'Déconnecter ${b.label} ?',
+        'Tu ne recevras plus tes messages ${b.label} ici. Tes anciennes conversations restent.', ok: 'Déconnecter');
+    if (!ok) return;
+    try {
+      await store.api!.bridge(b.id, 'POST', '/v3/logout/${Uri.encodeComponent(login['id'].toString())}');
+    } catch (_) {
+      if (mounted) toast(context, 'Déconnexion impossible');
+    }
+    _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.firstRun ? 'Bienvenue !' : 'Mes réseaux')),
+      body: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
+        if (widget.firstRun)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: Text('Connecte les messageries que tu utilises. Tu pourras en ajouter d\'autres plus tard dans Réglages → Mes réseaux.',
+                style: TextStyle(fontSize: 16)),
+          ),
+        for (final b in bridges) _tile(b),
+        if (widget.firstRun)
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Terminé')),
+          ),
+      ]),
+    );
+  }
+
+  Widget _tile(BridgeDef b) {
+    final logins = _logins[b.id];
+    final unavailable = _unavailable[b.id] == true;
+    final connected = logins != null && logins.isNotEmpty;
+    String subtitle;
+    if (logins == null) {
+      subtitle = 'Vérification…';
+    } else if (unavailable) {
+      subtitle = 'Pas disponible sur ce serveur pour l\'instant';
+    } else if (connected) {
+      subtitle = logins
+          .map((l) {
+            final st = (l['state'] as Map?)?['state_event']?.toString() ?? '';
+            final ok = st.isEmpty || st == 'CONNECTED' || st == 'CONNECTING' || st == 'BACKFILLING';
+            return '${l['name'] ?? 'Connecté'}${ok ? '' : ' · à reconnecter'}';
+          })
+          .join(', ');
+    } else {
+      subtitle = 'Pas connecté';
+    }
+    return ListTile(
+      leading: CircleAvatar(backgroundColor: b.network.color, child: Icon(b.network.icon, color: Colors.white)),
+      title: Text(b.label),
+      subtitle: Text(subtitle),
+      trailing: logins == null || unavailable
+          ? null
+          : connected
+              ? PopupMenuButton<String>(
+                  icon: const Icon(Icons.check_circle, color: Colors.green),
+                  onSelected: (v) => v == 'add' ? _connect(b) : _disconnect(b, logins.first),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'add', child: Text('Reconnecter / ajouter un compte')),
+                    PopupMenuItem(value: 'out', child: Text('Déconnecter')),
+                  ],
+                )
+              : FilledButton(onPressed: () => _connect(b), child: const Text('Connecter')),
+      onTap: logins == null || unavailable ? null : () => _connect(b),
+    );
+  }
+}
+
+/// Déroulé d'une connexion, piloté par la passerelle : formulaire, QR code, code à taper, ou page web.
+class ConnectFlowPage extends StatefulWidget {
+  final BridgeDef bridge;
+  const ConnectFlowPage({super.key, required this.bridge});
+  @override
+  State<ConnectFlowPage> createState() => _ConnectFlowPageState();
+}
+
+class _ConnectFlowPageState extends State<ConnectFlowPage> {
+  List<Map<String, dynamic>>? _flows;
+  Map<String, dynamic>? _step;
+  String? _error;
+  bool _busy = false;
+  final Map<String, TextEditingController> _inputs = {};
+  bool _cancelled = false;
+
+  BridgeDef get b => widget.bridge;
+  bool get _isPhone => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFlows();
+  }
+
+  @override
+  void dispose() {
+    _cancelled = true;
+    for (final c in _inputs.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadFlows() async {
+    try {
+      final r = await store.api!.bridge(b.id, 'GET', '/v3/login/flows');
+      final flows = List<Map<String, dynamic>>.from(r['flows'] ?? const []);
+      flows.sort((x, y) => _score(y['id']).compareTo(_score(x['id'])));
+      setState(() => _flows = flows);
+      if (flows.length == 1) _start(flows.first);
+    } catch (e) {
+      setState(() => _error = 'Impossible de joindre ${b.label} sur ton serveur.');
+    }
+  }
+
+  /// Le mode le plus simple d'abord, selon l'appareil.
+  int _score(Object? id) {
+    final s = id.toString();
+    if (b.id == 'whatsapp') return s == (_isPhone ? 'phone' : 'qr') ? 2 : 1;
+    if (b.id == 'gmessages') return s == 'google' ? 2 : 1; // le QR se scanne avec le téléphone : impossible sur lui-même
+    if (b.id == 'meta') return s == 'messenger' ? 3 : (s.contains('facebook') ? 2 : 1);
+    if (b.id == 'instagram') return s == 'instagram' ? 2 : 1;
+    return 0;
+  }
+
+  String _flowLabel(Map<String, dynamic> f) {
+    final id = f['id'].toString();
+    return switch (id) {
+      'phone' => 'Avec mon numéro de téléphone (recommandé sur ce téléphone)',
+      'qr' => b.id == 'gmessages' ? 'En scannant un QR code avec Messages' : 'En scannant un QR code',
+      'google' => 'Avec mon compte Google (recommandé)',
+      'messenger' => 'Avec mon compte Messenger',
+      'facebook' || 'facebook-native' => 'Avec mon compte Facebook',
+      'instagram' => 'Avec mon compte Instagram',
+      _ => f['name']?.toString() ?? id,
+    };
+  }
+
+  Future<void> _start(Map<String, dynamic> flow) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final r = await store.api!.bridge(b.id, 'POST', '/v3/login/start/${Uri.encodeComponent(flow['id'].toString())}');
+      _handle(r);
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  Future<void> _submit(String type, Map<String, dynamic> body, {Duration timeout = const Duration(seconds: 40)}) async {
+    final s = _step!;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final r = await store.api!.bridge(
+          b.id, 'POST', '/v3/login/step/${Uri.encodeComponent(s['login_id'])}/${Uri.encodeComponent(s['step_id'])}/$type',
+          body: body, timeout: timeout);
+      if (!_cancelled) _handle(r);
+    } catch (e) {
+      if (!_cancelled) _fail(e);
+    }
+  }
+
+  void _fail(Object e) {
+    final s = e.toString();
+    setState(() {
+      _busy = false;
+      _error = s.contains('Timeout') || s.contains('timed out')
+          ? 'Trop long : recommence.'
+          : 'La connexion a échoué. Réessaie.\n(${s.length > 160 ? s.substring(0, 160) : s})';
+    });
+  }
+
+  void _handle(Map<String, dynamic> r) {
+    final type = r['type'];
+    if (type == 'complete') {
+      if (mounted) Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      _step = r;
+      _busy = false;
+    });
+    if (type == 'display_and_wait') {
+      // on attend que l'utilisateur ait scanné / tapé le code : la passerelle répond quand c'est fait
+      _submit('display_and_wait', const {}, timeout: const Duration(minutes: 3));
+    } else if (type == 'cookies') {
+      _openWeb();
+    }
+  }
+
+  Future<void> _openWeb() async {
+    final params = Map<String, dynamic>.from(_step!['cookies'] as Map);
+    if (!CookieLoginPage.supported) {
+      setState(() => _error = 'Cette connexion se fait depuis le téléphone ou le PC (pas depuis le navigateur).');
+      return;
+    }
+    final values = await Navigator.of(context).push<Map<String, String>>(MaterialPageRoute(
+      builder: (_) => CookieLoginPage(title: b.label, params: params),
+    ));
+    if (values == null) {
+      if (mounted) Navigator.pop(context, false);
+      return;
+    }
+    _submit('cookies', values);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Connecter ${b.label}')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: ListView(padding: const EdgeInsets.all(24), children: [
+            CircleAvatar(
+                radius: 32, backgroundColor: b.network.color, child: Icon(b.network.icon, color: Colors.white, size: 32)),
+            const SizedBox(height: 20),
+            ..._body(),
+            if (_error != null) ...[
+              const SizedBox(height: 16),
+              Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                  onPressed: () {
+                    setState(() {
+                      _step = null;
+                      _error = null;
+                    });
+                    _loadFlows();
+                  },
+                  child: const Text('Recommencer')),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _body() {
+    final s = _step;
+    if (s == null) {
+      final flows = _flows;
+      if (flows == null || _busy) return [const Center(child: CircularProgressIndicator())];
+      return [
+        const Text('Comment veux-tu te connecter ?', textAlign: TextAlign.center, style: TextStyle(fontSize: 17)),
+        const SizedBox(height: 12),
+        for (final (i, f) in flows.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: i == 0
+                ? FilledButton(onPressed: () => _start(f), child: Padding(padding: const EdgeInsets.all(10), child: Text(_flowLabel(f))))
+                : OutlinedButton(onPressed: () => _start(f), child: Padding(padding: const EdgeInsets.all(10), child: Text(_flowLabel(f)))),
+          ),
+      ];
+    }
+    final instructions = (s['instructions'] as String?) ?? '';
+    final help = _help(s);
+    final out = <Widget>[
+      if (help != null) Text(help, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
+      if (help == null && instructions.isNotEmpty) Text(instructions, textAlign: TextAlign.center),
+      const SizedBox(height: 16),
+    ];
+    switch (s['type']) {
+      case 'user_input':
+        final fields = List<Map<String, dynamic>>.from((s['user_input'] as Map)['fields'] ?? const []);
+        for (final f in fields) {
+          final c = _inputs.putIfAbsent(f['id'].toString(), () => TextEditingController());
+          out.add(Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: TextField(
+              controller: c,
+              obscureText: f['type'] == 'password',
+              keyboardType: f['type'] == 'phone_number' ? TextInputType.phone : null,
+              decoration: InputDecoration(
+                labelText: f['type'] == 'phone_number' ? 'Ton numéro (ex. +33 6 12 34 56 78)' : (f['name'] ?? f['id']).toString(),
+                helperText: f['type'] == 'phone_number' ? null : f['description']?.toString(),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ));
+        }
+        out.add(FilledButton(
+          onPressed: _busy
+              ? null
+              : () => _submit('user_input', {
+                    for (final f in fields)
+                      f['id'].toString(): f['type'] == 'phone_number'
+                          ? _inputs[f['id'].toString()]!.text.replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^0'), '+33')
+                          : _inputs[f['id'].toString()]!.text.trim(),
+                  }),
+          child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: _busy
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Continuer')),
+        ));
+      case 'display_and_wait':
+        final d = Map<String, dynamic>.from(s['display_and_wait'] as Map);
+        final data = d['data']?.toString() ?? '';
+        if (d['type'] == 'qr') {
+          out.add(Center(
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+              child: QrImageView(data: data, size: 260, backgroundColor: Colors.white),
+            ),
+          ));
+        } else if (d['type'] == 'code' || d['type'] == 'emoji') {
+          out.add(SelectableText(data,
+              textAlign: TextAlign.center, style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: 4)));
+        }
+        out.add(const SizedBox(height: 20));
+        out.add(const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 10),
+          Text('En attente…'),
+        ]));
+      case 'cookies':
+        out.add(_busy
+            ? const Center(child: CircularProgressIndicator())
+            : FilledButton(onPressed: _openWeb, child: const Text('Ouvrir la page de connexion')));
+    }
+    return out;
+  }
+
+  /// Des explications simples, en français, pour les étapes connues.
+  String? _help(Map<String, dynamic> s) {
+    final d = s['display_and_wait'] as Map?;
+    if (b.id == 'whatsapp' && s['type'] == 'user_input') {
+      return 'Écris le numéro de téléphone de ton compte WhatsApp.';
+    }
+    if (b.id == 'whatsapp' && d?['type'] == 'code') {
+      return 'Dans WhatsApp : ⋮ → Appareils connectés → Connecter un appareil → « Lier avec le numéro de téléphone à la place », puis tape ce code :';
+    }
+    if (b.id == 'whatsapp' && d?['type'] == 'qr') {
+      return 'Sur ton téléphone, dans WhatsApp : ⋮ → Appareils connectés → Connecter un appareil, puis scanne ce QR code.';
+    }
+    if (b.id == 'gmessages' && d?['type'] == 'qr') {
+      return 'Sur ton téléphone, dans Messages : photo de profil → Messages pour le Web → Scanner le code QR.';
+    }
+    if (b.id == 'gmessages' && d?['type'] == 'emoji') {
+      return 'Sur ton téléphone, touche cet emoji dans l\'appli Messages :';
+    }
+    if (s['type'] == 'cookies') {
+      return 'Une page ${b.label} va s\'ouvrir : connecte-toi normalement. L\'appli récupère la connexion toute seule.';
+    }
+    return null;
+  }
+}

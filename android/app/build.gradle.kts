@@ -10,6 +10,7 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -36,9 +37,9 @@ android {
         if (releaseKeystore.exists()) {
             create("release") {
                 storeFile = releaseKeystore
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "messagerie-louis"
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 keyAlias = "messagerie"
-                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "messagerie-louis"
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
             }
         }
     }
@@ -58,4 +59,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

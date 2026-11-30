@@ -1,0 +1,220 @@
+import 'package:flutter/material.dart';
+
+/// Les réseaux reliés par les passerelles du serveur.
+enum Network { whatsapp, messenger, instagram, sms, matrix }
+
+extension NetworkInfo on Network {
+  String get label => switch (this) {
+        Network.whatsapp => 'WhatsApp',
+        Network.messenger => 'Messenger',
+        Network.instagram => 'Instagram',
+        Network.sms => 'SMS',
+        Network.matrix => 'Matrix',
+      };
+  Color get color => switch (this) {
+        Network.whatsapp => const Color(0xFF25D366),
+        Network.messenger => const Color(0xFF0A7CFF),
+        Network.instagram => const Color(0xFFD62976),
+        Network.sms => const Color(0xFF8E8E93),
+        Network.matrix => const Color(0xFF6B4FBB),
+      };
+  IconData get icon => switch (this) {
+        Network.whatsapp => Icons.phone_in_talk_rounded,
+        Network.messenger => Icons.bolt_rounded,
+        Network.instagram => Icons.camera_alt_rounded,
+        Network.sms => Icons.sms_rounded,
+        Network.matrix => Icons.forum_rounded,
+      };
+}
+
+class Msg {
+  String eventId;
+  final String roomId;
+  final String sender;
+  final int ts;
+  String body;
+  final String msgtype; // m.text, m.image, m.audio, m.video, m.file, m.notice...
+  final String? mxc;
+  final String? mimetype;
+  final int? durationMs;
+  final bool voice;
+  final String? replyTo;
+  final bool mine;
+  bool pending;
+  bool failed;
+  bool deleted;
+  bool edited;
+  final String? txnId;
+
+  Msg({
+    required this.eventId,
+    required this.roomId,
+    required this.sender,
+    required this.ts,
+    required this.body,
+    required this.msgtype,
+    this.mxc,
+    this.mimetype,
+    this.durationMs,
+    this.voice = false,
+    this.replyTo,
+    required this.mine,
+    this.pending = false,
+    this.failed = false,
+    this.deleted = false,
+    this.edited = false,
+    this.txnId,
+  });
+
+  bool get isImage => msgtype == 'm.image';
+  bool get isAudio => msgtype == 'm.audio';
+
+  Map<String, dynamic> toJson() => {
+        'e': eventId,
+        'r': roomId,
+        's': sender,
+        't': ts,
+        'b': body,
+        'm': msgtype,
+        if (mxc != null) 'x': mxc,
+        if (mimetype != null) 'mt': mimetype,
+        if (durationMs != null) 'd': durationMs,
+        if (voice) 'v': 1,
+        if (replyTo != null) 'rt': replyTo,
+        'me': mine ? 1 : 0,
+        if (deleted) 'del': 1,
+        if (edited) 'ed': 1,
+      };
+
+  static Msg fromJson(Map<String, dynamic> j) => Msg(
+        eventId: j['e'],
+        roomId: j['r'],
+        sender: j['s'],
+        ts: j['t'],
+        body: j['b'],
+        msgtype: j['m'],
+        mxc: j['x'],
+        mimetype: j['mt'],
+        durationMs: j['d'],
+        voice: j['v'] == 1,
+        replyTo: j['rt'],
+        mine: j['me'] == 1,
+        deleted: j['del'] == 1,
+        edited: j['ed'] == 1,
+      );
+}
+
+/// Une réaction (emoji) posée sur un message.
+class Reaction {
+  final String targetId;
+  final String key;
+  final String sender;
+  Reaction(this.targetId, this.key, this.sender);
+}
+
+class RoomInfo {
+  final String id;
+  String? explicitName;
+  String? canonicalAlias;
+  String? avatarMxc;
+  List<String> heroes = [];
+  int joinedCount = 0;
+  final Map<String, String> displayNames = {};
+  final Map<String, String> memberAvatars = {};
+  final Set<String> knownMembers = {};
+  String? bridgeProtocol;
+  int unread = 0;
+  List<Msg> timeline = [];
+  String? prevBatch;
+  bool hasMoreHistory = true;
+  bool loadingHistory = false;
+
+  /// id de l'évènement réaction -> réaction ; sert aussi à retirer une réaction supprimée.
+  final Map<String, Reaction> reactions = {};
+
+  RoomInfo(this.id);
+
+  int get lastTs => timeline.isEmpty ? 0 : timeline.last.ts;
+
+  /// Réactions d'un message : emoji -> {expéditeur -> id de la réaction}.
+  Map<String, Map<String, String>> reactionsFor(String eventId) {
+    final out = <String, Map<String, String>>{};
+    reactions.forEach((rid, r) {
+      if (r.targetId == eventId) (out[r.key] ??= {})[r.sender] = rid;
+    });
+    return out;
+  }
+
+  Msg? findMsg(String eventId) {
+    for (final m in timeline) {
+      if (m.eventId == eventId) return m;
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        if (explicitName != null) 'n': explicitName,
+        if (canonicalAlias != null) 'a': canonicalAlias,
+        if (avatarMxc != null) 'av': avatarMxc,
+        'h': heroes,
+        'j': joinedCount,
+        'dn': displayNames,
+        'ma': memberAvatars,
+        'km': knownMembers.toList(),
+        if (bridgeProtocol != null) 'bp': bridgeProtocol,
+        'u': unread,
+        if (prevBatch != null) 'pb': prevBatch,
+        'tl': timeline.where((m) => !m.pending && !m.failed).toList().reversed.take(60).toList().reversed
+            .map((m) => m.toJson())
+            .toList(),
+        're': {for (final e in reactions.entries) e.key: [e.value.targetId, e.value.key, e.value.sender]},
+      };
+
+  static RoomInfo fromJson(Map<String, dynamic> j) {
+    final r = RoomInfo(j['id'])
+      ..explicitName = j['n']
+      ..canonicalAlias = j['a']
+      ..avatarMxc = j['av']
+      ..heroes = List<String>.from(j['h'] ?? const [])
+      ..joinedCount = j['j'] ?? 0
+      ..bridgeProtocol = j['bp']
+      ..unread = j['u'] ?? 0
+      ..prevBatch = j['pb'];
+    r.displayNames.addAll(Map<String, String>.from(j['dn'] ?? const {}));
+    r.memberAvatars.addAll(Map<String, String>.from(j['ma'] ?? const {}));
+    r.knownMembers.addAll(List<String>.from(j['km'] ?? const []));
+    r.timeline = [for (final m in (j['tl'] as List? ?? const [])) Msg.fromJson(Map<String, dynamic>.from(m))];
+    (j['re'] as Map? ?? const {}).forEach((k, v) {
+      final l = List<String>.from(v);
+      r.reactions[k] = Reaction(l[0], l[1], l[2]);
+    });
+    return r;
+  }
+}
+
+/// Une personne (ou un groupe) qui regroupe plusieurs identités (une par réseau).
+class Contact {
+  final String key;
+  String name;
+  final List<RoomInfo> rooms = [];
+  Contact(this.key, this.name);
+
+  int get lastTs => rooms.fold(0, (m, r) => r.lastTs > m ? r.lastTs : m);
+  int get unread => rooms.fold(0, (s, r) => s + r.unread);
+  Msg? get lastMsg {
+    Msg? best;
+    for (final r in rooms) {
+      if (r.timeline.isNotEmpty && (best == null || r.timeline.last.ts > best.ts)) best = r.timeline.last;
+    }
+    return best;
+  }
+}
+
+/// Suggestion « ces deux contacts semblent être la même personne ».
+class MergeSuggestion {
+  final Contact a;
+  final Contact b;
+  MergeSuggestion(this.a, this.b);
+  String get id => ([a.key, b.key]..sort()).join('|');
+}

@@ -1,0 +1,161 @@
+import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/app.dart';
+import '../common/widgets.dart';
+import '../emoji/emoji_panel.dart';
+
+enum MessageAction { reply, copy, delete }
+
+/// Appui long sur un message, façon iMessage : réactions rapides en haut, actions en dessous.
+Future<void> showMessageActions(
+  BuildContext context, {
+  required Msg msg,
+  required Network network,
+  required VoidCallback onReply,
+}) async {
+  final action = await showGeneralDialog<Object>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Fermer',
+    barrierColor: Colors.black.withValues(alpha: 0.35),
+    transitionDuration: const Duration(milliseconds: 160),
+    transitionBuilder: (ctx, a, _, child) => FadeTransition(
+      opacity: a,
+      child: ScaleTransition(scale: Tween(begin: 0.94, end: 1.0).animate(a), child: child),
+    ),
+    pageBuilder: (ctx, _, _) => _ActionsSheet(msg: msg, network: network),
+  );
+  if (!context.mounted || action == null) return;
+  if (action is String) {
+    await store.toggleReaction(msg, action);
+    return;
+  }
+  switch (action as MessageAction) {
+    case MessageAction.reply:
+      onReply();
+    case MessageAction.copy:
+      await Clipboard.setData(ClipboardData(text: msg.body));
+      if (context.mounted) toast(context, 'Copié');
+    case MessageAction.delete:
+      final ok = await confirm(context, 'Supprimer ce message ?', 'Il sera supprimé pour toi et pour la personne, si le réseau le permet.',
+          ok: 'Supprimer', danger: true);
+      if (ok) await store.deleteMessage(msg);
+  }
+}
+
+class _ActionsSheet extends StatefulWidget {
+  final Msg msg;
+  final Network network;
+  const _ActionsSheet({required this.msg, required this.network});
+  @override
+  State<_ActionsSheet> createState() => _ActionsSheetState();
+}
+
+class _ActionsSheetState extends State<_ActionsSheet> {
+  bool _more = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final msg = widget.msg;
+    final room = store.rooms[msg.roomId];
+    final mineReactions = room == null
+        ? <String>{}
+        : room.reactionsFor(msg.eventId).entries.where((e) => e.value.containsKey(store.myUserId)).map((e) => e.key).toSet();
+    final canReact = !msg.eventId.startsWith('local-') && !msg.deleted;
+    return SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (canReact)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: scheme.surface,
+                    borderRadius: BorderRadius.circular(30),
+                    boxShadow: const [BoxShadow(blurRadius: 16, color: Colors.black26)],
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    for (final e in quickReactions)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(22),
+                        onTap: () => Navigator.pop(context, e),
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: mineReactions.contains(e)
+                              ? BoxDecoration(color: widget.network.color.withValues(alpha: 0.25), shape: BoxShape.circle)
+                              : null,
+                          child: Text(e, style: const TextStyle(fontSize: 28)),
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: 'Plus d\'emojis',
+                      icon: const Icon(Icons.add_reaction_outlined),
+                      onPressed: () => setState(() => _more = !_more),
+                    ),
+                  ]),
+                ),
+              if (_more)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: SizedBox(
+                    height: 300,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: EmojiPicker(
+                        onEmojiSelected: (_, emoji) => Navigator.pop(context, emoji.emoji),
+                        config: Config(
+                          height: 300,
+                          locale: const Locale('fr'),
+                          emojiViewConfig: EmojiViewConfig(columns: 8, emojiSizeMax: 28, backgroundColor: scheme.surface),
+                          categoryViewConfig: CategoryViewConfig(
+                              backgroundColor: scheme.surface,
+                              indicatorColor: widget.network.color,
+                              iconColorSelected: widget.network.color),
+                          bottomActionBarConfig: const BottomActionBarConfig(enabled: false),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Container(
+                width: 260,
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: const [BoxShadow(blurRadius: 16, color: Colors.black26)],
+                ),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (canReact) _item(context, Icons.reply_rounded, 'Répondre', MessageAction.reply),
+                  if (msg.msgtype == 'm.text' && !msg.deleted) _item(context, Icons.copy_rounded, 'Copier', MessageAction.copy),
+                  if (msg.mine && canReact)
+                    _item(context, Icons.delete_outline, 'Supprimer', MessageAction.delete, color: scheme.error),
+                  ListTile(
+                    dense: true,
+                    leading: Icon(widget.network.icon, color: widget.network.color),
+                    title: Text('Via ${widget.network.label} · ${formatDay(msg.ts)} ${formatTime(msg.ts)}',
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _item(BuildContext context, IconData icon, String label, MessageAction a, {Color? color}) {
+    return ListTile(
+      leading: Icon(icon, color: color),
+      title: Text(label, style: TextStyle(color: color)),
+      onTap: () => Navigator.pop(context, a),
+    );
+  }
+}

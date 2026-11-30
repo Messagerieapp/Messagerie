@@ -1,0 +1,963 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'local_cache.dart';
+import 'matrix_api.dart';
+import 'models.dart';
+import 'settings.dart';
+
+export 'models.dart';
+export 'settings.dart';
+
+/// Aucune adresse de serveur dans le code : elle vient de l'invitation, ou se tape une fois.
+/// (Possible de la fixer à la compilation : --dart-define=DEFAULT_HS=https://…)
+const String kDefaultHomeserver = String.fromEnvironment('DEFAULT_HS');
+
+/// Un nouveau message reçu (pour les notifications).
+typedef IncomingListener = void Function(Contact contact, RoomInfo room, Msg msg);
+
+/// Cœur de l'appli : synchronisation avec le serveur, salons, contacts unifiés, envoi.
+class AppStore extends ChangeNotifier {
+  MatrixApi? api;
+  bool restoring = true;
+  bool initialSyncDone = false;
+  String? syncError;
+  String? _since;
+  bool _running = false;
+  int _generation = 0;
+  Timer? _saveTimer;
+
+  final Map<String, RoomInfo> rooms = {};
+  ContactsData data = ContactsData();
+  AppSettings settings = AppSettings();
+
+  /// Salons actuellement affichés à l'écran (pas de notification pour eux).
+  final Set<String> visibleRooms = {};
+  final List<IncomingListener> incomingListeners = [];
+
+  bool get loggedIn => api?.accessToken != null;
+  String? get myUserId => api?.userId;
+
+  // ---------- Session ----------
+
+  Future<void> restore() async {
+    final p = await SharedPreferences.getInstance();
+    final token = p.getString('token');
+    if (token != null) {
+      api = MatrixApi(p.getString('hs') ?? kDefaultHomeserver,
+          accessToken: token, userId: p.getString('userId'), deviceId: p.getString('deviceId'));
+      await _loadCache();
+      _startSync();
+    }
+    restoring = false;
+    notifyListeners();
+  }
+
+  Future<void> login(String homeserver, String user, String password) async {
+    final a = MatrixApi(MatrixApi.normalizeHomeserver(homeserver));
+    await a.login(user, password);
+    await _openSession(a);
+  }
+
+  /// Création d'un compte avec une invitation (QR ou code), sans e-mail ni numéro.
+  Future<void> registerWithInvite(String homeserver, String user, String password, String token) async {
+    final a = MatrixApi(MatrixApi.normalizeHomeserver(homeserver));
+    await a.register(user, password, token);
+    await _openSession(a);
+  }
+
+  Future<void> _openSession(MatrixApi a) async {
+    api = a;
+    final p = await SharedPreferences.getInstance();
+    await p.setString('hs', a.homeserver);
+    await p.setString('token', a.accessToken!);
+    await p.setString('userId', a.userId!);
+    if (a.deviceId != null) await p.setString('deviceId', a.deviceId!);
+    _startSync();
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    _running = false;
+    _generation++;
+    await api?.logout();
+    final p = await SharedPreferences.getInstance();
+    await p.remove('token');
+    await LocalCache.clear();
+    api = null;
+    rooms.clear();
+    data = ContactsData();
+    settings = AppSettings();
+    _since = null;
+    initialSyncDone = false;
+    notifyListeners();
+  }
+
+  // ---------- Copie locale ----------
+
+  Future<void> _loadCache() async {
+    final c = await LocalCache.load();
+    if (c == null || c['user'] != myUserId) return;
+    try {
+      for (final r in (c['rooms'] as List)) {
+        final room = RoomInfo.fromJson(Map<String, dynamic>.from(r));
+        rooms[room.id] = room;
+      }
+      data = ContactsData.fromJson(c['contacts']);
+      settings = AppSettings.fromJson(c['settings']);
+      _since = c['since'];
+      initialSyncDone = rooms.isNotEmpty;
+    } catch (_) {
+      rooms.clear();
+      _since = null;
+    }
+  }
+
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(seconds: 3), () {
+      if (!loggedIn || _since == null) return;
+      LocalCache.save({
+        'user': myUserId,
+        'since': _since,
+        'contacts': data.toJson(),
+        'settings': settings.toJson(),
+        'rooms': [for (final r in rooms.values) r.toJson()],
+      });
+    });
+  }
+
+  // ---------- Synchronisation ----------
+
+  void _startSync() {
+    _running = true;
+    final gen = ++_generation;
+    () async {
+      var backoff = 2;
+      while (_running && gen == _generation) {
+        try {
+          final firstRun = !initialSyncDone;
+          final res = await api!.sync(since: _since);
+          if (gen != _generation) return;
+          _processSync(res, notify: !firstRun);
+          _since = res['next_batch'] as String?;
+          initialSyncDone = true;
+          syncError = null;
+          backoff = 2;
+          notifyListeners();
+          _scheduleSave();
+        } on MatrixException catch (e) {
+          if (e.errcode == 'M_UNKNOWN_TOKEN') {
+            await logout();
+            return;
+          }
+          syncError = e.toString();
+          notifyListeners();
+          await Future.delayed(Duration(seconds: backoff));
+          backoff = (backoff * 2).clamp(2, 30);
+        } catch (e) {
+          syncError = 'Connexion au serveur impossible';
+          notifyListeners();
+          await Future.delayed(Duration(seconds: backoff));
+          backoff = (backoff * 2).clamp(2, 30);
+        }
+      }
+    }();
+  }
+
+  void _processSync(Map<String, dynamic> res, {required bool notify}) {
+    for (final ev in _list(res['account_data']?['events'])) {
+      if (ev['type'] == ContactsData.type) data = ContactsData.fromJson(ev['content']);
+      if (ev['type'] == AppSettings.type) settings = AppSettings.fromJson(ev['content']);
+    }
+    final incoming = <Msg>[];
+    final join = res['rooms']?['join'];
+    if (join is Map) {
+      join.forEach((id, d) {
+        final room = rooms.putIfAbsent(id as String, () => RoomInfo(id));
+        final summary = d['summary'];
+        if (summary is Map) {
+          if (summary['m.heroes'] is List) room.heroes = List<String>.from(summary['m.heroes']);
+          if (summary['m.joined_member_count'] is int) room.joinedCount = summary['m.joined_member_count'];
+        }
+        for (final ev in _list(d['state']?['events'])) {
+          _applyState(room, ev);
+        }
+        final timeline = d['timeline'];
+        if (timeline is Map) {
+          if (timeline['limited'] == true) {
+            room.timeline = room.timeline.where((m) => m.pending).toList();
+            room.prevBatch = timeline['prev_batch'];
+            room.hasMoreHistory = true;
+          } else if (room.prevBatch == null && room.timeline.isEmpty) {
+            room.prevBatch = timeline['prev_batch'];
+          }
+          for (final ev in _list(timeline['events'])) {
+            if (ev['state_key'] != null) _applyState(room, ev);
+            final m = _addTimelineEvent(room, ev, append: true);
+            if (m != null && !m.mine) incoming.add(m);
+          }
+        }
+        final un = d['unread_notifications'];
+        if (un is Map && un['notification_count'] is int) room.unread = un['notification_count'];
+      });
+    }
+    final leave = res['rooms']?['leave'];
+    if (leave is Map) {
+      for (final id in leave.keys) {
+        rooms.remove(id);
+      }
+    }
+    if (incoming.isEmpty) return;
+    // Un nouveau message sort automatiquement sa conversation de la corbeille.
+    final all = contacts(includeTrash: true);
+    var restored = false;
+    for (final m in incoming) {
+      final room = rooms[m.roomId];
+      if (room == null) continue;
+      final key = contactKeyOf(room);
+      if (data.blocked.containsKey(key)) continue; // bloqué : jamais de retour, jamais de notification
+      final t = data.trash[key];
+      if (t != null && m.ts > t) {
+        data.trash.remove(key);
+        restored = true;
+      }
+      if (notify) {
+        final c = all.where((c) => c.key == key).firstOrNull;
+        if (c != null) {
+          for (final l in incomingListeners) {
+            l(c, room, m);
+          }
+        }
+      }
+    }
+    if (restored) _saveContactsData();
+  }
+
+  List<Map<String, dynamic>> _list(dynamic v) =>
+      v is List ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];
+
+  void _applyState(RoomInfo room, Map<String, dynamic> ev) {
+    final type = ev['type'];
+    final content = ev['content'];
+    if (content is! Map) return;
+    switch (type) {
+      case 'm.room.name':
+        final n = content['name'];
+        room.explicitName = (n is String && n.trim().isNotEmpty) ? n : null;
+      case 'm.room.canonical_alias':
+        room.canonicalAlias = content['alias'] as String?;
+      case 'm.room.avatar':
+        room.avatarMxc = content['url'] as String?;
+      case 'm.room.member':
+        final uid = ev['state_key'] as String?;
+        if (uid == null) return;
+        room.knownMembers.add(uid);
+        final dn = content['displayname'];
+        if (dn is String && dn.isNotEmpty) room.displayNames[uid] = dn;
+        final av = content['avatar_url'];
+        if (av is String && av.startsWith('mxc://')) room.memberAvatars[uid] = av;
+      case 'm.bridge':
+      case 'uk.half-shot.bridge':
+        final p = content['protocol'];
+        if (p is Map && p['id'] is String) room.bridgeProtocol = p['id'];
+    }
+  }
+
+  Msg? _parseMessage(RoomInfo room, Map<String, dynamic> ev) {
+    final type = ev['type'];
+    final content = ev['content'];
+    if (content is! Map) return null;
+    final sender = ev['sender'] as String? ?? '';
+    final ts = ev['origin_server_ts'] as int? ?? 0;
+    final mine = sender == myUserId;
+    final txn = ev['unsigned'] is Map ? ev['unsigned']['transaction_id'] as String? : null;
+    final id = ev['event_id'] as String? ?? '';
+    if (type == 'm.room.encrypted') {
+      return Msg(
+          eventId: id,
+          roomId: room.id,
+          sender: sender,
+          ts: ts,
+          body: '🔒 Message chiffré (pas lisible dans cette appli)',
+          msgtype: 'm.notice',
+          mine: mine,
+          txnId: txn);
+    }
+    if (type == 'm.sticker') {
+      return Msg(
+          eventId: id,
+          roomId: room.id,
+          sender: sender,
+          ts: ts,
+          body: content['body']?.toString() ?? 'Autocollant',
+          msgtype: 'm.image',
+          mxc: content['url'] as String?,
+          mimetype: content['info'] is Map ? content['info']['mimetype'] : null,
+          mine: mine,
+          txnId: txn);
+    }
+    if (type != 'm.room.message') return null;
+    final rel = content['m.relates_to'];
+    if (rel is Map && rel['rel_type'] == 'm.replace') return null; // modification gérée à part
+    final msgtype = content['msgtype']?.toString() ?? 'm.text';
+    var body = content['body']?.toString() ?? '';
+    String? replyTo;
+    if (rel is Map && rel['m.in_reply_to'] is Map) {
+      replyTo = rel['m.in_reply_to']['event_id'] as String?;
+      body = _stripReplyFallback(body);
+    }
+    final info = content['info'] is Map ? content['info'] as Map : const {};
+    final voice = content['org.matrix.msc3245.voice'] != null;
+    switch (msgtype) {
+      case 'm.image':
+        body = (info['mimetype'] == 'image/gif') ? 'GIF' : '📷 Photo';
+      case 'm.video':
+        body = '🎬 Vidéo';
+      case 'm.audio':
+        body = voice ? '🎤 Message vocal' : '🎵 Audio';
+      case 'm.file':
+        body = '📎 ${body.isEmpty ? 'Fichier' : body}';
+      case 'm.location':
+        body = '📍 Position';
+    }
+    final hasMedia = msgtype == 'm.image' || msgtype == 'm.audio' || msgtype == 'm.video' || msgtype == 'm.file';
+    return Msg(
+        eventId: id,
+        roomId: room.id,
+        sender: sender,
+        ts: ts,
+        body: body,
+        msgtype: msgtype,
+        mxc: hasMedia ? content['url'] as String? : null,
+        mimetype: info['mimetype'] as String?,
+        durationMs: (info['duration'] as num?)?.toInt(),
+        voice: voice,
+        replyTo: replyTo,
+        mine: mine,
+        txnId: txn);
+  }
+
+  String _stripReplyFallback(String body) {
+    final lines = body.split('\n');
+    var i = 0;
+    while (i < lines.length && lines[i].startsWith('>')) {
+      i++;
+    }
+    if (i == 0) return body;
+    while (i < lines.length && lines[i].trim().isEmpty) {
+      i++;
+    }
+    return lines.sublist(i).join('\n');
+  }
+
+  /// Ajoute un évènement à la frise d'un salon. Retourne le message s'il est nouveau.
+  Msg? _addTimelineEvent(RoomInfo room, Map<String, dynamic> ev, {required bool append}) {
+    final type = ev['type'];
+    final content = ev['content'];
+    if (type == 'm.room.redaction') {
+      final target = ev['redacts'] ?? (content is Map ? content['redacts'] : null);
+      if (room.reactions.remove(target) != null) return null;
+      final m = room.findMsg(target ?? '');
+      if (m != null) {
+        m.deleted = true;
+        m.body = 'Message supprimé';
+      }
+      return null;
+    }
+    if (type == 'm.reaction' && content is Map) {
+      final rel = content['m.relates_to'];
+      if (rel is Map && rel['rel_type'] == 'm.annotation' && ev['unsigned']?['redacted_because'] == null) {
+        final sender = ev['sender'] as String? ?? '';
+        final target = rel['event_id'] as String? ?? '';
+        final key = rel['key'] as String? ?? '';
+        // une réaction locale en attente est remplacée par la vraie
+        room.reactions.removeWhere((k, r) => k.startsWith('local-') && r.targetId == target && r.key == key && r.sender == sender);
+        room.reactions[ev['event_id']] = Reaction(target, key, sender);
+      }
+      return null;
+    }
+    if (type == 'm.room.message' && content is Map) {
+      final rel = content['m.relates_to'];
+      if (rel is Map && rel['rel_type'] == 'm.replace') {
+        final nc = content['m.new_content'];
+        final m = room.findMsg(rel['event_id'] ?? '');
+        if (m != null && nc is Map && nc['body'] is String) {
+          m.body = nc['body'];
+          m.edited = true;
+        }
+        return null;
+      }
+    }
+    if (ev['unsigned'] is Map && ev['unsigned']['redacted_because'] != null) return null;
+    final msg = _parseMessage(room, ev);
+    if (msg == null) return null;
+    if (room.findMsg(msg.eventId) != null) return null;
+    if (append) {
+      if (msg.txnId != null) {
+        final i = room.timeline.indexWhere((m) => (m.pending || m.eventId.startsWith('local-') || m.eventId == msg.eventId) && m.txnId == msg.txnId);
+        if (i >= 0) {
+          room.timeline[i] = msg;
+          return null;
+        }
+      }
+      // message envoyé par nous et déjà confirmé (même id) : rien à faire
+      room.timeline.add(msg);
+      if (room.timeline.length > 1 && room.timeline[room.timeline.length - 2].ts > msg.ts) {
+        room.timeline.sort((a, b) => a.ts.compareTo(b.ts));
+      }
+      return msg;
+    } else {
+      room.timeline.insert(0, msg);
+      return null;
+    }
+  }
+
+  // ---------- Réseaux, noms et contacts ----------
+
+  Network? networkOf(RoomInfo room) {
+    final p = room.bridgeProtocol?.toLowerCase();
+    if (p != null) {
+      if (p.contains('whatsapp')) return Network.whatsapp;
+      if (p.contains('gmessages') || p.contains('sms')) return Network.sms;
+      if (p.contains('instagram')) return Network.instagram;
+      if (p.contains('facebook') || p.contains('messenger') || p.contains('meta')) return Network.messenger;
+    }
+    final ids = {...room.heroes, ...room.knownMembers};
+    final local = ids.map((u) => u.split(':').first).toList();
+    if (local.any((l) => l.startsWith('@whatsapp_'))) return Network.whatsapp;
+    if (local.any((l) => l.startsWith('@gmessages_'))) return Network.sms;
+    if (local.any((l) => l.startsWith('@instagram_'))) return Network.instagram;
+    if (local.any((l) => l.startsWith('@meta_') || l.startsWith('@facebook_'))) return Network.messenger;
+    // Salon de gestion d'une passerelle (seulement le bot) : on le cache.
+    if (local.any(_isBot)) return null;
+    return Network.matrix;
+  }
+
+  static bool _isBot(String localpart) =>
+      const ['@whatsappbot', '@gmessagesbot', '@metabot', '@instagrambot', '@facebookbot'].contains(localpart);
+
+  List<String> _otherPeople(RoomInfo room) {
+    final ids = room.heroes.isNotEmpty ? room.heroes : room.knownMembers.toList();
+    return ids.where((u) => u != myUserId && !_isBot(u.split(':').first)).toList();
+  }
+
+  bool isGroup(RoomInfo room) => _otherPeople(room).length > 1 || room.joinedCount > 3;
+
+  String roomName(RoomInfo room) {
+    var n = room.explicitName;
+    if (n == null) {
+      final others = _otherPeople(room);
+      if (others.isNotEmpty) {
+        n = others.map((u) => room.displayNames[u] ?? u.split(':').first.substring(1)).join(', ');
+      }
+    }
+    n ??= room.canonicalAlias ?? 'Conversation';
+    return cleanName(n);
+  }
+
+  static String cleanName(String n) => n
+      .replaceAll(RegExp(r'\s*\((WA|WhatsApp|SMS|Messenger|Facebook|Instagram)\)\s*$', caseSensitive: false), '')
+      .trim();
+
+  String senderName(RoomInfo room, String userId) {
+    if (userId == myUserId) return 'Toi';
+    return cleanName(room.displayNames[userId] ?? userId.split(':').first.substring(1));
+  }
+
+  static String normalize(String s) {
+    const from = 'àáâãäåçèéêëìíîïñòóôõöùúûüýÿœæ';
+    const to = 'aaaaaaceeeeiiiinooooouuuuyyoa';
+    final b = StringBuffer();
+    for (final ch in s.toLowerCase().split('')) {
+      final i = from.indexOf(ch);
+      b.write(i >= 0 ? to[i] : ch);
+    }
+    return b.toString().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  }
+
+  static String? phoneKey(String s) {
+    final digits = s.replaceAll(RegExp(r'[\s.\-()]'), '');
+    if (!RegExp(r'^\+?\d{8,15}$').hasMatch(digits)) return null;
+    final d = digits.replaceAll('+', '');
+    return 'tel:${d.substring(d.length - 9)}';
+  }
+
+  static bool looksLikePhone(String s) => phoneKey(s) != null;
+
+  String autoKey(RoomInfo room) {
+    if (isGroup(room)) return 'room:${room.id}';
+    final name = roomName(room);
+    final phone = phoneKey(name);
+    if (phone != null) return phone;
+    final n = normalize(name);
+    return n.isEmpty ? 'room:${room.id}' : 'name:$n';
+  }
+
+  String contactKeyOf(RoomInfo room) => data.links[room.id] ?? autoKey(room);
+
+  List<Contact>? _contactsCache;
+  int _contactsStamp = -1;
+  int _stamp = 0;
+
+  @override
+  void notifyListeners() {
+    _stamp++;
+    super.notifyListeners();
+  }
+
+  /// Toutes les conversations unifiées (hors corbeille par défaut), les plus récentes d'abord.
+  List<Contact> contacts({bool includeTrash = false}) {
+    if (_contactsCache == null || _contactsStamp != _stamp) {
+      final map = <String, Contact>{};
+      for (final room in rooms.values) {
+        if (networkOf(room) == null) continue;
+        final key = contactKeyOf(room);
+        map.putIfAbsent(key, () => Contact(key, '')).rooms.add(room);
+      }
+      for (final c in map.values) {
+        c.rooms.sort((a, b) => b.lastTs.compareTo(a.lastTs));
+        c.name = data.names[c.key] ?? _bestName(c);
+      }
+      _contactsCache = map.values.toList()..sort((a, b) => b.lastTs.compareTo(a.lastTs));
+      _contactsStamp = _stamp;
+    }
+    final visible = _contactsCache!.where((c) => !data.blocked.containsKey(c.key));
+    return includeTrash ? _contactsCache! : visible.where((c) => !data.trash.containsKey(c.key)).toList();
+  }
+
+  List<Contact> get trashed => contacts(includeTrash: true)
+      .where((c) => data.trash.containsKey(c.key) && !data.blocked.containsKey(c.key))
+      .toList();
+
+  List<Contact> get blocked => contacts(includeTrash: true).where((c) => data.blocked.containsKey(c.key)).toList();
+
+  Future<void> block(String key) async {
+    data.blocked[key] = DateTime.now().millisecondsSinceEpoch;
+    data.favorites.remove(key);
+    await _saveContactsData();
+  }
+
+  Future<void> unblock(String key) async {
+    data.blocked.remove(key);
+    data.trash.remove(key);
+    await _saveContactsData();
+  }
+
+  /// Salons bloqués, pour que le service d'arrière-plan ne notifie jamais.
+  Set<String> get blockedRoomIds => {
+        for (final c in blocked)
+          for (final r in c.rooms) r.id
+      };
+
+  String _bestName(Contact c) {
+    final names = c.rooms.map(roomName).toList();
+    final real = names.where((n) => !looksLikePhone(n)).toList();
+    if (real.isEmpty) return names.first;
+    return real.firstWhere((n) => n.runes.any((r) => r > 127), orElse: () => real.first);
+  }
+
+  Contact? contactByKey(String key) => contacts(includeTrash: true).where((c) => c.key == key).firstOrNull;
+
+  Set<Network> networksOf(Contact c) => c.rooms.map(networkOf).whereType<Network>().toSet();
+
+  // ---------- Photos de profil ----------
+
+  /// Toutes les photos possibles d'un contact (une par réseau, quand elle existe).
+  List<(Network, String)> avatarChoices(Contact c) {
+    final out = <(Network, String)>[];
+    final seen = <String>{};
+    for (final r in c.rooms) {
+      final net = networkOf(r) ?? Network.matrix;
+      final candidates = <String?>[
+        r.avatarMxc,
+        for (final u in _otherPeople(r)) r.memberAvatars[u],
+      ];
+      for (final mxc in candidates) {
+        if (mxc != null && seen.add(mxc)) out.add((net, mxc));
+      }
+    }
+    return out;
+  }
+
+  /// La photo affichée : celle choisie, sinon la première disponible.
+  String? avatarOf(Contact c) {
+    final chosen = data.avatars[c.key];
+    if (chosen == 'none') return null;
+    if (chosen != null) return chosen;
+    final choices = avatarChoices(c);
+    return choices.isEmpty ? null : choices.first.$2;
+  }
+
+  Future<void> setAvatar(String key, String? mxc) async {
+    if (mxc == null) {
+      data.avatars.remove(key);
+    } else {
+      data.avatars[key] = mxc;
+    }
+    await _saveContactsData();
+  }
+
+  Future<String> uploadCustomAvatar(String key, Uint8List bytes, String mime) async {
+    final mxc = await api!.upload(bytes, mime, 'avatar');
+    await setAvatar(key, mxc);
+    return mxc;
+  }
+
+  // ---------- Regroupement, favoris, corbeille ----------
+
+  Future<void> _saveContactsData() async {
+    notifyListeners();
+    _scheduleSave();
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList('blockedRooms', blockedRoomIds.toList());
+    await api!.setAccountData(ContactsData.type, data.toJson());
+  }
+
+  Future<void> saveSettings() async {
+    notifyListeners();
+    _scheduleSave();
+    await api!.setAccountData(AppSettings.type, settings.toJson());
+  }
+
+  Future<void> linkRoom(String contactKey, String roomId) async {
+    final c = contactByKey(contactKey);
+    for (final r in c?.rooms ?? <RoomInfo>[]) {
+      data.links[r.id] = contactKey;
+    }
+    final other = rooms[roomId];
+    if (other != null) data.renameKey(contactKeyOf(other), contactKey);
+    data.links[roomId] = contactKey;
+    await _saveContactsData();
+  }
+
+  Future<void> unlinkRoom(String roomId) async {
+    data.links[roomId] = 'room:$roomId';
+    await _saveContactsData();
+  }
+
+  /// Regroupe plusieurs contacts (et toutes leurs identités) en un seul contact nommé.
+  Future<String> mergeContacts(List<String> keys, String name) async {
+    final selected = keys.map(contactByKey).whereType<Contact>().toList();
+    if (selected.isEmpty) return keys.first;
+    final key = selected.map((c) => c.key).firstWhere((k) => k.startsWith('contact:'),
+        orElse: () => 'contact:${DateTime.now().millisecondsSinceEpoch}');
+    for (final c in selected) {
+      for (final r in c.rooms) {
+        data.links[r.id] = key;
+      }
+      data.renameKey(c.key, key);
+    }
+    if (name.trim().isNotEmpty) {
+      data.names[key] = name.trim();
+    } else {
+      data.names.remove(key);
+    }
+    await _saveContactsData();
+    return key;
+  }
+
+  Future<void> renameContact(String key, String name) async {
+    if (name.trim().isEmpty) {
+      data.names.remove(key);
+    } else {
+      data.names[key] = name.trim();
+    }
+    await _saveContactsData();
+  }
+
+  bool isFavorite(String key) => data.favorites.contains(key);
+
+  Future<void> toggleFavorite(String key) async {
+    if (!data.favorites.remove(key)) data.favorites.add(key);
+    await _saveContactsData();
+  }
+
+  List<Contact> get favorites {
+    final all = contacts();
+    return [
+      for (final k in data.favorites) ...all.where((c) => c.key == k),
+    ];
+  }
+
+  Future<void> moveToTrash(String key) async {
+    data.trash[key] = DateTime.now().millisecondsSinceEpoch;
+    await _saveContactsData();
+  }
+
+  Future<void> restoreFromTrash(String key) async {
+    data.trash.remove(key);
+    await _saveContactsData();
+  }
+
+  /// Suppression définitive : quitte les salons de cette conversation sur le serveur.
+  Future<void> deleteForever(Contact c) async {
+    for (final r in c.rooms) {
+      try {
+        await api!.leaveAndForget(r.id);
+      } catch (_) {}
+      rooms.remove(r.id);
+    }
+    data.trash.remove(c.key);
+    data.favorites.remove(c.key);
+    await _saveContactsData();
+  }
+
+  // ---------- Suggestions de regroupement ----------
+
+  List<MergeSuggestion> get suggestions {
+    if (!settings.suggestions) return const [];
+    final list = contacts().where((c) => !c.key.startsWith('room:') || !isGroup(c.rooms.first)).toList();
+    final out = <MergeSuggestion>[];
+    for (var i = 0; i < list.length; i++) {
+      for (var j = i + 1; j < list.length; j++) {
+        final a = list[i], b = list[j];
+        if (a.rooms.any(isGroup) || b.rooms.any(isGroup)) continue;
+        if (!_samePerson(a, b)) continue;
+        final s = MergeSuggestion(a, b);
+        if (!data.dismissed.contains(s.id)) out.add(s);
+        if (out.length >= 5) return out;
+      }
+    }
+    return out;
+  }
+
+  bool _samePerson(Contact a, Contact b) {
+    final na = normalize(a.name).split(' '), nb = normalize(b.name).split(' ');
+    if (na.first.length < 3 || na.first != nb.first) return false;
+    // même prénom ; si les deux ont un nom de famille, l'initiale doit correspondre
+    if (na.length > 1 && nb.length > 1 && na[1].isNotEmpty && nb[1].isNotEmpty && na[1][0] != nb[1][0]) return false;
+    // réseaux différents (sinon ce sont sans doute deux personnes)
+    return networksOf(a).intersection(networksOf(b)).isEmpty;
+  }
+
+  Future<void> dismissSuggestion(MergeSuggestion s) async {
+    data.dismissed.add(s.id);
+    await _saveContactsData();
+  }
+
+  // ---------- Messages ----------
+
+  List<Msg> mergedTimeline(Contact c) {
+    final all = <Msg>[for (final r in c.rooms) ...r.timeline];
+    all.sort((a, b) => a.ts.compareTo(b.ts));
+    return all;
+  }
+
+  Future<void> loadHistory(Contact c) async {
+    await Future.wait([
+      for (final room in c.rooms)
+        if (room.hasMoreHistory && !room.loadingHistory) _loadRoomHistory(room),
+    ]);
+    notifyListeners();
+  }
+
+  Future<void> _loadRoomHistory(RoomInfo room) async {
+    room.loadingHistory = true;
+    try {
+      final res = await api!.messages(room.id, from: room.prevBatch);
+      for (final ev in _list(res['state'])) {
+        _applyState(room, ev);
+      }
+      final chunk = _list(res['chunk']);
+      for (final ev in chunk) {
+        _addTimelineEvent(room, ev, append: false);
+      }
+      room.prevBatch = res['end'] as String?;
+      if (chunk.isEmpty || room.prevBatch == null) room.hasMoreHistory = false;
+    } catch (_) {
+    } finally {
+      room.loadingHistory = false;
+    }
+  }
+
+  Msg _localEcho(RoomInfo room, String body, String msgtype, String txn, {String? replyTo, bool voice = false}) {
+    final m = Msg(
+        eventId: 'local-$txn',
+        roomId: room.id,
+        sender: myUserId ?? '',
+        ts: DateTime.now().millisecondsSinceEpoch,
+        body: body,
+        msgtype: msgtype,
+        replyTo: replyTo,
+        voice: voice,
+        mine: true,
+        pending: true,
+        txnId: txn);
+    room.timeline.add(m);
+    notifyListeners();
+    return m;
+  }
+
+  Future<void> _sendWithEcho(RoomInfo room, Msg local, Future<Map<String, dynamic>> Function() content) async {
+    try {
+      final c = await content();
+      final id = await api!.sendEvent(room.id, 'm.room.message', c, txnId: local.txnId);
+      if (room.timeline.contains(local)) {
+        local.eventId = id;
+        local.pending = false;
+      }
+    } catch (_) {
+      local.failed = true;
+      local.pending = false;
+    }
+    notifyListeners();
+  }
+
+  Map<String, dynamic> _withReply(Map<String, dynamic> c, String? replyTo) {
+    if (replyTo != null) {
+      c['m.relates_to'] = {
+        'm.in_reply_to': {'event_id': replyTo}
+      };
+    }
+    return c;
+  }
+
+  Future<void> sendText(RoomInfo room, String text, {String? replyTo}) async {
+    final txn = MatrixApi.txnId();
+    final local = _localEcho(room, text, 'm.text', txn, replyTo: replyTo);
+    await _sendWithEcho(room, local, () async => _withReply({'msgtype': 'm.text', 'body': text}, replyTo));
+  }
+
+  Future<void> sendImage(RoomInfo room, Uint8List bytes, String mime, String filename,
+      {int? width, int? height, String? replyTo}) async {
+    final txn = MatrixApi.txnId();
+    final local = _localEcho(room, mime == 'image/gif' ? 'GIF' : '📷 Photo', 'm.image', txn, replyTo: replyTo);
+    await _sendWithEcho(room, local, () async {
+      final mxc = await api!.upload(bytes, mime, filename);
+      return _withReply({
+        'msgtype': 'm.image',
+        'body': filename,
+        'url': mxc,
+        'info': {
+          'mimetype': mime,
+          'size': bytes.length,
+          if (width != null) 'w': width,
+          if (height != null) 'h': height,
+        },
+      }, replyTo);
+    });
+  }
+
+  Future<void> sendVoice(RoomInfo room, Uint8List bytes, String mime, int durationMs, {String? replyTo}) async {
+    final txn = MatrixApi.txnId();
+    final ext = mime.contains('ogg') ? 'ogg' : 'm4a';
+    final local = _localEcho(room, '🎤 Message vocal', 'm.audio', txn, replyTo: replyTo, voice: true);
+    await _sendWithEcho(room, local, () async {
+      final mxc = await api!.upload(bytes, mime, 'vocal.$ext');
+      return _withReply({
+        'msgtype': 'm.audio',
+        'body': 'Message vocal',
+        'url': mxc,
+        'info': {'mimetype': mime, 'size': bytes.length, 'duration': durationMs},
+        'org.matrix.msc1767.audio': {'duration': durationMs},
+        'org.matrix.msc3245.voice': {},
+      }, replyTo);
+    });
+  }
+
+  Future<void> retry(Msg m) async {
+    final room = rooms[m.roomId];
+    if (room == null) return;
+    room.timeline.remove(m);
+    if (m.msgtype == 'm.text') await sendText(room, m.body, replyTo: m.replyTo);
+    notifyListeners();
+  }
+
+  void discard(Msg m) {
+    rooms[m.roomId]?.timeline.remove(m);
+    notifyListeners();
+  }
+
+  /// Ajoute ou retire ma réaction [key] sur un message.
+  Future<void> toggleReaction(Msg m, String key) async {
+    final room = rooms[m.roomId];
+    if (room == null || m.eventId.startsWith('local-')) return;
+    final mine = room.reactions.entries
+        .where((e) => e.value.targetId == m.eventId && e.value.key == key && e.value.sender == myUserId)
+        .firstOrNull;
+    if (mine != null) {
+      room.reactions.remove(mine.key);
+      notifyListeners();
+      if (!mine.key.startsWith('local-')) {
+        try {
+          await api!.redact(room.id, mine.key);
+        } catch (_) {}
+      }
+      return;
+    }
+    final localId = 'local-${MatrixApi.txnId()}';
+    room.reactions[localId] = Reaction(m.eventId, key, myUserId!);
+    notifyListeners();
+    try {
+      final id = await api!.sendEvent(room.id, 'm.reaction', {
+        'm.relates_to': {'rel_type': 'm.annotation', 'event_id': m.eventId, 'key': key}
+      });
+      final r = room.reactions.remove(localId);
+      if (r != null) room.reactions[id] = r;
+    } catch (_) {
+      room.reactions.remove(localId);
+    }
+    notifyListeners();
+  }
+
+  Future<void> deleteMessage(Msg m) async {
+    final room = rooms[m.roomId];
+    if (room == null) return;
+    m.deleted = true;
+    m.body = 'Message supprimé';
+    notifyListeners();
+    try {
+      await api!.redact(room.id, m.eventId);
+    } catch (_) {}
+  }
+
+  void markRead(Contact c) {
+    for (final r in c.rooms) {
+      final last = r.timeline.where((m) => !m.pending && !m.eventId.startsWith('local-')).lastOrNull;
+      if (r.unread > 0 && last != null) {
+        r.unread = 0;
+        api?.sendReadReceipt(r.id, last.eventId);
+      }
+    }
+    notifyListeners();
+  }
+
+  // ---------- Recherche ----------
+
+  /// Recherche dans tous les messages : sur le serveur, plus la copie locale (utile hors ligne).
+  Future<List<(Contact, Msg)>> searchMessages(String term) async {
+    final results = <String, (Contact, Msg)>{};
+    final all = contacts(includeTrash: true);
+    Contact? contactOf(String roomId) {
+      final room = rooms[roomId];
+      if (room == null) return null;
+      final key = contactKeyOf(room);
+      return all.where((c) => c.key == key).firstOrNull;
+    }
+
+    final q = normalize(term);
+    for (final room in rooms.values) {
+      for (final m in room.timeline) {
+        if (m.msgtype == 'm.text' && normalize(m.body).contains(q)) {
+          final c = contactOf(room.id);
+          if (c != null) results[m.eventId] = (c, m);
+        }
+      }
+    }
+    try {
+      for (final ev in await api!.search(term)) {
+        final room = rooms[ev['room_id']];
+        if (room == null) continue;
+        final m = _parseMessage(room, ev);
+        final c = contactOf(room.id);
+        if (m != null && c != null) results[m.eventId] = (c, m);
+      }
+    } catch (_) {}
+    final list = results.values.toList()..sort((a, b) => b.$2.ts.compareTo(a.$2.ts));
+    return list;
+  }
+}

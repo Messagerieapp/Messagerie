@@ -1,0 +1,57 @@
+# Ce qu'il faut côté serveur pour l'appli Messagerie (à ajouter aux fichiers compose existants).
+# Aucune adresse ni aucun secret ici : tout vient du fichier .env du serveur.
+#
+# 1. /_bridge/<nom>/…  → API de connexion des passerelles (connecter WhatsApp, Messenger… depuis l'appli)
+# 2. /_synapse/admin/… → invitations et « mot de passe oublié » (réservé au compte administrateur)
+#
+# Les noms de services ci-dessous doivent correspondre à ceux du compose principal.
+services:
+  mautrix-whatsapp:
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.mu-br-whatsapp.rule=Host(`${DOMAIN}`) && PathPrefix(`/_bridge/whatsapp/`)
+      - traefik.http.routers.mu-br-whatsapp.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-br-whatsapp.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.mu-br-whatsapp.middlewares=mu-br-whatsapp-strip
+      - traefik.http.middlewares.mu-br-whatsapp-strip.stripprefix.prefixes=/_bridge/whatsapp
+      - traefik.http.services.mu-br-whatsapp.loadbalancer.server.port=29318
+    networks: [default, traefik]
+  mautrix-gmessages:
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.mu-br-gmessages.rule=Host(`${DOMAIN}`) && PathPrefix(`/_bridge/gmessages/`)
+      - traefik.http.routers.mu-br-gmessages.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-br-gmessages.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.mu-br-gmessages.middlewares=mu-br-gmessages-strip
+      - traefik.http.middlewares.mu-br-gmessages-strip.stripprefix.prefixes=/_bridge/gmessages
+      - traefik.http.services.mu-br-gmessages.loadbalancer.server.port=29336
+    networks: [default, traefik]
+  mautrix-meta:
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.mu-br-meta.rule=Host(`${DOMAIN}`) && PathPrefix(`/_bridge/meta/`)
+      - traefik.http.routers.mu-br-meta.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-br-meta.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.mu-br-meta.middlewares=mu-br-meta-strip
+      - traefik.http.middlewares.mu-br-meta-strip.stripprefix.prefixes=/_bridge/meta
+      - traefik.http.services.mu-br-meta.loadbalancer.server.port=29319
+    networks: [default, traefik]
+  mautrix-instagram:
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.mu-br-instagram.rule=Host(`${DOMAIN}`) && PathPrefix(`/_bridge/instagram/`)
+      - traefik.http.routers.mu-br-instagram.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-br-instagram.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.mu-br-instagram.middlewares=mu-br-instagram-strip
+      - traefik.http.middlewares.mu-br-instagram-strip.stripprefix.prefixes=/_bridge/instagram
+      - traefik.http.services.mu-br-instagram.loadbalancer.server.port=29321
+    networks: [default, traefik]
+
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NET}

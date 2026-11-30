@@ -1,0 +1,306 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/app.dart';
+import '../common/widgets.dart';
+import '../emoji/emoji_panel.dart';
+import '../gifs/gif_panel.dart';
+import '../media/images.dart';
+import '../media/voice.dart';
+import '../settings/settings_page.dart';
+
+enum _Panel { none, emoji, gif }
+
+/// Zone d'écriture : choix du réseau, emojis, GIF, photo, vocal, réponse.
+class Composer extends StatefulWidget {
+  final Contact contact;
+  final RoomInfo sendRoom;
+  final ValueChanged<RoomInfo> onSendRoomChanged;
+  final Msg? replyTo;
+  final VoidCallback onCancelReply;
+  final String Function(RoomInfo) roomLabel;
+
+  const Composer({
+    super.key,
+    required this.contact,
+    required this.sendRoom,
+    required this.onSendRoomChanged,
+    required this.replyTo,
+    required this.onCancelReply,
+    required this.roomLabel,
+  });
+
+  @override
+  State<Composer> createState() => ComposerState();
+}
+
+class ComposerState extends State<Composer> {
+  final _text = TextEditingController();
+  final focus = FocusNode();
+  _Panel _panel = _Panel.none;
+  final _recorder = VoiceRecorder();
+  bool get _recording => _recorder.recording;
+
+  @override
+  void initState() {
+    super.initState();
+    _text.addListener(() => setState(() {}));
+    _recorder.addListener(() => setState(() {}));
+  }
+
+  Future<void> _startVoice() async {
+    final ok = await _recorder.start();
+    if (!ok && mounted) toast(context, 'Autorise le micro pour envoyer des messages vocaux');
+  }
+
+  Future<void> _finishVoice({bool cancel = false}) async {
+    final r = await _recorder.stop(cancel: cancel);
+    if (r == null) return;
+    await store.sendVoice(widget.sendRoom, r.$1, 'audio/mp4', r.$2, replyTo: _replyId);
+    widget.onCancelReply();
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    focus.dispose();
+    _recorder.dispose();
+    super.dispose();
+  }
+
+  void _toggle(_Panel p) {
+    setState(() => _panel = _panel == p ? _Panel.none : p);
+    if (_panel == _Panel.none) {
+      focus.requestFocus();
+    } else {
+      focus.unfocus(); // le panneau remplace le clavier, comme sur iPhone
+    }
+  }
+
+  String? get _replyId => widget.replyTo?.eventId;
+
+  void _sendText() {
+    final t = _text.text.trim();
+    if (t.isEmpty) return;
+    _text.clear();
+    store.sendText(widget.sendRoom, t, replyTo: _replyId);
+    widget.onCancelReply();
+  }
+
+  Future<void> _chooseNetwork() async {
+    if (widget.contact.rooms.length < 2) return;
+    final r = await showModalBottomSheet<RoomInfo>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Envoyer par…')),
+          for (final r in widget.contact.rooms)
+            ListTile(
+              leading: CircleAvatar(
+                  backgroundColor: (store.networkOf(r) ?? Network.matrix).color,
+                  child: Icon((store.networkOf(r) ?? Network.matrix).icon, color: Colors.white)),
+              title: Text(widget.roomLabel(r)),
+              trailing: r.id == widget.sendRoom.id ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(ctx, r),
+            ),
+        ]),
+      ),
+    );
+    if (r != null) widget.onSendRoomChanged(r);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sendNet = store.networkOf(widget.sendRoom) ?? Network.matrix;
+    final color = myColor(sendNet);
+    final scheme = Theme.of(context).colorScheme;
+    final hasText = _text.text.trim().isNotEmpty;
+    final reply = widget.replyTo;
+    final canVoice = !kIsWeb;
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (reply != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(12),
+                border: Border(left: BorderSide(color: color, width: 3)),
+              ),
+              child: Row(children: [
+                Icon(Icons.reply_rounded, color: color, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Réponse à ${store.senderName(store.rooms[reply.roomId]!, reply.sender)}',
+                        style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 12)),
+                    Text(reply.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+                IconButton(icon: const Icon(Icons.close, size: 18), onPressed: widget.onCancelReply),
+              ]),
+            ),
+          if (widget.contact.rooms.length > 1)
+            SizedBox(
+              height: 38,
+              child: ListView(scrollDirection: Axis.horizontal, children: [
+                for (final r in widget.contact.rooms)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: NetworkChoice(
+                      label: widget.roomLabel(r),
+                      network: store.networkOf(r) ?? Network.matrix,
+                      selected: r.id == widget.sendRoom.id,
+                      // une réponse part toujours sur le réseau du message d'origine
+                      onTap: reply != null && reply.roomId != r.id ? null : () => widget.onSendRoomChanged(r),
+                    ),
+                  ),
+              ]),
+            ),
+          const SizedBox(height: 4),
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            IconButton(
+              tooltip: 'Photo',
+              onPressed: _recording ? null : () => pickAndSendImage(context, widget.sendRoom, replyTo: _replyId).then((_) => widget.onCancelReply()),
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              color: color,
+            ),
+            Expanded(
+              child: _recording
+                  ? RecordingBar(recorder: _recorder, onCancel: () => _finishVoice(cancel: true))
+                  : TextField(
+                      controller: _text,
+                      focusNode: focus,
+                      minLines: 1,
+                      maxLines: 6,
+                      textCapitalization: TextCapitalization.sentences,
+                      onTap: () {
+                        if (_panel != _Panel.none) setState(() => _panel = _Panel.none);
+                      },
+                      decoration: InputDecoration(
+                        hintText: 'Message ${sendNet.label}',
+                        isDense: true,
+                        filled: true,
+                        fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                        contentPadding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                        focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24), borderSide: BorderSide(color: color, width: 1.5)),
+                        suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                            tooltip: 'GIF',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _toggle(_Panel.gif),
+                            icon: Icon(Icons.gif_box_outlined, color: _panel == _Panel.gif ? color : null),
+                          ),
+                          IconButton(
+                            tooltip: _panel == _Panel.emoji ? 'Clavier' : 'Emojis',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _toggle(_Panel.emoji),
+                            icon: Icon(
+                                _panel == _Panel.emoji ? Icons.keyboard_alt_outlined : Icons.emoji_emotions_outlined,
+                                color: _panel == _Panel.emoji ? color : null),
+                          ),
+                        ]),
+                      ),
+                      onSubmitted: (_) => _sendText(),
+                    ),
+            ),
+            const SizedBox(width: 6),
+            if (_recording)
+              IconButton.filled(
+                style: IconButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
+                onPressed: _finishVoice,
+                icon: const Icon(Icons.send_rounded),
+                tooltip: 'Envoyer le vocal',
+              )
+            else if (hasText || !canVoice)
+              GestureDetector(
+                onLongPress: _chooseNetwork,
+                onSecondaryTap: _chooseNetwork,
+                child: IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
+                  onPressed: _sendText,
+                  icon: const Icon(Icons.send_rounded),
+                  tooltip: widget.contact.rooms.length > 1
+                      ? 'Envoyer par ${sendNet.label} (appui long : changer de réseau)'
+                      : 'Envoyer par ${sendNet.label}',
+                ),
+              )
+            else
+              IconButton.filled(
+                style: IconButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
+                onPressed: _startVoice,
+                icon: const Icon(Icons.mic_none_rounded),
+                tooltip: 'Message vocal (toucher pour commencer)',
+              ),
+          ]),
+          if (_panel == _Panel.emoji) ...[
+            const SizedBox(height: 6),
+            EmojiPanel(controller: _text, accent: color),
+          ],
+          if (_panel == _Panel.gif) ...[
+            const SizedBox(height: 6),
+            GifPanel(
+              accent: color,
+              onOpenSettings: () =>
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage())),
+              onPick: (g) async {
+                setState(() => _panel = _Panel.none);
+                try {
+                  final bytes = await GiphyApi.download(g.sendUrl);
+                  await store.sendImage(widget.sendRoom, bytes, 'image/gif', 'gif.gif',
+                      width: g.width, height: g.height, replyTo: _replyId);
+                  widget.onCancelReply();
+                } catch (e) {
+                  if (context.mounted) toast(context, 'Envoi du GIF impossible');
+                }
+              },
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Pastille « réseau d'envoi » colorée.
+class NetworkChoice extends StatelessWidget {
+  final String label;
+  final Network network;
+  final bool selected;
+  final VoidCallback? onTap;
+  const NetworkChoice({super.key, required this.label, required this.network, required this.selected, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = network.color;
+    return Opacity(
+      opacity: onTap == null && !selected ? 0.35 : 1,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? c : Colors.transparent,
+            border: Border.all(color: c, width: 1.5),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(network.icon, size: 15, color: selected ? Colors.white : c),
+            const SizedBox(width: 5),
+            Text(label, style: TextStyle(color: selected ? Colors.white : c, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+      ),
+    );
+  }
+}

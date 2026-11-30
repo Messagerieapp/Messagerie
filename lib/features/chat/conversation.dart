@@ -1,0 +1,228 @@
+import 'package:flutter/material.dart';
+
+import '../../core/app.dart';
+import '../common/widgets.dart';
+import '../contacts/contact_page.dart';
+import 'composer.dart';
+import 'message_actions.dart';
+import 'message_bubble.dart';
+
+class ConversationPage extends StatefulWidget {
+  final String contactKey;
+  const ConversationPage({super.key, required this.contactKey});
+  @override
+  State<ConversationPage> createState() => _ConversationPageState();
+}
+
+class _ConversationPageState extends State<ConversationPage> {
+  late String _key = widget.contactKey;
+  @override
+  Widget build(BuildContext context) => ConversationView(
+        key: ValueKey(_key),
+        contactKey: _key,
+        onKeyChanged: (k) => setState(() => _key = k),
+        standalone: true,
+      );
+}
+
+/// Une conversation qui fusionne toutes les identités (réseaux) d'une même personne.
+class ConversationView extends StatefulWidget {
+  final String contactKey;
+  final ValueChanged<String> onKeyChanged;
+  final bool standalone;
+  const ConversationView({super.key, required this.contactKey, required this.onKeyChanged, this.standalone = false});
+  @override
+  State<ConversationView> createState() => _ConversationViewState();
+}
+
+class _ConversationViewState extends State<ConversationView> {
+  final _scroll = ScrollController();
+  final _composerKey = GlobalKey<ComposerState>();
+  String? _sendRoomId;
+  Msg? _replyTo;
+  bool _loadingMore = false;
+  int _lastCount = 0;
+  Set<String> _visible = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadMore();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = store.contactByKey(widget.contactKey);
+      if (c != null && store.mergedTimeline(c).length < 25) _loadMore();
+    });
+  }
+
+  @override
+  void dispose() {
+    store.visibleRooms.removeAll(_visible);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore) return;
+    final c = store.contactByKey(widget.contactKey);
+    if (c == null || !c.rooms.any((r) => r.hasMoreHistory)) return;
+    setState(() => _loadingMore = true);
+    await store.loadHistory(c);
+    if (mounted) setState(() => _loadingMore = false);
+  }
+
+  RoomInfo _defaultSendRoom(Contact c, List<Msg> timeline) {
+    // Par défaut : le réseau sur lequel la personne a écrit en dernier.
+    for (final m in timeline.reversed) {
+      if (!m.mine) {
+        final r = store.rooms[m.roomId];
+        if (r != null && c.rooms.contains(r)) return r;
+      }
+    }
+    return c.rooms.first;
+  }
+
+  String _roomLabel(Contact c, RoomInfo r) {
+    final net = store.networkOf(r) ?? Network.matrix;
+    final sameNet = c.rooms.where((x) => store.networkOf(x) == net).length;
+    return sameNet > 1 ? '${net.label} · ${store.roomName(r)}' : net.label;
+  }
+
+  void _reply(Msg m) {
+    setState(() {
+      _replyTo = m;
+      _sendRoomId = m.roomId; // la réponse part sur le même réseau
+    });
+    _composerKey.currentState?.focus.requestFocus();
+  }
+
+  void _openContact(Contact c) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ContactPage(contactKey: c.key, onKeyChanged: widget.onKeyChanged),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final c = store.contactByKey(widget.contactKey);
+        if (c == null) {
+          return Scaffold(appBar: AppBar(), body: const Center(child: Text('Conversation introuvable')));
+        }
+        // pas de notification pour la conversation ouverte
+        store.visibleRooms.removeAll(_visible);
+        _visible = c.rooms.map((r) => r.id).toSet();
+        store.visibleRooms.addAll(_visible);
+
+        final timeline = store.mergedTimeline(c);
+        if (timeline.length != _lastCount) {
+          _lastCount = timeline.length;
+          WidgetsBinding.instance.addPostFrameCallback((_) => store.markRead(c));
+        }
+        final sendRoom = c.rooms.where((r) => r.id == _sendRoomId).firstOrNull ?? _defaultSendRoom(c, timeline);
+        final groupChat = c.rooms.any(store.isGroup);
+        final fav = store.isFavorite(c.key);
+
+        return Scaffold(
+          appBar: AppBar(
+            automaticallyImplyLeading: widget.standalone,
+            titleSpacing: widget.standalone ? 0 : 16,
+            title: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _openContact(c),
+              child: Row(children: [
+                ContactAvatar(contact: c, radius: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(c.rooms.map((r) => _roomLabel(c, r)).join(' · '),
+                        style: Theme.of(context).textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+              ]),
+            ),
+            actions: [
+              IconButton(
+                tooltip: fav ? 'Retirer des favoris' : 'Ajouter aux favoris',
+                icon: Icon(fav ? Icons.star_rounded : Icons.star_outline_rounded, color: fav ? Colors.amber : null),
+                onPressed: () => store.toggleFavorite(c.key),
+              ),
+              IconButton(
+                tooltip: 'Fiche contact',
+                icon: const Icon(Icons.info_outline_rounded),
+                onPressed: () => _openContact(c),
+              ),
+            ],
+          ),
+          body: Column(children: [
+            Expanded(
+              child: ListView.builder(
+                controller: _scroll,
+                reverse: true,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                itemCount: timeline.length + 1,
+                itemBuilder: (context, i) {
+                  if (i == timeline.length) {
+                    return Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Center(
+                          child: _loadingMore
+                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                              : c.rooms.any((r) => r.hasMoreHistory)
+                                  ? TextButton(onPressed: _loadMore, child: const Text('Messages plus anciens'))
+                                  : const SizedBox.shrink()),
+                    );
+                  }
+                  final idx = timeline.length - 1 - i;
+                  final m = timeline[idx];
+                  final prev = idx > 0 ? timeline[idx - 1] : null;
+                  final newDay = prev == null || formatDay(prev.ts) != formatDay(m.ts);
+                  final room = store.rooms[m.roomId] ?? c.rooms.first;
+                  final net = store.networkOf(room) ?? Network.matrix;
+                  return Column(children: [
+                    if (newDay)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(formatDay(m.ts), style: Theme.of(context).textTheme.labelSmall),
+                        ),
+                      ),
+                    MessageBubble(
+                      msg: m,
+                      room: room,
+                      network: net,
+                      senderName: groupChat && !m.mine && (prev == null || prev.sender != m.sender || newDay)
+                          ? store.senderName(room, m.sender)
+                          : null,
+                      showNetworkLabel: c.rooms.length > 1 && (prev == null || prev.roomId != m.roomId || newDay),
+                      onLongPress: () => showMessageActions(context, msg: m, network: net, onReply: () => _reply(m)),
+                      onDoubleTap: () => store.toggleReaction(m, '❤️'),
+                    ),
+                  ]);
+                },
+              ),
+            ),
+            Composer(
+              key: _composerKey,
+              contact: c,
+              sendRoom: sendRoom,
+              onSendRoomChanged: (r) => setState(() => _sendRoomId = r.id),
+              replyTo: _replyTo,
+              onCancelReply: () => setState(() => _replyTo = null),
+              roomLabel: (r) => _roomLabel(c, r),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+}

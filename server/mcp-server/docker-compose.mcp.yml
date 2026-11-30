@@ -1,0 +1,25 @@
+# Serveur MCP (connexion IA) à côté de la messagerie, derrière le Traefik existant.
+# Adresse publique : https://${DOMAIN}/mcp/<jeton créé dans l'appli>
+# À lancer avec les autres fichiers compose de la messagerie, par exemple :
+#   $(cat vps/.compose-cmd) -f /chemin/vers/docker-compose.mcp.yml up -d --build mcp
+services:
+  mcp:
+    build: ${MCP_SRC:-./mcp-server}
+    restart: unless-stopped
+    environment:
+      SYNAPSE_URL: http://synapse:8008
+    networks: [default, traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.mu-mcp.rule=Host(`${DOMAIN}`) && PathPrefix(`/mcp/`)
+      - traefik.http.routers.mu-mcp.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-mcp.tls=true
+      - traefik.http.routers.mu-mcp.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.mu-mcp.service=mu-mcp
+      - traefik.http.services.mu-mcp.loadbalancer.server.port=8090
+
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NET}

@@ -1,0 +1,471 @@
+import 'package:flutter/material.dart';
+
+import '../../core/app.dart';
+import '../chat/conversation.dart';
+import '../common/widgets.dart';
+import '../networks/networks_page.dart';
+import '../search/search_page.dart';
+import '../settings/settings_page.dart';
+import 'merge.dart';
+import 'trash_page.dart';
+
+/// Écran principal : la liste des conversations unifiées.
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  String? _selected;
+  String _query = '';
+  Network? _filter;
+  bool _favTab = false;
+  final Set<String> _picked = {};
+  bool _picking = false;
+
+  bool get _wide => MediaQuery.of(context).size.width >= 820;
+
+  void _open(String key) {
+    if (_wide) {
+      setState(() => _selected = key);
+    } else {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: key)));
+    }
+  }
+
+  void _togglePick(String key) => setState(() {
+        if (!_picked.remove(key)) _picked.add(key);
+      });
+
+  void _stopPicking() => setState(() {
+        _picking = false;
+        _picked.clear();
+      });
+
+  Future<void> _merge(List<Contact> contacts) async {
+    if (contacts.length < 2) return;
+    final key = await showDialog<String>(context: context, builder: (_) => MergeDialog(contacts: contacts));
+    if (key == null || !mounted) return;
+    _stopPicking();
+    final c = store.contactByKey(key);
+    toast(context, '${c?.name ?? 'Contact'} regroupe maintenant ${c?.rooms.length ?? ''} identités');
+    if (_wide) setState(() => _selected = key);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final list = _buildList(context);
+        if (!_wide) return list;
+        final sel = _selected == null ? null : store.contactByKey(_selected!);
+        return Scaffold(
+          body: Row(children: [
+            SizedBox(width: 380, child: list),
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: sel == null
+                  ? const _EmptyPane()
+                  : ConversationView(
+                      key: ValueKey(sel.key),
+                      contactKey: sel.key,
+                      onKeyChanged: (k) => setState(() => _selected = k),
+                    ),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+
+  PreferredSizeWidget _appBar(BuildContext context) {
+    if (_picking) {
+      return AppBar(
+        leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Annuler', onPressed: _stopPicking),
+        title: Text(_picked.length < 2 ? 'Coche au moins 2 contacts' : '${_picked.length} sélectionnés'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton.icon(
+              onPressed: _picked.length >= 2
+                  ? () => _merge(_picked.map(store.contactByKey).whereType<Contact>().toList())
+                  : null,
+              icon: const Icon(Icons.merge_type),
+              label: const Text('Regrouper'),
+            ),
+          ),
+        ],
+      );
+    }
+    final trash = store.trashed.length;
+    return AppBar(
+      title: const Text('Messages', style: TextStyle(fontWeight: FontWeight.w700)),
+      actions: [
+        IconButton(
+          tooltip: 'Rechercher dans tous les messages',
+          icon: const Icon(Icons.manage_search_rounded),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SearchPage(onOpen: _open))),
+        ),
+        IconButton(
+          tooltip: 'Regrouper des identités en un seul contact',
+          icon: const Icon(Icons.group_add_outlined),
+          onPressed: () => setState(() => _picking = true),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'Plus',
+          onSelected: (v) {
+            switch (v) {
+              case 'trash':
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrashPage(onOpen: _open)));
+              case 'settings':
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage()));
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'trash',
+              child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.delete_outline),
+                  title: Text(trash > 0 ? 'Corbeille ($trash)' : 'Corbeille')),
+            ),
+            const PopupMenuItem(
+              value: 'settings',
+              child: ListTile(
+                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.settings_outlined), title: Text('Réglages')),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildList(BuildContext context) {
+    final favMode = store.settings.favoritesMode;
+    var contacts = store.contacts();
+    if (favMode == 'tab' && _favTab) contacts = store.favorites;
+    if (_filter != null) contacts = contacts.where((c) => store.networksOf(c).contains(_filter)).toList();
+    if (_query.isNotEmpty) {
+      final q = AppStore.normalize(_query);
+      contacts = contacts.where((c) => AppStore.normalize(c.name).contains(q)).toList();
+    }
+    final showExtras = !_picking && _query.isEmpty && _filter == null;
+    final favs = favMode == 'bubbles' && showExtras ? store.favorites : const <Contact>[];
+    final suggestion = showExtras ? store.suggestions.firstOrNull : null;
+
+    final header = <Widget>[
+      if (store.syncError != null)
+        Container(
+          width: double.infinity,
+          color: Theme.of(context).colorScheme.errorContainer,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(children: [
+            Icon(Icons.cloud_off_rounded, size: 18, color: Theme.of(context).colorScheme.onErrorContainer),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text('Hors ligne : tu vois la copie enregistrée. Reconnexion automatique…',
+                    style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer))),
+          ]),
+        ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        child: TextField(
+          decoration: InputDecoration(
+            hintText: 'Rechercher un contact',
+            prefixIcon: const Icon(Icons.search),
+            filled: true,
+            fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+            border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(24)), borderSide: BorderSide.none),
+            isDense: true,
+          ),
+          onChanged: (v) => setState(() => _query = v),
+        ),
+      ),
+      SizedBox(
+        height: 44,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          children: [
+            if (favMode == 'tab') ...[
+              _chip(label: 'Tous', selected: !_favTab, onTap: () => setState(() => _favTab = false)),
+              _chip(
+                  label: 'Favoris',
+                  icon: Icons.star_rounded,
+                  selected: _favTab,
+                  onTap: () => setState(() => _favTab = true)),
+              const VerticalDivider(indent: 10, endIndent: 10),
+            ] else
+              _chip(label: 'Tout', selected: _filter == null, onTap: () => setState(() => _filter = null)),
+            for (final n in [Network.whatsapp, Network.messenger, Network.instagram, Network.sms])
+              _chip(
+                label: n.label,
+                dot: n.color,
+                selected: _filter == n,
+                onTap: () => setState(() => _filter = _filter == n ? null : n),
+              ),
+          ],
+        ),
+      ),
+      if (suggestion != null) _SuggestionCard(suggestion: suggestion, onMerge: () => _merge([suggestion.a, suggestion.b])),
+      if (favs.isNotEmpty) _FavoritesRow(favorites: favs, onOpen: _open),
+    ];
+
+    return Scaffold(
+      appBar: _appBar(context),
+      body: !store.initialSyncDone
+          ? Column(children: [
+              ...header.take(1),
+              const Expanded(
+                child: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text('Chargement de tes conversations…'),
+                  ]),
+                ),
+              ),
+            ])
+          : CustomScrollView(slivers: [
+              SliverList(delegate: SliverChildListDelegate(header)),
+              if (contacts.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: _favTab
+                        ? const Text('Pas encore de favoris.\nOuvre une conversation puis touche ☆.', textAlign: TextAlign.center)
+                        : Column(mainAxisSize: MainAxisSize.min, children: [
+                            const Text('Aucune conversation', textAlign: TextAlign.center),
+                            const SizedBox(height: 12),
+                            FilledButton.icon(
+                              onPressed: () => Navigator.of(context)
+                                  .push(MaterialPageRoute(builder: (_) => const NetworksPage(firstRun: true))),
+                              icon: const Icon(Icons.link),
+                              label: const Text('Connecter mes messageries'),
+                            ),
+                          ]),
+                  ),
+                )
+              else
+                SliverList.builder(
+                  itemCount: contacts.length,
+                  itemBuilder: (context, i) {
+                    final c = contacts[i];
+                    return ContactTile(
+                      contact: c,
+                      selected: _wide && c.key == _selected,
+                      picking: _picking,
+                      picked: _picked.contains(c.key),
+                      onLongPress: () => setState(() {
+                        _picking = true;
+                        _picked.add(c.key);
+                      }),
+                      onTap: () => _picking ? _togglePick(c.key) : _open(c.key),
+                    );
+                  },
+                ),
+            ]),
+    );
+  }
+
+  Widget _chip({required String label, required bool selected, required VoidCallback onTap, Color? dot, IconData? icon}) {
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: ChoiceChip(
+        avatar: dot != null
+            ? CircleAvatar(backgroundColor: dot, radius: 6)
+            : icon != null
+                ? Icon(icon, size: 18, color: Colors.amber)
+                : null,
+        showCheckmark: false,
+        label: Text(label),
+        selected: selected,
+        onSelected: (_) => onTap(),
+      ),
+    );
+  }
+}
+
+class _EmptyPane extends StatelessWidget {
+  const _EmptyPane();
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const NetworkDotsLogo(size: 36),
+        const SizedBox(height: 16),
+        Text('Choisis une conversation', style: Theme.of(context).textTheme.titleMedium),
+      ]),
+    );
+  }
+}
+
+/// Favoris en ronds, comme des stories.
+class _FavoritesRow extends StatelessWidget {
+  final List<Contact> favorites;
+  final ValueChanged<String> onOpen;
+  const _FavoritesRow({required this.favorites, required this.onOpen});
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 96,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        children: [
+          for (final c in favorites)
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => onOpen(c.key),
+              child: SizedBox(
+                width: 76,
+                child: Column(children: [
+                  const SizedBox(height: 6),
+                  Badge(
+                    isLabelVisible: c.unread > 0,
+                    label: Text('${c.unread}'),
+                    child: ContactAvatar(contact: c, radius: 27),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(c.name.split(' ').first,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelMedium),
+                ]),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// « Ces deux contacts semblent être la même personne. »
+class _SuggestionCard extends StatelessWidget {
+  final MergeSuggestion suggestion;
+  final VoidCallback onMerge;
+  const _SuggestionCard({required this.suggestion, required this.onMerge});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    String who(Contact c) => '${c.name} (${store.networksOf(c).map((n) => n.label).join(', ')})';
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      color: scheme.secondaryContainer.withValues(alpha: 0.6),
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 4, 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            ContactAvatar(contact: suggestion.a, radius: 16),
+            ContactAvatar(contact: suggestion.b, radius: 16),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('Même personne ?', style: Theme.of(context).textTheme.titleSmall),
+            ),
+            IconButton(
+              tooltip: 'Ne plus proposer de regroupements',
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: () async {
+                final off = await confirm(context, 'Suggestions de regroupement',
+                    'Ne plus proposer de regroupements automatiquement ? Tu peux les réactiver dans les Réglages.',
+                    ok: 'Désactiver');
+                if (off) {
+                  store.settings.suggestions = false;
+                  await store.saveSettings();
+                }
+              },
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Text('${who(suggestion.a)} et ${who(suggestion.b)}'),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton(onPressed: () => store.dismissSuggestion(suggestion), child: const Text('Non')),
+            FilledButton.tonal(onPressed: onMerge, child: const Text('Regrouper')),
+            const SizedBox(width: 8),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+class ContactTile extends StatelessWidget {
+  final Contact contact;
+  final bool selected;
+  final bool picking;
+  final bool picked;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final Widget? trailing;
+  const ContactTile(
+      {super.key,
+      required this.contact,
+      required this.onTap,
+      this.onLongPress,
+      this.selected = false,
+      this.picking = false,
+      this.picked = false,
+      this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final last = contact.lastMsg;
+    final lastRoom = last == null ? null : store.rooms[last.roomId];
+    final lastNet = lastRoom == null ? null : store.networkOf(lastRoom);
+    final unread = contact.unread;
+    final fav = store.isFavorite(contact.key);
+    return ListTile(
+      selected: selected || picked,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      leading: picking
+          ? SizedBox(width: 52, child: Checkbox(value: picked, onChanged: (_) => onTap()))
+          : ContactAvatar(contact: contact),
+      title: Row(children: [
+        Flexible(
+          child: Text(contact.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500)),
+        ),
+        if (fav) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.star_rounded, size: 16, color: Colors.amber)),
+      ]),
+      subtitle: last == null
+          ? null
+          : Row(children: [
+              if (lastNet != null) ...[
+                Icon(Icons.circle, size: 8, color: lastNet.color),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: Text(
+                    '${last.mine ? 'Toi : ' : (lastRoom != null && store.isGroup(lastRoom) ? '${store.senderName(lastRoom, last.sender)} : ' : '')}${last.body}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal)),
+              ),
+            ]),
+      trailing: trailing ??
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (last != null) Text(formatShortTime(last.ts), style: Theme.of(context).textTheme.bodySmall),
+              if (unread > 0) ...[
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                      color: lastNet?.color ?? Theme.of(context).colorScheme.primary,
+                      borderRadius: BorderRadius.circular(10)),
+                  child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                ),
+              ],
+            ],
+          ),
+    );
+  }
+}
