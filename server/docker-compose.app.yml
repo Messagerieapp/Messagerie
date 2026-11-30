@@ -51,6 +51,22 @@ services:
       - traefik.http.services.mu-br-instagram.loadbalancer.server.port=29321
     networks: [default, traefik]
 
+  # 3. Version web de l'appli (PC du travail) : https://<serveur>/app/
+  #    Dézipper Messagerie-Web.zip (page Releases) dans ./app-web/app/
+  messagerie-web:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ./app-web:/usr/share/nginx/html:ro
+    networks: [traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.mu-web.rule=Host(`${DOMAIN}`) && PathPrefix(`/app`)
+      - traefik.http.routers.mu-web.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-web.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.services.mu-web.loadbalancer.server.port=80
+
 networks:
   traefik:
     external: true

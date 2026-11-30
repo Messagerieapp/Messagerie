@@ -63,13 +63,40 @@ jobs:
       - run: flutter build windows --release --build-number=${{ github.run_number }}
       - shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Messagerie-Windows.zip
+      - name: Installateur .exe
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          $v = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$v" installer\messagerie.iss
+          Copy-Item dist\Messagerie-Installation.exe .
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: Messagerie-Windows.zip
+          path: |
+            Messagerie-Windows.zip
+            Messagerie-Installation.exe
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release --no-web-resources-cdn --base-href /app/
+      - run: cd build/web && zip -qr ../../Messagerie-Web.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: Messagerie-Web.zip
 
   release:
-    needs: [android, windows]
+    needs: [android, windows, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -86,7 +113,10 @@ jobs:
           body: |
             Téléphone Android : télécharge Messagerie.apk et ouvre-le pour l'installer.
             (Si Android refuse la mise à jour, désinstalle d'abord l'ancienne Messagerie : tes messages restent sur ton serveur.)
-            PC Windows : télécharge Messagerie-Windows.zip, dézippe-le, lance messagerie.exe.
+            PC Windows : télécharge Messagerie-Installation.exe et lance-le (pas besoin d'être administrateur).
+            Version web (PC du travail) : Messagerie-Web.zip, à mettre sur le serveur sous /app/.
           files: |
             Messagerie.apk
+            Messagerie-Installation.exe
             Messagerie-Windows.zip
+            Messagerie-Web.zip

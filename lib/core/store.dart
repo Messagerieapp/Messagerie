@@ -14,7 +14,11 @@ export 'settings.dart';
 
 /// Aucune adresse de serveur dans le code : elle vient de l'invitation, ou se tape une fois.
 /// (Possible de la fixer à la compilation : --dart-define=DEFAULT_HS=https://…)
-const String kDefaultHomeserver = String.fromEnvironment('DEFAULT_HS');
+const String _definedHomeserver = String.fromEnvironment('DEFAULT_HS');
+
+/// Version web hébergée sur le serveur : le serveur est celui qui sert la page (rien à taper).
+String get kDefaultHomeserver =>
+    _definedHomeserver.isNotEmpty ? _definedHomeserver : (kIsWeb && Uri.base.scheme == 'https' ? Uri.base.origin : '');
 
 /// Un nouveau message reçu (pour les notifications).
 typedef IncomingListener = void Function(Contact contact, RoomInfo room, Msg msg);
