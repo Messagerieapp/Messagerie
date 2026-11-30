@@ -24,4 +24,4 @@ et les réglages et clés sont stockés sur ton serveur.
 
 ## Publier une version
 
-`git tag v2.0.1 && git push origin v2.0.1` : GitHub compile l'APK et la version Windows et les met dans Releases.
+Changer `version:` dans `pubspec.yaml` (ex. 2.0.1+1) et pousser : GitHub compile l'APK et la version Windows et les met dans Releases.

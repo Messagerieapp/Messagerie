@@ -1,9 +1,11 @@
 name: Compiler l'appli
 
-# Compilation seulement quand on publie une version (étiquette v2.0.0, v2.0.1…) : pas à chaque modification.
+# Compilation seulement quand on publie une version (changement de « version: » dans pubspec.yaml),
+# pas à chaque modification du code.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: [pubspec.yaml]
   workflow_dispatch:
 
 permissions:
@@ -67,17 +69,19 @@ jobs:
           path: Messagerie-Windows.zip
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
     needs: [android, windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "version=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Messagerie ${{ github.ref_name }}
+          tag_name: v${{ steps.v.outputs.version }}
+          name: Messagerie ${{ steps.v.outputs.version }}
           body: |
             Téléphone Android : télécharge Messagerie.apk et ouvre-le pour l'installer.
             (Si Android refuse la mise à jour, désinstalle d'abord l'ancienne Messagerie : tes messages restent sur ton serveur.)
