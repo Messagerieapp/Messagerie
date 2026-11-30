@@ -29,19 +29,23 @@ android {
         versionName = flutter.versionName
     }
 
-    // Clé fixe : chaque nouvelle version s'installe par-dessus l'ancienne sans perdre la connexion.
+    // Clé fixe (secret GitHub ANDROID_KEYSTORE_B64) : chaque nouvelle version s'installe par-dessus
+    // l'ancienne. Sans ce secret, on signe avec la clé de debug.
+    val releaseKeystore = file("messagerie.jks")
     signingConfigs {
-        create("release") {
-            storeFile = file("messagerie.jks")
-            storePassword = "messagerie-louis"
-            keyAlias = "messagerie"
-            keyPassword = "messagerie-louis"
+        if (releaseKeystore.exists()) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "messagerie-louis"
+                keyAlias = "messagerie"
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "messagerie-louis"
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 }
