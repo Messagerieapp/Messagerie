@@ -32,7 +32,7 @@ class GuidePage extends StatelessWidget {
       'Pour changer quoi que ce soit, touche d\'abord « Modifier ». Rien ne s\'efface par erreur.',
       'Un numéro ou un e-mail ne peut appartenir qu\'à une seule fiche.',
       'Les fiches sont complétées avec les contacts de ton téléphone (Google, SIM).',
-      'Contacts : « Mon carnet » ne montre que les contacts de ton téléphone (et tes favoris). « Tous » ajoute ceux venus des messageries. Appui long sur un contact pour le masquer de la liste.',
+      'Contacts : « Mon carnet » ne montre que les contacts de ton téléphone (et tes favoris). « Tous » ajoute ceux venus des messageries. Appui long sur un contact pour le masquer de la liste. Les filtres (numéros seuls, autre alphabet, numéro étranger, pas en français, entreprises, rien depuis 6 mois…) trient en un geste, puis « Tout masquer ». Tout se réaffiche depuis « Contacts masqués ».',
     ]),
     (Icons.work_outline, Color(0xFFFF9500), 'Pro / perso', [
       'Sur une fiche, marque un numéro ou un réseau « Pro ».',

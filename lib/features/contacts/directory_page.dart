@@ -7,6 +7,7 @@ import '../../core/store.dart';
 import '../common/widgets.dart';
 import 'device_contacts.dart';
 import 'reach.dart';
+import '../tidy/analysis.dart';
 
 /// Tous mes contacts : ceux avec qui j'échange (fiches Messagerie) et ceux du téléphone / Google.
 class DirectoryPage extends StatefulWidget {
@@ -20,6 +21,51 @@ class _DirectoryPageState extends State<DirectoryPage> {
   String _q = '';
   bool _loading = false;
   bool _all = false; // « Tous » : aussi les contacts venus des messageries (numéros, entreprises…)
+  String? _filter; // filtre de tri (numéros seuls, alphabet étranger…)
+  bool _showHidden = false;
+
+  static const _filters = <String, String>{
+    'noname': 'Numéros seuls',
+    'script': 'Autre alphabet',
+    'foreign': 'Numéro étranger',
+    'lang': 'Pas en français',
+    'auto': 'Entreprises et services',
+    'old': 'Rien depuis 6 mois',
+    'never': 'Jamais écrit',
+    'single': 'Un seul réseau',
+  };
+
+  static const _fr = ['33', '262', '590', '594', '596', '687', '689', '508', '681'];
+
+  static bool _match(String f, Contact c) {
+    switch (f) {
+      case 'noname':
+        return _noName(c);
+      case 'script':
+        return nonLatinScript(c.name) != null;
+      case 'foreign':
+        return store.phonesOf(c).any((p) {
+          final d = p.replaceAll(RegExp(r'[^0-9+]'), '');
+          if (!d.startsWith('+') && !d.startsWith('00')) return false;
+          final n = d.replaceFirst(RegExp(r'^(\+|00)'), '');
+          return !_fr.any(n.startsWith);
+        });
+      case 'lang':
+        final l = guessLanguage(textOf(c, max: 40));
+        return l != null && l != 'français';
+      case 'auto':
+        final r = weirdNumberReason(c);
+        return r != null && r != 'Numéro étranger';
+      case 'old':
+        final last = c.lastMsg;
+        return last == null || DateTime.now().millisecondsSinceEpoch - last.ts > 183 * 86400000;
+      case 'never':
+        return !store.mergedTimeline(c).any((m) => m.mine);
+      case 'single':
+        return store.networksOf(c).length <= 1;
+    }
+    return false;
+  }
 
   /// Vrai contact : dans le carnet du téléphone, ou favori.
   static bool _inBook(Contact c, Set<String> linkedKeys) =>
@@ -99,16 +145,21 @@ class _DirectoryPageState extends State<DirectoryPage> {
         final q = AppStore.normalize(_q);
         final linkedKeys = DeviceContacts.linked.values.toSet();
         // sans accès au carnet (PC, navigateur) : on montre tout, il n'y a rien pour trier
-        final filtering = !_all && linkedKeys.isNotEmpty;
+        final filtering = !_all && _filter == null && linkedKeys.isNotEmpty; // un filtre de tri cherche partout
         final everyone = store
             .contacts(focus: false)
             .where((c) => c.rooms.isNotEmpty && !store.isGroup(c.rooms.first))
             .where((c) => !store.isDismissed('dir:${c.key}'))
             .toList();
         final hiddenCount = filtering ? everyone.where((c) => !_inBook(c, linkedKeys)).length : 0;
-        final noName = _all ? everyone.where(_noName).toList() : const <Contact>[];
+        final noName = _all && _filter == null ? everyone.where(_noName).toList() : const <Contact>[];
+        final hidden = store
+            .contacts(focus: false)
+            .where((c) => c.rooms.isNotEmpty && store.isDismissed('dir:${c.key}'))
+            .toList();
         final mine = everyone
             .where((c) => !filtering || _inBook(c, linkedKeys))
+            .where((c) => _filter == null || _match(_filter!, c))
             .where((c) => q.isEmpty || AppStore.normalize(c.name).contains(q))
             .toList()
           ..sort((a, b) => AppStore.normalize(a.name).compareTo(AppStore.normalize(b.name)));
@@ -169,6 +220,42 @@ class _DirectoryPageState extends State<DirectoryPage> {
                   onSelectionChanged: (v) => setState(() => _all = v.first),
                 ),
               ),
+            // tri rapide : un filtre, puis tout masquer d'un coup
+            SizedBox(
+              height: 44,
+              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8), children: [
+                for (final e in _filters.entries)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: FilterChip(
+                      label: Text(e.value),
+                      selected: _filter == e.key,
+                      onSelected: (v) => setState(() => _filter = v ? e.key : null),
+                    ),
+                  ),
+              ]),
+            ),
+            if (_filter != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Row(children: [
+                  Expanded(child: Text('${mine.length} contact${mine.length > 1 ? 's' : ''}', style: const TextStyle(fontWeight: FontWeight.w600))),
+                  if (mine.isNotEmpty)
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.visibility_off_outlined),
+                      label: const Text('Tout masquer'),
+                      onPressed: () async {
+                        final keys = mine.map((c) => 'dir:${c.key}').toList();
+                        await store.dismissAll(keys);
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text('${keys.length} contacts masqués'),
+                          action: SnackBarAction(label: 'Annuler', onPressed: () => store.restoreDismissed(keys)),
+                        ));
+                      },
+                    ),
+                ]),
+              ),
             if (noName.length > 1)
               ListTile(
                 leading: const Icon(Icons.visibility_off_outlined),
@@ -190,7 +277,30 @@ class _DirectoryPageState extends State<DirectoryPage> {
                 ].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
                 onTap: () => widget.onOpenCard(c.key),
               ),
-            if (phoneOnly.isNotEmpty) ...[
+            if (hidden.isNotEmpty && _filter == null && q.isEmpty) ...[
+              ListTile(
+                leading: const Icon(Icons.visibility_off_outlined),
+                title: Text('Contacts masqués (${hidden.length})'),
+                trailing: Icon(_showHidden ? Icons.expand_less : Icons.expand_more),
+                onTap: () => setState(() => _showHidden = !_showHidden),
+              ),
+              if (_showHidden) ...[
+                ListTile(
+                  dense: true,
+                  title: const Text('Tout réafficher'),
+                  leading: const Icon(Icons.restore),
+                  onTap: () => store.restoreDismissed(hidden.map((c) => 'dir:${c.key}')),
+                ),
+                for (final c in hidden)
+                  ListTile(
+                    leading: ContactAvatar(contact: c, radius: 18),
+                    title: Text(c.name),
+                    trailing: TextButton(
+                        onPressed: () => store.restoreDismissed(['dir:${c.key}']), child: const Text('Réafficher')),
+                  ),
+              ],
+            ],
+            if (phoneOnly.isNotEmpty && _filter == null) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
                 child: Text('DANS LE TÉLÉPHONE, SANS CONVERSATION',
