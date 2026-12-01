@@ -1,0 +1,12 @@
+import 'mail_models.dart';
+
+/// Version web : un navigateur ne peut pas ouvrir de connexion IMAP. Les e-mails sont dans l'appli (Android, PC).
+class MailService {
+  static const supported = false;
+  static Future<void> check(MailAccount a) async => throw UnsupportedError('web');
+  static Future<List<MailItem>> inbox(MailAccount a, {int count = 40, String? query}) async => [];
+  static Future<MailItem> open(MailAccount a, MailItem m) async => m;
+  static Future<void> send(MailAccount a,
+          {required List<String> to, required String subject, required String body, List<MailAttachment> files = const [], MailItem? replyTo}) async =>
+      throw UnsupportedError('web');
+}

@@ -33,6 +33,12 @@ class GuidePage extends StatelessWidget {
       '« Toujours me prévenir » sur une fiche : cette personne passe même en Off travail (ton directeur, par exemple).',
       'Écrire à un contact pro hors horaires : l\'appli te propose de programmer pour 8h00, de mettre en attente ou d\'envoyer quand même.',
     ]),
+    (Icons.mail_outline, Color(0xFFEA4335), 'E-mails (Gmail)', [
+      'Menu ⋮ → E-mails. La première fois, un assistant t\'aide à relier ta boîte Gmail en 2 minutes.',
+      'Sur une fiche contact, le bouton E-mail montre tous les e-mails échangés avec cette personne.',
+      'Écrire ou répondre se fait dans l\'appli, avec des pièces jointes depuis Google Drive ou ton téléphone.',
+      'Dans l\'appli Android et PC (pas dans le navigateur).',
+    ]),
     (Icons.call_outlined, Color(0xFF34C759), 'Appeler', [
       'Le combiné en haut d\'une conversation appelle le numéro de la fiche. S\'il y a plusieurs choix, un menu s\'ouvre.',
     ]),

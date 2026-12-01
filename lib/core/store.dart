@@ -94,6 +94,7 @@ class AppStore extends ChangeNotifier {
     api = null;
     rooms.clear();
     data = ContactsData();
+    mailConfig = null;
     settings = AppSettings();
     _since = null;
     initialSyncDone = false;
@@ -183,6 +184,10 @@ class AppStore extends ChangeNotifier {
       if (ev['type'] == ContactsData.type) data = ContactsData.fromJson(ev['content']);
       if (ev['type'] == AppSettings.type) settings = AppSettings.fromJson(ev['content']);
       if (ev['type'] == Outbox.type) outbox = Outbox.fromJson(ev['content']);
+      if (ev['type'] == mailType && ev['content'] is Map) {
+        final m = Map<String, dynamic>.from(ev['content'] as Map);
+        mailConfig = m['email'] is String && (m['email'] as String).isNotEmpty ? m : null;
+      }
     }
     final incoming = <Msg>[];
     final join = res['rooms']?['join'];
@@ -640,6 +645,27 @@ class AppStore extends ChangeNotifier {
     _scheduleSave();
     await _syncMutedRooms();
     await api!.setAccountData(ContactsData.type, data.toJson());
+  }
+
+  // ---------- E-mail (Gmail) ----------
+  static const mailType = 'fr.louis.messagerie.mail';
+
+  /// {email, password} : boîte Gmail reliée (mot de passe d'application Google, révocable chez Google).
+  Map<String, dynamic>? mailConfig;
+
+  Future<Map<String, dynamic>?> loadMailConfig() async {
+    if (mailConfig != null || api == null) return mailConfig;
+    try {
+      final m = await api!.getAccountData(mailType);
+      if (m != null && m['email'] is String && (m['email'] as String).isNotEmpty) mailConfig = m;
+    } catch (_) {}
+    return mailConfig;
+  }
+
+  Future<void> setMailConfig(String? email, String? password) async {
+    mailConfig = email == null ? null : {'email': email, 'password': password};
+    notifyListeners();
+    await api!.setAccountData(mailType, mailConfig ?? {});
   }
 
   Future<void> saveSettings() async {

@@ -7,6 +7,8 @@ import '../../core/models.dart';
 import '../../core/settings.dart';
 import 'blocked_page.dart';
 import 'device_contacts.dart';
+import '../mail/mail_page.dart';
+import '../mail/mail_service.dart';
 import 'reach.dart';
 import 'merge.dart';
 
@@ -45,6 +47,17 @@ class _ContactPageState extends State<ContactPage> {
     }
     await store.saveCard(contactKey, _card);
     setState(() => _editing = false);
+  }
+
+  /// E-mails échangés avec ce contact (Gmail relié), sinon l'appli e-mail du téléphone.
+  Future<void> _mails(String name, String email) async {
+    await store.loadMailConfig();
+    if (!mounted) return;
+    if (MailService.supported && store.mailConfig != null) {
+      openMail(context, withEmail: email, name: name);
+    } else {
+      openUrl(context, Uri.parse('mailto:$email'));
+    }
   }
 
   Future<void> _addValue(String field) async {
@@ -153,7 +166,7 @@ class _ContactPageState extends State<ContactPage> {
                   onTap: () => store.toggleFavorite(c.key),
                 ),
                 if (emails.isNotEmpty)
-                  _Action(icon: Icons.mail_rounded, label: 'E-mail', onTap: () => openUrl(context, Uri.parse('mailto:${emails.first['v']}'))),
+                  _Action(icon: Icons.mail_rounded, label: 'E-mail', onTap: () => _mails(c.name, '${emails.first['v']}')),
               ]),
 
             // ---------- Téléphones ----------
@@ -194,7 +207,7 @@ class _ContactPageState extends State<ContactPage> {
                     value: '${e['v']}',
                     pro: e['pro'] == true,
                     editing: _editing,
-                    onTap: () => openUrl(context, Uri.parse('mailto:${e['v']}')),
+                    onTap: () => writeMail(context, '${e['v']}'),
                     onPro: (v) {
                       emails[i]['pro'] = v;
                       if (_editing) {

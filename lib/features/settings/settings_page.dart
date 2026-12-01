@@ -10,6 +10,7 @@ import '../contacts/blocked_page.dart';
 import '../contacts/device_contacts.dart';
 import '../focus/focus.dart';
 import '../help/guide_page.dart';
+import '../mail/mail_page.dart';
 import '../tidy/regroup_page.dart';
 import '../tidy/tidy_page.dart';
 import '../media/save.dart';
@@ -93,7 +94,7 @@ class _SettingsPageState extends State<SettingsPage> {
     toast(context, ok ? (n == 0 ? 'Fiches à jour' : '$n fiches complétées') : 'Accès aux contacts refusé');
   }
 
-  void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  Future<void> _push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
   @override
   Widget build(BuildContext context) {
@@ -192,6 +193,24 @@ class _SettingsPageState extends State<SettingsPage> {
             const _Header('Messageries'),
             _Group(children: [
               _Row(leading: const _Icon(Icons.link, Color(0xFF34C759)), title: 'Mes réseaux', onTap: () => _push(const NetworksPage())),
+              _Row(
+                leading: const _Icon(Icons.mail_outline, Color(0xFFEA4335)),
+                title: 'E-mail (Gmail)',
+                value: store.mailConfig == null ? 'À relier' : '${store.mailConfig!['email']}',
+                onTap: () => _push(const MailPage()).then((_) => mounted ? setState(() {}) : null),
+              ),
+              if (store.mailConfig != null)
+                ListTile(
+                  title: Text('Délier Gmail', style: TextStyle(color: scheme.error)),
+                  onTap: () async {
+                    final ok = await confirm(context, 'Délier Gmail ?',
+                        'Tes e-mails ne s\'afficheront plus dans Messagerie. Pense aussi à supprimer le code « Messagerie » sur la page Google des mots de passe d\'application.',
+                        ok: 'Délier', danger: true);
+                    if (!ok) return;
+                    await store.setMailConfig(null, null);
+                    if (mounted) setState(() {});
+                  },
+                ),
               if (_admin)
                 _Row(
                     leading: const _Icon(Icons.person_add_alt_1, Color(0xFF0A84FF)),

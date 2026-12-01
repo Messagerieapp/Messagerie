@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../help/guide_page.dart';
+import '../mail/mail_page.dart';
 import '../tidy/regroup_page.dart';
 import '../tidy/tidy_page.dart';
 import '../../core/app.dart';
@@ -154,6 +155,8 @@ class _HomePageState extends State<HomePage> {
                     .then((r) {
                   if (r == 'manual' && mounted) setState(() => _picking = true);
                 });
+              case 'mail':
+                openMail(context);
               case 'tidy':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TidyPage()));
               case 'guide':
@@ -165,6 +168,10 @@ class _HomePageState extends State<HomePage> {
             }
           },
           itemBuilder: (_) => [
+            const PopupMenuItem(
+              value: 'mail',
+              child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.mail_outline), title: Text('E-mails')),
+            ),
             const PopupMenuItem(
               value: 'merge',
               child: ListTile(
