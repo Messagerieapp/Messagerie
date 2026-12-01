@@ -4,6 +4,7 @@ import '../../core/app.dart';
 import '../chat/conversation.dart';
 import '../common/widgets.dart';
 import '../networks/networks_page.dart';
+import '../update/updater.dart';
 import '../search/search_page.dart';
 import '../settings/settings_page.dart';
 import 'merge.dart';
@@ -166,6 +167,7 @@ class _HomePageState extends State<HomePage> {
     final suggestion = showExtras ? store.suggestions.firstOrNull : null;
 
     final header = <Widget>[
+      if (!_picking) const UpdateBanner(),
       if (store.syncError != null)
         Container(
           width: double.infinity,

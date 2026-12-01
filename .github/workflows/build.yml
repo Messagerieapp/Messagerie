@@ -36,19 +36,42 @@ jobs:
           flutter-version: 3.50.1
           cache: true
       - run: flutter pub get
+      - name: Numéro de version
+        shell: bash
+        run: |
+          echo "APP_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_ENV"
       - run: flutter analyze --no-fatal-infos
       - name: Compatibilité Android récent (module de connexion web)
         run: |
           for f in ${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/flutter_inappwebview_android-*/android/build.gradle; do
             sed -i "s/proguard-android.txt/proguard-android-optimize.txt/g; s/lintOptions {/lint {/g" "$f"
           done
-      - name: Clé de signature (si le secret existe)
+      # Clé de signature stable : chaque version s'installe par-dessus la précédente (pas besoin de désinstaller).
+      # Priorité au secret GitHub s'il existe ; sinon une clé créée une fois et gardée dans le cache privé du dépôt.
+      - uses: actions/cache@v4
+        with:
+          path: ~/signing
+          key: messagerie-signing-v1
+      - name: Clé de signature
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-        run: if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > android/app/messagerie.jks; fi
-      - env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/messagerie.jks
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          else
+            mkdir -p ~/signing
+            if [ ! -f ~/signing/messagerie.jks ]; then
+              openssl rand -hex 24 > ~/signing/pass
+              keytool -genkeypair -keystore ~/signing/messagerie.jks -alias messagerie -keyalg RSA -keysize 4096 \
+                -validity 20000 -storepass "$(cat ~/signing/pass)" -keypass "$(cat ~/signing/pass)" -dname "CN=Messagerie"
+            fi
+            cp ~/signing/messagerie.jks android/app/messagerie.jks
+            echo "::add-mask::$(cat ~/signing/pass)"
+            echo "ANDROID_KEYSTORE_PASSWORD=$(cat ~/signing/pass)" >> "$GITHUB_ENV"
+          fi
+      - run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_VERSION=$APP_VERSION
       - run: cp build/app/outputs/flutter-apk/app-release.apk Messagerie.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -65,7 +88,12 @@ jobs:
           flutter-version: 3.50.1
           cache: true
       - run: flutter pub get
-      - run: flutter build windows --release --build-number=${{ github.run_number }}
+      - name: Numéro de version
+        shell: bash
+        run: |
+          echo "APP_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_ENV"
+      - shell: bash
+        run: flutter build windows --release --build-number=${{ github.run_number }} --dart-define=APP_VERSION=$APP_VERSION
         env:
           CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
       - shell: pwsh
