@@ -28,13 +28,16 @@ BOTS = {"@whatsappbot", "@gmessagesbot", "@metabot", "@instagrambot", "@facebook
 _token: contextvars.ContextVar[str] = contextvars.ContextVar("token", default="")
 _cache: dict[str, tuple[float, dict]] = {}
 _pending: dict[str, dict] = {}  # envois en attente de confirmation
+_refs: dict[str, dict[int, tuple[str, str, str]]] = {}  # jeton -> n° de message -> (salon, événement, texte)
 
 mcp = FastMCP(
     "Messagerie",
     instructions=(
         "Accès aux conversations WhatsApp, Messenger, Instagram et SMS de l'utilisateur, regroupées par personne. "
-        "Réponds en français. N'envoie jamais un message sans l'accord explicite de l'utilisateur : "
-        "prepare_message montre d'abord le message, puis confirm_send l'envoie seulement après son « oui »."
+        "Tu vois ce que l'utilisateur voit et tu peux faire ce qu'il fait dans l'appli : lire, chercher, résumer, "
+        "répondre, réagir, ranger (favoris, corbeille, blocage, regroupement). Réponds en français. "
+        "Tout ce qui part vers quelqu'un (message, réponse, réaction) ou qui est irréversible passe par prepare_* "
+        "puis confirm_send, seulement après le « oui » explicite de l'utilisateur."
     ),
     stateless_http=True,
     json_response=True,
@@ -157,10 +160,10 @@ def _key(info: dict, me: str, links: dict) -> str:
     return _phone_key(name) or ("name:" + _normalize(name) if _normalize(name) else "room:" + info["id"])
 
 
-def _contacts(st: dict) -> list[dict]:
+def _contacts(st: dict, hidden_too: bool = False) -> list[dict]:
     me, data = st["me"], st["data"]
     links, names = data.get("links", {}), data.get("names", {})
-    hidden = set(data.get("blocked", {})) | set(data.get("trash", {}))
+    hidden = set() if hidden_too else set(data.get("blocked", {})) | set(data.get("trash", {}))
     out: dict[str, dict] = {}
     for info in st["rooms"].values():
         net = _network(info)
@@ -179,9 +182,9 @@ def _contacts(st: dict) -> list[dict]:
     return sorted(out.values(), key=lambda c: -c["last_ts"])
 
 
-def _find(st: dict, contact: str) -> dict:
+def _find(st: dict, contact: str, hidden_too: bool = False) -> dict:
     q = _normalize(contact)
-    cs = _contacts(st)
+    cs = _contacts(st, hidden_too)
     for c in cs:
         if _normalize(c["name"]) == q:
             return c
@@ -238,10 +241,13 @@ async def read_conversation(contact: str, limit: int = 40) -> str:
         for ev in res.get("chunk", []):
             events.append((ev, net, info))
     events.sort(key=lambda x: x[0].get("origin_server_ts", 0))
-    out = [f"Conversation avec {c['name']} :"]
+    out = [f"Conversation avec {c['name']} (#n = numéro à donner pour répondre ou réagir à un message) :"]
+    refs = _refs.setdefault(_token.get(), {})
     for ev, net, info in events[-limit:]:
+        n = len(refs) + 1
+        refs[n] = (info["id"], ev["event_id"], _body(ev)[:80])
         who = "Moi" if ev["sender"] == st["me"] else _clean(info["names"].get(ev["sender"], c["name"]))
-        out.append(f"[{_fmt_time(ev['origin_server_ts'])} · {net}] {who} : {_body(ev)}")
+        out.append(f"#{n} [{_fmt_time(ev['origin_server_ts'])} · {net}] {who} : {_body(ev)}")
     return "\n".join(out)
 
 
@@ -265,11 +271,23 @@ async def search_messages(query: str) -> str:
 
 
 @mcp.tool()
-async def prepare_message(contact: str, text: str, network: str | None = None) -> str:
+async def prepare_message(contact: str, text: str, network: str | None = None, reply_to: int | None = None) -> str:
     """Prépare un message à envoyer (ne l'envoie PAS). Montre le résultat à l'utilisateur et demande-lui de confirmer.
-    `network` : WhatsApp, Messenger, Instagram ou SMS (par défaut, le dernier réseau utilisé par la personne)."""
+    `network` : WhatsApp, Messenger, Instagram ou SMS (par défaut, le dernier réseau utilisé par la personne).
+    `reply_to` : numéro #n d'un message lu avec read_conversation, pour y répondre (sur le même réseau)."""
     st = await _state()
     c = _find(st, contact)
+    if reply_to is not None:
+        ref = _refs.get(_token.get(), {}).get(int(reply_to))
+        if not ref:
+            return "Numéro de message inconnu : relis la conversation avec read_conversation."
+        room, ev_id, quote = ref
+        net = next((n for i, n in c["rooms"] if i["id"] == room), "?")
+        code = uuid.uuid4().hex[:6]
+        _pending[code] = {"kind": "message", "room": room, "text": text, "to": c["name"], "net": net, "ts": time.time(),
+                          "tok": _token.get(), "reply": ev_id}
+        return (f"Réponse prête (pas encore envoyée) :\nÀ : {c['name']} via {net}\nEn réponse à : « {quote} »\n"
+                f"Texte : {text}\n\nDemande confirmation ; si oui, appelle confirm_send avec le code {code}.")
     rooms = c["rooms"]
     if network:
         rooms = [x for x in rooms if x[1].lower() == network.lower()] or rooms
@@ -277,7 +295,7 @@ async def prepare_message(contact: str, text: str, network: str | None = None) -
         rooms = sorted(rooms, key=lambda x: -max((e.get("origin_server_ts", 0) for e in x[0]["last"] if e["sender"] != st["me"]), default=0))
     info, net = rooms[0]
     code = uuid.uuid4().hex[:6]
-    _pending[code] = {"room": info["id"], "text": text, "to": c["name"], "net": net, "ts": time.time(), "tok": _token.get()}
+    _pending[code] = {"kind": "message", "room": info["id"], "text": text, "to": c["name"], "net": net, "ts": time.time(), "tok": _token.get()}
     return (f"Message prêt (pas encore envoyé) :\nÀ : {c['name']} via {net}\nTexte : {text}\n\n"
             f"Demande à l'utilisateur s'il confirme. S'il dit oui, appelle confirm_send avec le code {code}.")
 
@@ -288,10 +306,132 @@ async def confirm_send(code: str) -> str:
     p = _pending.pop(code, None)
     if not p or p["tok"] != _token.get() or time.time() - p["ts"] > 900:
         return "Code inconnu ou expiré : prépare à nouveau le message."
-    await _api("PUT", f"/_matrix/client/v3/rooms/{p['room']}/send/m.room.message/{uuid.uuid4().hex}",
-               json={"msgtype": "m.text", "body": p["text"]})
+    if p.get("kind") == "reaction":
+        await _api("PUT", f"/_matrix/client/v3/rooms/{p['room']}/send/m.reaction/{uuid.uuid4().hex}",
+                   json={"m.relates_to": {"rel_type": "m.annotation", "event_id": p["event"], "key": p["emoji"]}})
+        return f"Réaction {p['emoji']} envoyée à {p['to']}."
+    if p.get("kind") == "delete_forever":
+        for room in p["rooms"]:
+            await _api("POST", f"/_matrix/client/v3/rooms/{room}/leave", json={})
+            await _api("POST", f"/_matrix/client/v3/rooms/{room}/forget", json={})
+        _cache.pop(_token.get(), None)
+        return f"Conversation avec {p['to']} supprimée définitivement."
+    content: dict = {"msgtype": "m.text", "body": p["text"]}
+    if p.get("reply"):
+        content["m.relates_to"] = {"m.in_reply_to": {"event_id": p["reply"]}}
+    await _api("PUT", f"/_matrix/client/v3/rooms/{p['room']}/send/m.room.message/{uuid.uuid4().hex}", json=content)
     _cache.pop(_token.get(), None)
     return f"Envoyé à {p['to']} via {p['net']}."
+
+
+@mcp.tool()
+async def prepare_reaction(message: int, emoji: str = "❤️") -> str:
+    """Prépare une réaction (❤️ 😂 👍…) à un message #n lu avec read_conversation. Ne l'envoie PAS : demande
+    confirmation puis appelle confirm_send."""
+    ref = _refs.get(_token.get(), {}).get(int(message))
+    if not ref:
+        return "Numéro de message inconnu : relis la conversation avec read_conversation."
+    room, ev_id, quote = ref
+    st = await _state()
+    to = next((c["name"] for c in _contacts(st, True) for i, _ in c["rooms"] if i["id"] == room), "?")
+    code = uuid.uuid4().hex[:6]
+    _pending[code] = {"kind": "reaction", "room": room, "event": ev_id, "emoji": emoji, "to": to,
+                      "ts": time.time(), "tok": _token.get()}
+    return f"Réaction {emoji} à « {quote} » ({to}) prête. Si l'utilisateur confirme, appelle confirm_send avec le code {code}."
+
+
+async def _save_data(st: dict) -> None:
+    await _api("PUT", f"/_matrix/client/v3/user/{st['me']}/account_data/{CONTACTS_TYPE}", json=st["data"])
+    _cache.pop(_token.get(), None)
+
+
+def _rename_key(data: dict, old: str, new: str) -> None:
+    if old == new:
+        return
+    for field in ("names", "avatars", "trash", "blocked"):
+        m = data.setdefault(field, {})
+        if old in m:
+            m.setdefault(new, m.pop(old))
+    favs = data.setdefault("favorites", [])
+    if old in favs:
+        favs.remove(old)
+        if new not in favs:
+            favs.append(new)
+
+
+@mcp.tool()
+async def organize_contact(contact: str, action: str, value: str | None = None) -> str:
+    """Range une conversation, comme dans l'appli (réversible, sans rien envoyer à personne).
+    `action` : favorite, unfavorite, rename (value = nouveau nom), trash (corbeille), restore (sortir de la corbeille),
+    block (bloquer : pubs, harcèlement), unblock."""
+    st = await _state()
+    c = _find(st, contact, hidden_too=action in ("restore", "unblock"))
+    d, k, now = st["data"], c["key"], int(time.time() * 1000)
+    if action == "favorite":
+        d.setdefault("favorites", []).append(k) if k not in d.get("favorites", []) else None
+    elif action == "unfavorite":
+        d["favorites"] = [x for x in d.get("favorites", []) if x != k]
+    elif action == "rename":
+        if value:
+            d.setdefault("names", {})[k] = value
+        else:
+            d.get("names", {}).pop(k, None)
+    elif action == "trash":
+        d.setdefault("trash", {})[k] = now
+    elif action == "restore":
+        d.get("trash", {}).pop(k, None)
+    elif action == "block":
+        d.setdefault("blocked", {})[k] = now
+        d["favorites"] = [x for x in d.get("favorites", []) if x != k]
+    elif action == "unblock":
+        d.get("blocked", {}).pop(k, None)
+        d.get("trash", {}).pop(k, None)
+    else:
+        return "Action inconnue."
+    await _save_data(st)
+    return f"C'est fait ({action}) pour {c['name']}."
+
+
+@mcp.tool()
+async def merge_contacts(contacts: list[str], name: str = "") -> str:
+    """Regroupe plusieurs conversations (par ex. « Loïc » sur WhatsApp et « Loïc M. » sur Messenger) en un seul contact."""
+    st = await _state()
+    found = [_find(st, x) for x in contacts]
+    if len(found) < 2:
+        return "Donne au moins deux contacts."
+    d = st["data"]
+    key = next((c["key"] for c in found if c["key"].startswith("contact:")), f"contact:{int(time.time() * 1000)}")
+    for c in found:
+        for info, _ in c["rooms"]:
+            d.setdefault("links", {})[info["id"]] = key
+        _rename_key(d, c["key"], key)
+    if name.strip():
+        d.setdefault("names", {})[key] = name.strip()
+    await _save_data(st)
+    return f"Regroupé : {', '.join(c['name'] for c in found)} → « {name or found[0]['name']} »."
+
+
+@mcp.tool()
+async def list_hidden() -> str:
+    """Liste les conversations à la corbeille et les conversations bloquées."""
+    st = await _state()
+    d = st["data"]
+    cs = _contacts(st, True)
+    trash = [c["name"] for c in cs if c["key"] in d.get("trash", {}) and c["key"] not in d.get("blocked", {})]
+    blocked = [c["name"] for c in cs if c["key"] in d.get("blocked", {})]
+    return f"Corbeille : {', '.join(trash) or 'vide'}\nBloquées : {', '.join(blocked) or 'aucune'}"
+
+
+@mcp.tool()
+async def prepare_delete_forever(contact: str) -> str:
+    """Prépare la suppression DÉFINITIVE d'une conversation (irréversible). Demande confirmation, puis confirm_send."""
+    st = await _state()
+    c = _find(st, contact, hidden_too=True)
+    code = uuid.uuid4().hex[:6]
+    _pending[code] = {"kind": "delete_forever", "rooms": [i["id"] for i, _ in c["rooms"]], "to": c["name"],
+                      "ts": time.time(), "tok": _token.get()}
+    return (f"Attention : supprimer définitivement la conversation avec {c['name']} est irréversible. "
+            f"Si l'utilisateur confirme clairement, appelle confirm_send avec le code {code}.")
 
 
 # ---------------------------------------------------------------- Application HTTP
