@@ -3,7 +3,11 @@ import 'package:flutter/material.dart';
 import '../../core/app.dart';
 import '../chat/conversation.dart';
 import '../common/widgets.dart';
+import '../focus/focus.dart';
 import '../networks/networks_page.dart';
+import 'contact_page.dart';
+import 'device_contacts.dart';
+import 'directory_page.dart';
 import '../update/updater.dart';
 import '../search/search_page.dart';
 import '../settings/settings_page.dart';
@@ -26,6 +30,13 @@ class _HomePageState extends State<HomePage> {
   bool _picking = false;
 
   bool get _wide => MediaQuery.of(context).size.width >= 820;
+
+  @override
+  void initState() {
+    super.initState();
+    // contacts du téléphone : complètent les fiches (numéros, anniversaires…), accès demandé une seule fois
+    Future.delayed(const Duration(seconds: 4), DeviceContacts.autoSync);
+  }
 
   void _open(String key) {
     if (_wide) {
@@ -114,20 +125,28 @@ class _HomePageState extends State<HomePage> {
       ),
       title: const Text('Messages', style: TextStyle(fontWeight: FontWeight.w700)),
       actions: [
+        const FocusButton(),
+        IconButton(
+          tooltip: 'Contacts',
+          icon: const Icon(Icons.contacts_outlined),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => DirectoryPage(onOpenCard: (k) {
+              if (k.startsWith('chat:')) return _open(k.substring(5));
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => ContactPage(contactKey: k, onKeyChanged: (_) {})));
+            }),
+          )),
+        ),
         IconButton(
           tooltip: 'Rechercher dans tous les messages',
           icon: const Icon(Icons.manage_search_rounded),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SearchPage(onOpen: _open))),
         ),
-        IconButton(
-          tooltip: 'Regrouper des identités en un seul contact',
-          icon: const Icon(Icons.group_add_outlined),
-          onPressed: () => setState(() => _picking = true),
-        ),
         PopupMenuButton<String>(
           tooltip: 'Plus',
           onSelected: (v) {
             switch (v) {
+              case 'merge':
+                setState(() => _picking = true);
               case 'trash':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrashPage(onOpen: _open)));
               case 'settings':
@@ -135,6 +154,11 @@ class _HomePageState extends State<HomePage> {
             }
           },
           itemBuilder: (_) => [
+            const PopupMenuItem(
+              value: 'merge',
+              child: ListTile(
+                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.group_add_outlined), title: Text('Regrouper des contacts')),
+            ),
             PopupMenuItem(
               value: 'trash',
               child: ListTile(
@@ -166,8 +190,38 @@ class _HomePageState extends State<HomePage> {
     final favs = favMode == 'bubbles' && showExtras ? store.favorites : const <Contact>[];
     final suggestion = showExtras ? store.suggestions.firstOrNull : null;
 
+    final now = DateTime.now();
+    final hiddenPro = store.settings.proMuted(now)
+        ? store.contacts(focus: false).length - store.contacts().length
+        : 0;
+    final birthdays = _picking
+        ? const <Contact>[]
+        : store.contacts(focus: false).where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?)).toList();
     final header = <Widget>[
       if (!_picking) const UpdateBanner(),
+      if (store.settings.proMuted(now) && !_picking)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: Material(
+            color: const Color(0xFF5856D6).withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(14),
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.work_off_rounded, color: Color(0xFF5856D6)),
+              title: Text(store.settings.focusMode == 'all_off' ? 'Totalement off' : 'Off travail',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(hiddenPro > 0 ? '$hiddenPro conversation${hiddenPro > 1 ? 's' : ''} pro masquée${hiddenPro > 1 ? 's' : ''}' : 'Le pro est en pause'),
+              trailing: TextButton(onPressed: () => showFocusSheet(context), child: const Text('Changer')),
+            ),
+          ),
+        ),
+      for (final c in birthdays)
+        ListTile(
+          leading: const Text('🎉', style: TextStyle(fontSize: 26)),
+          title: Text('Anniversaire de ${c.name} aujourd\'hui'),
+          subtitle: const Text('Touche pour lui écrire'),
+          onTap: () => _open(c.key),
+        ),
       if (store.syncError != null)
         Container(
           width: double.infinity,

@@ -21,6 +21,17 @@ class AppSettings {
   String themeMode; // 'system', 'light', 'dark'
   Map<String, int> networkColors;
 
+  /// Pro / perso : 'on' (tout voir), 'auto' (pro coupé hors horaires), 'work_off' (pro coupé sauf exceptions),
+  /// 'all_off' (pro coupé, exceptions comprises).
+  String focusMode;
+  int workStart; // minutes depuis minuit (8h00 = 480)
+  int workEnd; // 17h00 = 1020
+  List<int> workDays; // 1 = lundi … 7 = dimanche
+
+  /// Stockage : copie des conversations sur l'appareil, dossier où enregistrer photos et vocaux.
+  bool localCopy;
+  String mediaFolder; // 'downloads', 'ask', 'none'
+
   AppSettings({
     this.favoritesMode = 'bubbles',
     this.suggestions = true,
@@ -30,7 +41,14 @@ class AppSettings {
     this.accentColor = 0xFF0A84FF,
     this.themeMode = 'system',
     Map<String, int>? networkColors,
-  }) : networkColors = networkColors ?? {} {
+    this.focusMode = 'on',
+    this.workStart = 480,
+    this.workEnd = 1020,
+    List<int>? workDays,
+    this.localCopy = true,
+    this.mediaFolder = 'downloads',
+  })  : networkColors = networkColors ?? {},
+        workDays = workDays ?? [1, 2, 3, 4, 5] {
     applyNetworkColors();
   }
 
@@ -62,6 +80,12 @@ class AppSettings {
       accentColor: (j['accentColor'] as int?) ?? 0xFF0A84FF,
       themeMode: (j['themeMode'] as String?) ?? 'system',
       networkColors: Map<String, int>.from((j['networkColors'] as Map?) ?? const {}),
+      focusMode: (j['focusMode'] as String?) ?? 'on',
+      workStart: (j['workStart'] as int?) ?? 480,
+      workEnd: (j['workEnd'] as int?) ?? 1020,
+      workDays: (j['workDays'] as List?)?.cast<int>(),
+      localCopy: (j['localCopy'] as bool?) ?? true,
+      mediaFolder: (j['mediaFolder'] as String?) ?? 'downloads',
     );
   }
 
@@ -74,7 +98,33 @@ class AppSettings {
         'accentColor': accentColor,
         'themeMode': themeMode,
         'networkColors': networkColors,
+        'focusMode': focusMode,
+        'workStart': workStart,
+        'workEnd': workEnd,
+        'workDays': workDays,
+        'localCopy': localCopy,
+        'mediaFolder': mediaFolder,
       };
+
+  /// Est-on dans les horaires de travail à cet instant ?
+  bool isWorkTime(DateTime t) {
+    final m = t.hour * 60 + t.minute;
+    return workDays.contains(t.weekday) && m >= workStart && m < workEnd;
+  }
+
+  /// Prochain début de journée de travail (ex. demain 8h00, ou lundi 8h00 le vendredi soir).
+  DateTime nextWorkStart(DateTime from) {
+    var d = DateTime(from.year, from.month, from.day, workStart ~/ 60, workStart % 60);
+    if (!d.isAfter(from) || !workDays.contains(d.weekday)) {
+      do {
+        d = d.add(const Duration(days: 1));
+      } while (!workDays.contains(d.weekday));
+    }
+    return d;
+  }
+
+  /// Le pro est-il coupé maintenant ? (les exceptions passent sauf en 'all_off')
+  bool proMuted(DateTime now) => focusMode == 'work_off' || focusMode == 'all_off' || (focusMode == 'auto' && !isWorkTime(now));
 
   static const palette = <int>[
     0xFF0A84FF, // bleu Apple
@@ -102,6 +152,9 @@ class ContactsData {
   Map<String, int> trash; // clé -> date de mise à la corbeille
   List<String> dismissed; // suggestions refusées
   Map<String, int> blocked; // clé -> date du blocage (pubs, harcèlement…)
+  Map<String, Map<String, dynamic>> cards; // clé -> fiche (téléphones, e-mails, anniversaire, société…)
+  List<String> proRooms; // identités (salons) marquées « pro »
+  List<String> exceptions; // contacts toujours visibles en mode « Off travail » (ex. le directeur)
 
   ContactsData({
     Map<String, String>? links,
@@ -111,7 +164,13 @@ class ContactsData {
     Map<String, int>? trash,
     List<String>? dismissed,
     Map<String, int>? blocked,
-  })  : links = links ?? {},
+    Map<String, Map<String, dynamic>>? cards,
+    List<String>? proRooms,
+    List<String>? exceptions,
+  })  : cards = cards ?? {},
+        proRooms = proRooms ?? [],
+        exceptions = exceptions ?? [],
+        links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
         favorites = favorites ?? [],
@@ -129,6 +188,12 @@ class ContactsData {
       trash: Map<String, int>.from(j['trash'] ?? const {}),
       dismissed: List<String>.from(j['dismissed'] ?? const []),
       blocked: Map<String, int>.from(j['blocked'] ?? const {}),
+      cards: {
+        for (final e in Map<String, dynamic>.from(j['cards'] ?? const {}).entries)
+          if (e.value is Map) e.key: Map<String, dynamic>.from(e.value as Map)
+      },
+      proRooms: List<String>.from(j['proRooms'] ?? const []),
+      exceptions: List<String>.from(j['exceptions'] ?? const []),
     );
   }
 
@@ -140,6 +205,9 @@ class ContactsData {
         'trash': trash,
         'dismissed': dismissed,
         'blocked': blocked,
+        'cards': cards,
+        'proRooms': proRooms,
+        'exceptions': exceptions,
       };
 
   /// Quand des contacts sont regroupés, leurs préférences suivent la nouvelle clé.
@@ -152,5 +220,77 @@ class ContactsData {
     trash.remove(from);
     final b = blocked.remove(from);
     if (b != null) blocked.putIfAbsent(to, () => b);
+    final card = cards.remove(from);
+    if (card != null) cards[to] = mergeCards(cards[to], card);
+    if (exceptions.remove(from) && !exceptions.contains(to)) exceptions.add(to);
   }
+
+  /// Fusion de deux fiches : on garde tout, sans doublon.
+  static Map<String, dynamic> mergeCards(Map<String, dynamic>? a, Map<String, dynamic> b) {
+    if (a == null) return b;
+    final out = Map<String, dynamic>.from(a);
+    for (final e in b.entries) {
+      if (e.value is List) {
+        final list = List<Map<String, dynamic>>.from(((out[e.key] as List?) ?? const []).map((x) => Map<String, dynamic>.from(x as Map)));
+        for (final item in (e.value as List)) {
+          final m = Map<String, dynamic>.from(item as Map);
+          if (!list.any((x) => cardValueKey(e.key, x['v']) == cardValueKey(e.key, m['v']))) list.add(m);
+        }
+        out[e.key] = list;
+      } else {
+        out.putIfAbsent(e.key, () => e.value);
+      }
+    }
+    return out;
+  }
+
+  /// Forme canonique d'un identifiant, pour repérer les doublons (numéro : 9 derniers chiffres).
+  static String cardValueKey(String field, Object? v) {
+    final s = '$v'.trim().toLowerCase();
+    if (field == 'phones') {
+      final d = s.replaceAll(RegExp(r'[^0-9]'), '');
+      return d.length >= 9 ? d.substring(d.length - 9) : d;
+    }
+    return s;
+  }
+}
+
+
+/// Messages programmés (« demain 8h00 ») ou mis en attente, partagés entre le téléphone et le PC.
+class Outbox {
+  static const type = 'fr.louis.messagerie.outbox';
+  final List<OutboxItem> items;
+  Outbox([List<OutboxItem>? items]) : items = items ?? [];
+
+  static Outbox fromJson(Map? j) => Outbox([
+        for (final x in (j?['items'] as List? ?? const []))
+          if (x is Map) OutboxItem.fromJson(x),
+      ]);
+
+  Map<String, dynamic> toJson() => {'items': items.map((x) => x.toJson()).toList()};
+}
+
+class OutboxItem {
+  final String id;
+  final String roomId;
+  final String text;
+  final int? at; // null = en attente (envoi manuel)
+  final String? replyTo;
+  OutboxItem({required this.id, required this.roomId, required this.text, this.at, this.replyTo});
+
+  static OutboxItem fromJson(Map j) => OutboxItem(
+        id: '${j['id']}',
+        roomId: '${j['roomId']}',
+        text: '${j['text']}',
+        at: j['at'] as int?,
+        replyTo: j['replyTo'] as String?,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'roomId': roomId,
+        'text': text,
+        if (at != null) 'at': at,
+        if (replyTo != null) 'replyTo': replyTo,
+      };
 }

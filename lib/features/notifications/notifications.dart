@@ -115,6 +115,7 @@ class Notifications with WidgetsBindingObserver {
     // appli fermée sur Android : c'est le service d'arrière-plan qui notifie
     if (isAndroid && !_foreground && await backgroundEnabled()) return;
     if (_foreground && store.visibleRooms.contains(room.id)) return;
+    if (store.isRoomMuted(room, contactKey: c.key)) return; // pro coupé (mode Off travail)
     final net = store.networkOf(room) ?? Network.matrix;
     await showMessageNotification(
       _plugin,

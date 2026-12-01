@@ -1,0 +1,204 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_contacts/flutter_contacts.dart' as fc;
+
+import '../../core/app.dart';
+import '../../core/store.dart';
+import '../common/widgets.dart';
+import 'device_contacts.dart';
+import 'reach.dart';
+
+/// Tous mes contacts : ceux avec qui j'échange (fiches Messagerie) et ceux du téléphone / Google.
+class DirectoryPage extends StatefulWidget {
+  final ValueChanged<String> onOpenCard;
+  const DirectoryPage({super.key, required this.onOpenCard});
+  @override
+  State<DirectoryPage> createState() => _DirectoryPageState();
+}
+
+class _DirectoryPageState extends State<DirectoryPage> {
+  String _q = '';
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    if (!DeviceContacts.available) return;
+    setState(() => _loading = true);
+    await DeviceContacts.sync();
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _create() async {
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final email = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nouveau contact'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, autofocus: true, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Prénom et nom')),
+          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Téléphone')),
+          TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Créer')),
+        ],
+      ),
+    );
+    if (ok != true || name.text.trim().isEmpty || !mounted) return;
+    if (phone.text.trim().isNotEmpty) {
+      final owner = store.ownerOf('phones', phone.text);
+      if (owner != null) {
+        toast(context, 'Ce numéro est déjà dans la fiche de ${owner.name}');
+        widget.onOpenCard(owner.key);
+        return;
+      }
+    }
+    final card = {
+      if (phone.text.trim().isNotEmpty) 'phones': [{'v': phone.text.trim()}],
+      if (email.text.trim().isNotEmpty) 'emails': [{'v': email.text.trim()}],
+    };
+    if (DeviceContacts.available) {
+      final id = await DeviceContacts.create(name.text, card);
+      if (mounted) toast(context, id != null ? 'Contact créé (aussi dans Google Contacts)' : 'Contact non créé : autorise l\'accès aux contacts');
+      await _refresh();
+    } else if (mounted) {
+      toast(context, 'La création de contacts se fait depuis le téléphone');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final q = AppStore.normalize(_q);
+        final mine = store.contacts(focus: false).where((c) => !store.isGroup(c.rooms.first)).where((c) => q.isEmpty || AppStore.normalize(c.name).contains(q)).toList()
+          ..sort((a, b) => AppStore.normalize(a.name).compareTo(AppStore.normalize(b.name)));
+        final phoneOnly = DeviceContacts.unlinked.where((d) => q.isEmpty || AppStore.normalize(d.displayName ?? '').contains(q)).toList();
+        final birthdays = mine.where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?)).toList();
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Contacts', style: TextStyle(fontWeight: FontWeight.w700)),
+            actions: [
+              if (DeviceContacts.available) IconButton(tooltip: 'Nouveau contact', icon: const Icon(Icons.person_add_alt_1), onPressed: _create),
+            ],
+          ),
+          body: ListView(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: TextField(
+                onChanged: (v) => setState(() => _q = v),
+                decoration: InputDecoration(
+                  hintText: 'Rechercher un contact',
+                  prefixIcon: const Icon(Icons.search),
+                  isDense: true,
+                  filled: true,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                ),
+              ),
+            ),
+            if (_loading) const LinearProgressIndicator(minHeight: 2),
+            if (DeviceContacts.available && !_loading && DeviceContacts.unlinked.isEmpty && mine.isEmpty)
+              ListTile(
+                leading: const Icon(Icons.contacts_outlined),
+                title: const Text('Afficher les contacts du téléphone'),
+                subtitle: const Text('Numéros, e-mails et anniversaires complètent les fiches'),
+                onTap: () async {
+                  await DeviceContacts.requestPermission();
+                  await _refresh();
+                },
+              ),
+            for (final c in birthdays)
+              ListTile(
+                leading: const Text('🎉', style: TextStyle(fontSize: 28)),
+                title: Text('Anniversaire de ${c.name} aujourd\'hui'),
+                subtitle: const Text('Touche pour lui écrire'),
+                onTap: () {
+                  Navigator.pop(context);
+                  widget.onOpenCard('chat:${c.key}');
+                },
+              ),
+            for (final c in mine)
+              ListTile(
+                leading: ContactAvatar(contact: c, radius: 22),
+                title: Text(c.name),
+                subtitle: Text([
+                  ...[store.cardOf(c.key)['job'], store.cardOf(c.key)['company']].whereType<String>(),
+                  if (store.phonesOf(c).isNotEmpty) store.phonesOf(c).first,
+                ].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: () => widget.onOpenCard(c.key),
+              ),
+            if (phoneOnly.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
+                child: Text('DANS LE TÉLÉPHONE, SANS CONVERSATION',
+                    style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ),
+              for (final d in phoneOnly) _DeviceTile(d: d),
+            ],
+            const SizedBox(height: 40),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+class _DeviceTile extends StatelessWidget {
+  final fc.Contact d;
+  const _DeviceTile({required this.d});
+  @override
+  Widget build(BuildContext context) {
+    final card = DeviceContacts.cardFrom(d);
+    final phones = (card['phones'] as List?)?.map((p) => '${p['v']}').toList() ?? const <String>[];
+    return ListTile(
+      leading: PlainAvatar(name: d.displayName ?? '?', radius: 22),
+      title: Text(d.displayName ?? ''),
+      subtitle: Text([
+        if (phones.isNotEmpty) phones.first,
+        if (card['birthday'] != null) '🎂 ${formatBirthday(card['birthday'] as String?)}',
+      ].join(' · ')),
+      trailing: phones.isEmpty
+          ? null
+          : Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(tooltip: 'Appeler', icon: const Icon(Icons.call_outlined), onPressed: () => openUrl(context, Uri.parse(telUri(phones.first)))),
+              IconButton(
+                tooltip: 'Écrire',
+                icon: const Icon(Icons.chat_bubble_outline),
+                onPressed: () => startChat(context, d.displayName ?? '', phones.first),
+              ),
+            ]),
+    );
+  }
+}
+
+/// Démarrer une conversation avec un numéro : WhatsApp si possible, sinon SMS (via les passerelles du serveur).
+Future<void> startChat(BuildContext context, String name, String phone) async {
+  final number = phone.replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^0'), '+33');
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('Écrire à $name', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+        ListTile(leading: const Icon(Icons.phone_in_talk_rounded, color: Color(0xFF25D366)), title: const Text('Sur WhatsApp'), onTap: () => Navigator.pop(ctx, 'whatsapp')),
+        ListTile(leading: const Icon(Icons.sms_rounded, color: Color(0xFF8E8E93)), title: const Text('Par SMS'), onTap: () => Navigator.pop(ctx, 'gmessages')),
+        const SizedBox(height: 8),
+      ]),
+    ),
+  );
+  if (choice == null) return;
+  try {
+    await store.api!.bridge(choice, 'POST', '/v3/create_dm/${Uri.encodeComponent(number)}');
+    if (context.mounted) toast(context, 'Conversation créée : elle apparaît dans la liste dans un instant');
+  } catch (_) {
+    if (context.mounted) toast(context, 'Impossible de créer la conversation (réseau non connecté ?)');
+  }
+}

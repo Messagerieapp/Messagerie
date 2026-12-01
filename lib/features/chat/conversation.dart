@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/contact_page.dart';
+import '../contacts/reach.dart';
 import 'composer.dart';
 import 'message_actions.dart';
 import 'message_bubble.dart';
@@ -124,7 +125,6 @@ class _ConversationViewState extends State<ConversationView> {
         }
         final sendRoom = c.rooms.where((r) => r.id == _sendRoomId).firstOrNull ?? _defaultSendRoom(c, timeline);
         final groupChat = c.rooms.any(store.isGroup);
-        final fav = store.isFavorite(c.key);
 
         return Scaffold(
           appBar: AppBar(
@@ -147,9 +147,9 @@ class _ConversationViewState extends State<ConversationView> {
             ),
             actions: [
               IconButton(
-                tooltip: fav ? 'Retirer des favoris' : 'Ajouter aux favoris',
-                icon: Icon(fav ? Icons.star_rounded : Icons.star_outline_rounded, color: fav ? Colors.amber : null),
-                onPressed: () => store.toggleFavorite(c.key),
+                tooltip: 'Appeler',
+                icon: const Icon(Icons.call_outlined),
+                onPressed: () => callContact(context, c),
               ),
               IconButton(
                 tooltip: 'Fiche contact',

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
@@ -6,6 +7,9 @@ import '../../core/settings.dart';
 import '../ai/ai_access_page.dart';
 import '../common/widgets.dart';
 import '../contacts/blocked_page.dart';
+import '../contacts/device_contacts.dart';
+import '../focus/focus.dart';
+import '../media/save.dart';
 import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
@@ -23,6 +27,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late final _gif = TextEditingController(text: store.settings.gifApiKey ?? '');
   bool? _bg;
   bool _admin = false;
+  bool? _contactsOk;
+  bool _syncing = false;
 
   @override
   void initState() {
@@ -30,6 +36,11 @@ class _SettingsPageState extends State<SettingsPage> {
     store.api?.isAdmin().then((v) {
       if (mounted) setState(() => _admin = v);
     });
+    if (DeviceContacts.available) {
+      DeviceContacts.hasPermission().then((v) {
+        if (mounted) setState(() => _contactsOk = v);
+      });
+    }
     if (Notifications.isAndroid) {
       Notifications.instance.backgroundEnabled().then((v) => setState(() => _bg = v));
     }
@@ -43,6 +54,40 @@ class _SettingsPageState extends State<SettingsPage> {
     } catch (_) {
       if (mounted) toast(context, 'Enregistrement impossible, réessaie quand tu seras connecté');
     }
+  }
+
+  String _hm(int m) => '${m ~/ 60}h${(m % 60).toString().padLeft(2, '0')}';
+
+  Future<void> _pickTime(bool start) async {
+    final s = store.settings;
+    final cur = start ? s.workStart : s.workEnd;
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: cur ~/ 60, minute: cur % 60),
+      helpText: start ? 'Début de journée pro' : 'Fin de journée pro',
+    );
+    if (t == null) return;
+    final v = t.hour * 60 + t.minute;
+    if (start) {
+      s.workStart = v;
+    } else {
+      s.workEnd = v;
+    }
+    _save();
+  }
+
+  Future<void> _syncContacts() async {
+    setState(() => _syncing = true);
+    var ok = await DeviceContacts.hasPermission();
+    if (!ok) ok = await DeviceContacts.requestPermission();
+    var n = 0;
+    if (ok) n = await DeviceContacts.sync();
+    if (!mounted) return;
+    setState(() {
+      _syncing = false;
+      _contactsOk = ok;
+    });
+    toast(context, ok ? (n == 0 ? 'Fiches à jour' : '$n fiches complétées') : 'Accès aux contacts refusé');
   }
 
   void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
@@ -186,6 +231,97 @@ class _SettingsPageState extends State<SettingsPage> {
                 value: '${store.blocked.length}',
                 onTap: () => _push(const BlockedPage()),
               ),
+            ]),
+
+            // ---------- Pro / perso ----------
+            const _Header('Pro / perso'),
+            _Group(children: [
+              _Row(
+                leading: const _Icon(Icons.work_outline, Color(0xFF5856D6)),
+                title: 'Mode',
+                value: focusModes[s.focusMode]?.$1 ?? '',
+                onTap: () async {
+                  await showFocusSheet(context);
+                  if (mounted) setState(() {});
+                },
+              ),
+              _Row(
+                leading: const _Icon(Icons.wb_sunny_outlined, Color(0xFFFF9500)),
+                title: 'Début de journée',
+                value: _hm(s.workStart),
+                onTap: () => _pickTime(true),
+              ),
+              _Row(
+                leading: const _Icon(Icons.nightlight_outlined, Color(0xFF007AFF)),
+                title: 'Fin de journée',
+                value: _hm(s.workEnd),
+                onTap: () => _pickTime(false),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final (i, d) in const ['L', 'M', 'M', 'J', 'V', 'S', 'D'].indexed)
+                    FilterChip(
+                      label: Text(d),
+                      showCheckmark: false,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                      selected: s.workDays.contains(i + 1),
+                      onSelected: (v) {
+                        if (v) {
+                          s.workDays.add(i + 1);
+                        } else {
+                          s.workDays.remove(i + 1);
+                        }
+                        s.workDays.sort();
+                        _save();
+                      },
+                    ),
+                ]),
+              ),
+            ]),
+
+            if (DeviceContacts.available) ...[
+              const _Header('Contacts du téléphone'),
+              _Group(children: [
+                _Row(
+                  leading: const _Icon(Icons.contacts_outlined, Color(0xFF8E8E93)),
+                  title: _contactsOk == false ? 'Autoriser l\'accès' : 'Mettre à jour les fiches',
+                  value: _contactsOk == true ? 'Google, SIM, téléphone' : null,
+                  trailing: _syncing
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : null,
+                  onTap: _syncing ? null : _syncContacts,
+                ),
+              ]),
+            ],
+
+            // ---------- Stockage ----------
+            const _Header('Stockage'),
+            _Group(children: [
+              SwitchListTile.adaptive(
+                secondary: const _Icon(Icons.phone_android, Color(0xFF34C759)),
+                title: const Text('Copie des conversations sur cet appareil'),
+                subtitle: const Text('Ouverture instantanée, lecture hors connexion'),
+                value: s.localCopy,
+                onChanged: (v) {
+                  s.localCopy = v;
+                  _save();
+                },
+              ),
+              if (!kIsWeb)
+                _Row(
+                  leading: const _Icon(Icons.photo_library_outlined, Color(0xFFFF2D55)),
+                  title: 'Photos et vocaux',
+                  value: mediaFolders[s.mediaFolder] ?? '',
+                  onTap: () async {
+                    final v = await _choose(context, 'Enregistrer dans', s.mediaFolder, mediaFolders);
+                    if (v == null) return;
+                    s.mediaFolder = v;
+                    _save();
+                  },
+                ),
             ]),
 
             if (Notifications.isAndroid) ...[

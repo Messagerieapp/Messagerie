@@ -295,6 +295,15 @@ class MatrixApi {
     await _request('PUT', '/_matrix/client/v3/user/${_enc(userId!)}/account_data/${_enc(type)}', body: content);
   }
 
+  Future<Map<String, dynamic>?> getAccountData(String type) async {
+    try {
+      return await _request('GET', '/_matrix/client/v3/user/${_enc(userId!)}/account_data/${_enc(type)}');
+    } on MatrixException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
   // ---------- Médias ----------
 
   Future<String> upload(Uint8List bytes, String contentType, String filename) async {

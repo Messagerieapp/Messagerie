@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
+import '../../core/settings.dart';
 import '../common/widgets.dart';
 import '../emoji/emoji_panel.dart';
+import '../focus/focus.dart';
 import '../gifs/gif_panel.dart';
 import '../media/images.dart';
 import '../media/voice.dart';
@@ -79,12 +81,32 @@ class ComposerState extends State<Composer> {
 
   String? get _replyId => widget.replyTo?.eventId;
 
-  void _sendText() {
+  Future<void> _sendText() async {
     final t = _text.text.trim();
     if (t.isEmpty) return;
-    _text.clear();
-    store.sendText(widget.sendRoom, t, replyTo: _replyId);
-    widget.onCancelReply();
+    final room = widget.sendRoom;
+    final reply = _replyId;
+    // identité pro, hors horaires : on propose de programmer pour le prochain matin
+    if (store.isProRoom(room, contactKey: widget.contact.key) && !store.settings.isWorkTime(DateTime.now())) {
+      final choice = await askOutsideHours(context, widget.contact.name);
+      if (choice == null) return;
+      _text.clear();
+      widget.onCancelReply();
+      if (choice == 'schedule') {
+        await store.scheduleText(room, t, at: store.settings.nextWorkStart(DateTime.now()), replyTo: reply);
+        if (mounted) toast(context, 'Message programmé');
+        return;
+      }
+      if (choice == 'hold') {
+        await store.scheduleText(room, t, replyTo: reply);
+        if (mounted) toast(context, 'Message mis en attente');
+        return;
+      }
+    } else {
+      _text.clear();
+      widget.onCancelReply();
+    }
+    await store.sendText(room, t, replyTo: reply);
   }
 
   Future<void> _chooseNetwork() async {
@@ -124,6 +146,7 @@ class ComposerState extends State<Composer> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final o in store.outboxFor(widget.contact)) _OutboxRow(item: o, color: color),
           if (reply != null)
             Container(
               margin: const EdgeInsets.only(bottom: 6),
@@ -301,6 +324,49 @@ class NetworkChoice extends StatelessWidget {
           ]),
         ),
       ),
+    );
+  }
+}
+
+
+String _when(DateTime at) {
+  final now = DateTime.now();
+  final days = DateTime(at.year, at.month, at.day).difference(DateTime(now.year, now.month, now.day)).inDays;
+  if (days == 0) return 'aujourd\'hui';
+  if (days == 1) return 'demain';
+  return const ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'][at.weekday - 1];
+}
+
+/// Message programmé ou en attente, au-dessus de la zone d'écriture.
+class _OutboxRow extends StatelessWidget {
+  final OutboxItem item;
+  final Color color;
+  const _OutboxRow({required this.item, required this.color});
+  @override
+  Widget build(BuildContext context) {
+    final at = item.at == null ? null : DateTime.fromMillisecondsSinceEpoch(item.at!);
+    final label = at == null
+        ? 'En attente'
+        : 'Programmé ${_when(at)} à ${at.hour}h${at.minute.toString().padLeft(2, '0')}';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        Icon(at == null ? Icons.inbox_outlined : Icons.schedule_send, size: 18, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+            Text(item.text, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ]),
+        ),
+        TextButton(onPressed: () => store.sendOutboxNow(item), child: const Text('Envoyer')),
+        IconButton(tooltip: 'Annuler', icon: const Icon(Icons.close, size: 18), onPressed: () => store.cancelOutbox(item)),
+      ]),
     );
   }
 }

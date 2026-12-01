@@ -110,7 +110,7 @@ class AppStore extends ChangeNotifier {
         final room = RoomInfo.fromJson(Map<String, dynamic>.from(r));
         rooms[room.id] = room;
       }
-      data = ContactsData.fromJson(c['contacts']);
+      if (c['contacts'] != null) data = ContactsData.fromJson(c['contacts']);
       settings = AppSettings.fromJson(c['settings']);
       _since = c['since'];
       initialSyncDone = rooms.isNotEmpty;
@@ -124,6 +124,11 @@ class AppStore extends ChangeNotifier {
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(seconds: 3), () {
       if (!loggedIn || _since == null) return;
+      if (!settings.localCopy) {
+        // réglage « serveur seulement » : rien n'est gardé sur l'appareil
+        LocalCache.save({'user': myUserId, 'settings': settings.toJson(), 'rooms': const []});
+        return;
+      }
       LocalCache.save({
         'user': myUserId,
         'since': _since,
@@ -153,6 +158,7 @@ class AppStore extends ChangeNotifier {
           backoff = 2;
           notifyListeners();
           _scheduleSave();
+          unawaited(_afterSync());
         } on MatrixException catch (e) {
           if (e.errcode == 'M_UNKNOWN_TOKEN') {
             await logout();
@@ -176,6 +182,7 @@ class AppStore extends ChangeNotifier {
     for (final ev in _list(res['account_data']?['events'])) {
       if (ev['type'] == ContactsData.type) data = ContactsData.fromJson(ev['content']);
       if (ev['type'] == AppSettings.type) settings = AppSettings.fromJson(ev['content']);
+      if (ev['type'] == Outbox.type) outbox = Outbox.fromJson(ev['content']);
     }
     final incoming = <Msg>[];
     final join = res['rooms']?['join'];
@@ -449,6 +456,8 @@ class AppStore extends ChangeNotifier {
     return ids.where((u) => u != myUserId && !_isBot(u.split(':').first)).toList();
   }
 
+  List<String> otherPeople(RoomInfo room) => _otherPeople(room);
+
   bool isGroup(RoomInfo room) => _otherPeople(room).length > 1 || room.joinedCount > 3;
 
   String roomName(RoomInfo room) {
@@ -514,7 +523,7 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Toutes les conversations unifiées (hors corbeille par défaut), les plus récentes d'abord.
-  List<Contact> contacts({bool includeTrash = false}) {
+  List<Contact> contacts({bool includeTrash = false, bool focus = true}) {
     if (_contactsCache == null || _contactsStamp != _stamp) {
       final map = <String, Contact>{};
       for (final room in rooms.values) {
@@ -530,7 +539,20 @@ class AppStore extends ChangeNotifier {
       _contactsStamp = _stamp;
     }
     final visible = _contactsCache!.where((c) => !data.blocked.containsKey(c.key));
-    return includeTrash ? _contactsCache! : visible.where((c) => !data.trash.containsKey(c.key)).toList();
+    if (includeTrash) return _contactsCache!;
+    final list = visible.where((c) => !data.trash.containsKey(c.key));
+    if (!focus || !settings.proMuted(DateTime.now())) return list.toList();
+    // mode pro/perso : on retire les identités pro coupées (le contact disparaît s'il ne reste rien)
+    final out = <Contact>[];
+    for (final c in list) {
+      final keep = c.rooms.where((r) => !isRoomMuted(r, contactKey: c.key)).toList();
+      if (keep.length == c.rooms.length) {
+        out.add(c);
+      } else if (keep.isNotEmpty) {
+        out.add(Contact(c.key, c.name)..rooms.addAll(keep));
+      }
+    }
+    return out;
   }
 
   List<Contact> get trashed => contacts(includeTrash: true)
@@ -616,15 +638,32 @@ class AppStore extends ChangeNotifier {
   Future<void> _saveContactsData() async {
     notifyListeners();
     _scheduleSave();
-    final p = await SharedPreferences.getInstance();
-    await p.setStringList('blockedRooms', blockedRoomIds.toList());
+    await _syncMutedRooms();
     await api!.setAccountData(ContactsData.type, data.toJson());
   }
 
   Future<void> saveSettings() async {
     notifyListeners();
     _scheduleSave();
+    await _syncMutedRooms();
     await api!.setAccountData(AppSettings.type, settings.toJson());
+  }
+
+  /// Salons à ne jamais notifier (bloqués + pro coupé), lus par le service d'arrière-plan.
+  String _mutedStamp = '';
+  Future<void> _syncMutedRooms() async {
+    final ids = {
+      ...blockedRoomIds,
+      for (final c in contacts(includeTrash: true))
+        for (final r in c.rooms)
+          if (isRoomMuted(r, contactKey: c.key)) r.id,
+    }.toList()
+      ..sort();
+    final stamp = ids.join(',');
+    if (stamp == _mutedStamp) return;
+    _mutedStamp = stamp;
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList('blockedRooms', ids);
   }
 
   Future<void> linkRoom(String contactKey, String roomId) async {
@@ -963,5 +1002,166 @@ class AppStore extends ChangeNotifier {
     } catch (_) {}
     final list = results.values.toList()..sort((a, b) => b.$2.ts.compareTo(a.$2.ts));
     return list;
+  }
+
+
+  // ---------- Fiches contact ----------
+
+  /// Fiche d'un contact (téléphones, e-mails, anniversaire, société…). Jamais null.
+  Map<String, dynamic> cardOf(String key) => data.cards[key] ?? <String, dynamic>{};
+
+  List<Map<String, dynamic>> cardList(String key, String field) =>
+      ((cardOf(key)[field] as List?) ?? const []).map((x) => Map<String, dynamic>.from(x as Map)).toList();
+
+  /// Numéros connus d'un contact : ceux de la fiche + ceux visibles dans les identités (SMS, WhatsApp).
+  List<String> phonesOf(Contact c) {
+    final out = <String>[];
+    final seen = <String>{};
+    void add(String v) {
+      final k = ContactsData.cardValueKey('phones', v);
+      if (k.length >= 9 && seen.add(k)) out.add(v);
+    }
+
+    for (final p in cardList(c.key, 'phones')) {
+      add('${p['v']}');
+    }
+    for (final r in c.rooms) {
+      final n = roomName(r);
+      if (phoneKey(n) != null) add(n);
+    }
+    return out;
+  }
+
+  /// Qui possède déjà cet identifiant (numéro, e-mail) ? Un identifiant n'appartient qu'à une seule fiche.
+  Contact? ownerOf(String field, String value, {String? except}) {
+    final k = ContactsData.cardValueKey(field, value);
+    if (k.isEmpty) return null;
+    for (final c in contacts(includeTrash: true, focus: false)) {
+      if (c.key == except) continue;
+      if (cardList(c.key, field).any((x) => ContactsData.cardValueKey(field, x['v']) == k)) return c;
+      if (field == 'phones' && c.rooms.any((r) => ContactsData.cardValueKey('phones', roomName(r)) == k)) return c;
+    }
+    return null;
+  }
+
+  Future<void> saveCard(String key, Map<String, dynamic> card) async {
+    card.removeWhere((k, v) => v == null || (v is String && v.trim().isEmpty) || (v is List && v.isEmpty));
+    if (card.isEmpty) {
+      data.cards.remove(key);
+    } else {
+      data.cards[key] = card;
+    }
+    await _saveContactsData();
+  }
+
+  /// Complète les fiches avec les contacts du téléphone (sans jamais écraser ce que tu as saisi).
+  Future<int> importCards(Map<String, Map<String, dynamic>> byKey) async {
+    var changed = 0;
+    for (final e in byKey.entries) {
+      final before = data.cards[e.key];
+      final merged = ContactsData.mergeCards(before, e.value);
+      if (before == null || merged.toString() != before.toString()) {
+        data.cards[e.key] = merged;
+        changed++;
+      }
+    }
+    if (changed > 0) await _saveContactsData();
+    return changed;
+  }
+
+  // ---------- Pro / perso ----------
+
+  /// Une identité est « pro » si tu l'as marquée, ou si son numéro est marqué pro dans la fiche.
+  bool isProRoom(RoomInfo room, {String? contactKey}) {
+    if (data.proRooms.contains(room.id)) return true;
+    final key = contactKey ?? contactKeyOf(room);
+    final k = ContactsData.cardValueKey('phones', roomName(room));
+    if (k.length < 9) return false;
+    return cardList(key, 'phones').any((p) => p['pro'] == true && ContactsData.cardValueKey('phones', p['v']) == k);
+  }
+
+  bool isRoomMuted(RoomInfo room, {String? contactKey}) {
+    if (!settings.proMuted(DateTime.now())) return false;
+    final key = contactKey ?? contactKeyOf(room);
+    if (!isProRoom(room, contactKey: key)) return false;
+    return settings.focusMode == 'all_off' || !data.exceptions.contains(key);
+  }
+
+  Future<void> setRoomPro(String roomId, bool pro) async {
+    data.proRooms.remove(roomId);
+    if (pro) data.proRooms.add(roomId);
+    await _saveContactsData();
+  }
+
+  Future<void> setException(String key, bool on) async {
+    data.exceptions.remove(key);
+    if (on) data.exceptions.add(key);
+    await _saveContactsData();
+  }
+
+  Future<void> setFocusMode(String mode) async {
+    settings.focusMode = mode;
+    await saveSettings();
+  }
+
+  // ---------- Messages programmés et en attente ----------
+
+  Outbox outbox = Outbox();
+
+  Future<void> _saveOutbox() async {
+    notifyListeners();
+    await api!.setAccountData(Outbox.type, outbox.toJson());
+  }
+
+  Future<void> scheduleText(RoomInfo room, String text, {DateTime? at, String? replyTo}) async {
+    outbox.items.add(OutboxItem(
+      id: 'o${DateTime.now().microsecondsSinceEpoch}',
+      roomId: room.id,
+      text: text,
+      at: at?.millisecondsSinceEpoch,
+      replyTo: replyTo,
+    ));
+    await _saveOutbox();
+  }
+
+  Future<void> cancelOutbox(OutboxItem item) async {
+    outbox.items.removeWhere((x) => x.id == item.id);
+    await _saveOutbox();
+  }
+
+  Future<void> sendOutboxNow(OutboxItem item) async {
+    outbox.items.removeWhere((x) => x.id == item.id);
+    await _saveOutbox();
+    final room = rooms[item.roomId];
+    if (room != null) await sendText(room, item.text, replyTo: item.replyTo);
+  }
+
+  List<OutboxItem> outboxFor(Contact c) {
+    final ids = {for (final r in c.rooms) r.id};
+    return outbox.items.where((x) => ids.contains(x.roomId)).toList();
+  }
+
+  bool _sendingDue = false;
+  Future<void> _afterSync() async {
+    try {
+      await _syncMutedRooms();
+    } catch (_) {}
+    if (_sendingDue) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final due = outbox.items.where((x) => x.at != null && x.at! <= now).toList();
+    if (due.isEmpty) return;
+    _sendingDue = true;
+    try {
+      // on retire d'abord de la liste partagée : un seul appareil (téléphone ou PC) envoie
+      outbox.items.removeWhere((x) => due.any((d) => d.id == x.id));
+      await _saveOutbox();
+      for (final d in due) {
+        final room = rooms[d.roomId];
+        if (room != null) await sendText(room, d.text, replyTo: d.replyTo);
+      }
+    } catch (_) {
+    } finally {
+      _sendingDue = false;
+    }
   }
 }

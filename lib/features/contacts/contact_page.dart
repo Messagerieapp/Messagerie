@@ -3,14 +3,90 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
+import '../../core/models.dart';
+import '../../core/settings.dart';
 import 'blocked_page.dart';
+import 'device_contacts.dart';
+import 'reach.dart';
 import 'merge.dart';
 
-/// Fiche d'un contact : photo, nom, identités (réseaux), favori, corbeille.
-class ContactPage extends StatelessWidget {
+/// Fiche contact : infos (téléphones, e-mails, anniversaire, société…), identités sur chaque réseau,
+/// pro / perso. Lecture tranquille par défaut ; rien ne se supprime sans toucher « Modifier » d'abord.
+class ContactPage extends StatefulWidget {
   final String contactKey;
   final ValueChanged<String> onKeyChanged;
   const ContactPage({super.key, required this.contactKey, required this.onKeyChanged});
+  @override
+  State<ContactPage> createState() => _ContactPageState();
+}
+
+class _ContactPageState extends State<ContactPage> {
+  bool _editing = false;
+  late Map<String, dynamic> _card;
+  final Map<String, TextEditingController> _text = {};
+
+  String get contactKey => widget.contactKey;
+
+  TextEditingController _ctrl(String field) =>
+      _text.putIfAbsent(field, () => TextEditingController(text: (_card[field] as String?) ?? ''));
+
+  void _startEdit() {
+    _card = Map<String, dynamic>.from(store.cardOf(contactKey));
+    for (final f in ['phones', 'emails']) {
+      _card[f] = store.cardList(contactKey, f);
+    }
+    _text.clear();
+    setState(() => _editing = true);
+  }
+
+  Future<void> _finishEdit() async {
+    for (final e in _text.entries) {
+      _card[e.key] = e.value.text.trim();
+    }
+    await store.saveCard(contactKey, _card);
+    setState(() => _editing = false);
+  }
+
+  Future<void> _addValue(String field) async {
+    final c = store.contactByKey(contactKey)!;
+    final ctrl = TextEditingController();
+    final isPhone = field == 'phones';
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isPhone ? 'Ajouter un numéro' : 'Ajouter un e-mail'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: isPhone ? TextInputType.phone : TextInputType.emailAddress,
+          decoration: InputDecoration(hintText: isPhone ? '06 12 34 56 78' : 'prenom@exemple.fr'),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Ajouter')),
+        ],
+      ),
+    );
+    if (v == null || v.trim().isEmpty || !mounted) return;
+    final list = List<Map<String, dynamic>>.from(_card[field] as List? ?? const []);
+    final k = ContactsData.cardValueKey(field, v);
+    if (list.any((x) => ContactsData.cardValueKey(field, x['v']) == k)) {
+      toast(context, 'Déjà dans cette fiche');
+      return;
+    }
+    // un identifiant n'appartient qu'à une seule fiche
+    final owner = store.ownerOf(field, v, except: c.key);
+    if (owner != null) {
+      final move = await confirm(context, 'Déjà utilisé',
+          '${v.trim()} est déjà dans la fiche de ${owner.name}. Le déplacer vers ${c.name} ?', ok: 'Déplacer');
+      if (!move) return;
+      final other = Map<String, dynamic>.from(store.cardOf(owner.key));
+      other[field] = store.cardList(owner.key, field).where((x) => ContactsData.cardValueKey(field, x['v']) != k).toList();
+      await store.saveCard(owner.key, other);
+    }
+    setState(() => _card[field] = [...list, {'v': v.trim()}]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,55 +95,188 @@ class ContactPage extends StatelessWidget {
       builder: (context, _) {
         final c = store.contactByKey(contactKey);
         if (c == null) return Scaffold(appBar: AppBar());
-        final fav = store.isFavorite(c.key);
+        final scheme = Theme.of(context).colorScheme;
+        final card = _editing ? _card : store.cardOf(c.key);
+        final phones = _editing ? List<Map<String, dynamic>>.from(_card['phones'] as List? ?? const []) : store.cardList(c.key, 'phones');
+        final emails = _editing ? List<Map<String, dynamic>>.from(_card['emails'] as List? ?? const []) : store.cardList(c.key, 'emails');
+        final roomPhones = store.phonesOf(c).where((p) => !phones.any((x) => ContactsData.cardValueKey('phones', x['v']) == ContactsData.cardValueKey('phones', p)));
+        final subtitle = [card['job'], card['company']].whereType<String>().where((x) => x.isNotEmpty).join(' · ');
         return Scaffold(
-          appBar: AppBar(title: const Text('Contact')),
-          body: ListView(padding: const EdgeInsets.symmetric(vertical: 16), children: [
+          backgroundColor: scheme.surfaceContainerLowest,
+          appBar: AppBar(
+            backgroundColor: scheme.surfaceContainerLowest,
+            actions: [
+              _editing
+                  ? TextButton(onPressed: _finishEdit, child: const Text('OK', style: TextStyle(fontWeight: FontWeight.w700)))
+                  : TextButton(onPressed: _startEdit, child: const Text('Modifier')),
+            ],
+          ),
+          body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
             Center(
-              child: Stack(children: [
-                ContactAvatar(contact: c, radius: 52, showNetworks: false),
-                Positioned(
-                  right: 0,
-                  bottom: 0,
-                  child: IconButton.filled(
-                    tooltip: 'Changer la photo',
-                    icon: const Icon(Icons.photo_camera_outlined, size: 18),
-                    onPressed: () => _chooseAvatar(context, c),
+              child: GestureDetector(
+                onTap: _editing ? () => _chooseAvatar(context, c) : null,
+                child: Stack(children: [
+                  ContactAvatar(contact: c, radius: 52, showNetworks: false),
+                  if (_editing)
+                    const Positioned(
+                        right: 0, bottom: 0, child: CircleAvatar(radius: 16, child: Icon(Icons.photo_camera_outlined, size: 18))),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Center(
+              child: _editing
+                  ? TextButton.icon(
+                      onPressed: () => _rename(context, c),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: Text(c.name, style: Theme.of(context).textTheme.headlineSmall))
+                  : Text(c.name, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+            ),
+            if (subtitle.isNotEmpty && !_editing)
+              Center(child: Text(subtitle, style: TextStyle(color: scheme.onSurfaceVariant))),
+            if (card['birthday'] != null && !_editing)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('${isBirthdayToday(card['birthday'] as String?) ? '🎉 Anniversaire aujourd\'hui · ' : '🎂 '}${formatBirthday(card['birthday'] as String?)}'),
+                ),
+              ),
+            const SizedBox(height: 14),
+            if (!_editing)
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                _Action(icon: Icons.chat_bubble_rounded, label: 'Message', onTap: () => Navigator.pop(context)),
+                _Action(icon: Icons.call_rounded, label: 'Appeler', onTap: () => callContact(context, c)),
+                _Action(
+                  icon: store.isFavorite(c.key) ? Icons.star_rounded : Icons.star_outline_rounded,
+                  color: store.isFavorite(c.key) ? Colors.amber : null,
+                  label: 'Favori',
+                  onTap: () => store.toggleFavorite(c.key),
+                ),
+                if (emails.isNotEmpty)
+                  _Action(icon: Icons.mail_rounded, label: 'E-mail', onTap: () => openUrl(context, Uri.parse('mailto:${emails.first['v']}'))),
+              ]),
+
+            // ---------- Téléphones ----------
+            if (phones.isNotEmpty || roomPhones.isNotEmpty || _editing) ...[
+              const _Header('Téléphone'),
+              _Group(children: [
+                for (final (i, p) in phones.indexed)
+                  _ValueRow(
+                    icon: Icons.call_outlined,
+                    value: '${p['v']}',
+                    pro: p['pro'] == true,
+                    editing: _editing,
+                    onTap: () => openUrl(context, Uri.parse(telUri('${p['v']}'))),
+                    onPro: (v) {
+                      phones[i]['pro'] = v;
+                      if (_editing) {
+                        setState(() => _card['phones'] = phones);
+                      } else {
+                        store.saveCard(c.key, {...store.cardOf(c.key), 'phones': phones});
+                      }
+                    },
+                    onDelete: () => setState(() => _card['phones'] = [...phones]..removeAt(i)),
                   ),
+                if (!_editing)
+                  for (final p in roomPhones)
+                    _ValueRow(icon: Icons.call_outlined, value: p, editing: false, onTap: () => openUrl(context, Uri.parse(telUri(p)))),
+                if (_editing) _AddRow(label: 'Ajouter un numéro', onTap: () => _addValue('phones')),
+              ]),
+            ],
+
+            // ---------- E-mails ----------
+            if (emails.isNotEmpty || _editing) ...[
+              const _Header('E-mail'),
+              _Group(children: [
+                for (final (i, e) in emails.indexed)
+                  _ValueRow(
+                    icon: Icons.mail_outline,
+                    value: '${e['v']}',
+                    pro: e['pro'] == true,
+                    editing: _editing,
+                    onTap: () => openUrl(context, Uri.parse('mailto:${e['v']}')),
+                    onPro: (v) {
+                      emails[i]['pro'] = v;
+                      if (_editing) {
+                        setState(() => _card['emails'] = emails);
+                      } else {
+                        store.saveCard(c.key, {...store.cardOf(c.key), 'emails': emails});
+                      }
+                    },
+                    onDelete: () => setState(() => _card['emails'] = [...emails]..removeAt(i)),
+                  ),
+                if (_editing) _AddRow(label: 'Ajouter un e-mail', onTap: () => _addValue('emails')),
+              ]),
+            ],
+
+            // ---------- Identités (réseaux) ----------
+            _Header('Messageries (${c.rooms.length})'),
+            _Group(children: [
+              for (final r in c.rooms) _identity(context, c, r),
+              if (_editing) _AddRow(label: 'Ajouter une identité', onTap: () => _addIdentity(context, c)),
+            ]),
+
+            // ---------- Infos ----------
+            if (_editing) ...[
+              const _Header('Infos'),
+              _Group(children: [
+                _Field(label: 'Anniversaire (AAAA-MM-JJ)', controller: _ctrl('birthday'), keyboard: TextInputType.datetime),
+                _Field(label: 'Société', controller: _ctrl('company')),
+                _Field(label: 'Poste', controller: _ctrl('job')),
+                _Field(label: 'Adresse', controller: _ctrl('address')),
+                _Field(label: 'Notes', controller: _ctrl('notes'), lines: 3),
+              ]),
+            ] else if (['address', 'notes'].any((f) => (card[f] as String?)?.isNotEmpty == true)) ...[
+              const _Header('Infos'),
+              _Group(children: [
+                if ((card['address'] as String?)?.isNotEmpty == true)
+                  ListTile(
+                    leading: const Icon(Icons.place_outlined),
+                    title: Text(card['address'] as String),
+                    onTap: () => openUrl(context, Uri.parse('https://maps.google.com/?q=${Uri.encodeComponent(card['address'] as String)}')),
+                  ),
+                if ((card['notes'] as String?)?.isNotEmpty == true)
+                  ListTile(leading: const Icon(Icons.notes), title: Text(card['notes'] as String)),
+              ]),
+            ],
+
+            // ---------- Pro / perso ----------
+            if (c.rooms.any((r) => store.isProRoom(r, contactKey: c.key)) || data.exceptions.contains(c.key)) ...[
+              const _Header('Mode Off travail'),
+              _Group(children: [
+                SwitchListTile.adaptive(
+                  title: const Text('Toujours me prévenir'),
+                  subtitle: const Text('Exception : ses messages pro passent même en « Off travail »'),
+                  value: data.exceptions.contains(c.key),
+                  onChanged: (v) => store.setException(c.key, v),
                 ),
               ]),
-            ),
-            const SizedBox(height: 12),
-            Center(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => _rename(context, c),
-                child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(c.name, style: Theme.of(context).textTheme.headlineSmall),
-                    const SizedBox(width: 6),
-                    const Icon(Icons.edit_outlined, size: 18),
-                  ]),
+            ],
+
+            if (DeviceContacts.available && card['deviceId'] == null && !_editing) ...[
+              const SizedBox(height: 20),
+              _Group(children: [
+                ListTile(
+                  leading: const Icon(Icons.person_add_alt_1_outlined),
+                  title: const Text('Ajouter aux contacts du téléphone'),
+                  subtitle: const Text('Il apparaîtra aussi dans Google Contacts'),
+                  onTap: () async {
+                    final id = await DeviceContacts.create(c.name, {...card, 'phones': [...phones, for (final p in roomPhones) {'v': p}]});
+                    if (id != null) {
+                      await store.saveCard(c.key, {...store.cardOf(c.key), 'deviceId': id});
+                      if (context.mounted) toast(context, '${c.name} ajouté aux contacts');
+                    } else if (context.mounted) {
+                      toast(context, 'Autorise l\'accès aux contacts pour l\'ajouter');
+                    }
+                  },
                 ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              _Action(
-                icon: fav ? Icons.star_rounded : Icons.star_outline_rounded,
-                color: fav ? Colors.amber : null,
-                label: fav ? 'Favori' : 'Ajouter aux favoris',
-                onTap: () => store.toggleFavorite(c.key),
-              ),
-              _Action(
-                icon: Icons.add_link_rounded,
-                label: 'Ajouter une identité',
-                onTap: () => _addIdentity(context, c),
-              ),
-              _Action(
-                icon: Icons.delete_outline,
-                label: 'Corbeille',
+              ]),
+            ],
+
+            const SizedBox(height: 24),
+            _Group(children: [
+              ListTile(
+                title: const Text('Mettre à la corbeille', textAlign: TextAlign.center),
                 onTap: () async {
                   final ok = await confirm(context, 'Mettre à la corbeille ?',
                       'La conversation avec ${c.name} sera cachée. Tu pourras la restaurer à tout moment depuis la Corbeille.',
@@ -80,48 +289,47 @@ class ContactPage extends StatelessWidget {
                   }
                 },
               ),
+              ListTile(
+                title: Text('Bloquer (pubs, indésirable)', textAlign: TextAlign.center, style: TextStyle(color: scheme.error)),
+                onTap: () => blockContact(context, c),
+              ),
             ]),
-            Center(
-              child: TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
-                icon: const Icon(Icons.block, size: 18),
-                label: const Text('Bloquer (pubs, indésirable)'),
-                onPressed: () => blockContact(context, c),
-              ),
-            ),
-            const Divider(height: 24),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text('Identités (${c.rooms.length})', style: Theme.of(context).textTheme.titleMedium),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text('Toutes ces conversations s\'affichent ensemble sous « ${c.name} ».',
-                  style: Theme.of(context).textTheme.bodySmall),
-            ),
-            for (final r in c.rooms)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: IdentityRow(
-                  room: r,
-                  trailing: c.rooms.length > 1
-                      ? TextButton(
-                          onPressed: () async {
-                            await store.unlinkRoom(r.id);
-                            if (store.contactByKey(c.key) == null) {
-                              final other = c.rooms.firstWhere((x) => x.id != r.id);
-                              onKeyChanged(store.contactKeyOf(other));
-                            }
-                            if (context.mounted) toast(context, 'Identité séparée');
-                          },
-                          child: const Text('Séparer'),
-                        )
-                      : null,
-                ),
-              ),
           ]),
         );
       },
+    );
+  }
+
+  ContactsData get data => store.data;
+
+  Widget _identity(BuildContext context, Contact c, RoomInfo r) {
+    final net = store.networkOf(r) ?? Network.matrix;
+    final pro = store.isProRoom(r, contactKey: c.key);
+    final url = profileUrl(r);
+    return ListTile(
+      leading: CircleAvatar(radius: 16, backgroundColor: net.color, child: Icon(net.icon, color: Colors.white, size: 16)),
+      title: Text(store.roomName(r), maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(net.label, style: TextStyle(color: net.color, fontWeight: FontWeight.w600)),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        _ProChip(pro: pro, onTap: () => store.setRoomPro(r.id, !data.proRooms.contains(r.id))),
+        if (_editing && c.rooms.length > 1)
+          IconButton(
+            tooltip: 'Séparer cette identité',
+            icon: const Icon(Icons.remove_circle, color: Colors.red),
+            onPressed: () async {
+              final ok = await confirm(context, 'Séparer ?',
+                  '« ${store.roomName(r)} » (${net.label}) redeviendra une conversation à part.', ok: 'Séparer');
+              if (!ok) return;
+              await store.unlinkRoom(r.id);
+              if (store.contactByKey(c.key) == null) {
+                final other = c.rooms.firstWhere((x) => x.id != r.id);
+                widget.onKeyChanged(store.contactKeyOf(other));
+              }
+            },
+          )
+        else if (url != null && !_editing)
+          IconButton(tooltip: 'Voir le profil', icon: const Icon(Icons.open_in_new, size: 20), onPressed: () => openUrl(context, url)),
+      ]),
     );
   }
 
@@ -251,4 +459,124 @@ class _Action extends StatelessWidget {
       ),
     );
   }
+}
+
+
+class _ProChip extends StatelessWidget {
+  final bool pro;
+  final VoidCallback onTap;
+  const _ProChip({required this.pro, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final c = pro ? const Color(0xFF5856D6) : Theme.of(context).colorScheme.outline;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: pro ? c.withValues(alpha: 0.12) : null,
+          border: Border.all(color: c.withValues(alpha: 0.6)),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(pro ? 'Pro' : 'Perso', style: TextStyle(fontSize: 12, color: c, fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+}
+
+class _ValueRow extends StatelessWidget {
+  final IconData icon;
+  final String value;
+  final bool pro;
+  final bool editing;
+  final VoidCallback onTap;
+  final ValueChanged<bool>? onPro;
+  final VoidCallback? onDelete;
+  const _ValueRow(
+      {required this.icon,
+      required this.value,
+      this.pro = false,
+      required this.editing,
+      required this.onTap,
+      this.onPro,
+      this.onDelete});
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: editing && onDelete != null
+          ? IconButton(icon: const Icon(Icons.remove_circle, color: Colors.red), onPressed: onDelete)
+          : Icon(icon, color: Theme.of(context).colorScheme.primary),
+      title: Text(value),
+      onTap: editing ? null : onTap,
+      trailing: onPro == null
+          ? null
+          : _ProChip(pro: pro, onTap: () => onPro!(!pro)),
+    );
+  }
+}
+
+class _AddRow extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  const _AddRow({required this.label, required this.onTap});
+  @override
+  Widget build(BuildContext context) => ListTile(
+        leading: const Icon(Icons.add_circle, color: Color(0xFF34C759)),
+        title: Text(label),
+        onTap: onTap,
+      );
+}
+
+class _Field extends StatelessWidget {
+  final String label;
+  final TextEditingController controller;
+  final TextInputType? keyboard;
+  final int lines;
+  const _Field({required this.label, required this.controller, this.keyboard, this.lines = 1});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+        child: TextField(
+          controller: controller,
+          keyboardType: keyboard,
+          minLines: 1,
+          maxLines: lines,
+          decoration: InputDecoration(labelText: label, border: InputBorder.none),
+        ),
+      );
+}
+
+class _Group extends StatelessWidget {
+  final List<Widget> children;
+  const _Group({required this.children});
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final items = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) items.add(Divider(height: 1, indent: 56, color: scheme.outlineVariant.withValues(alpha: 0.5)));
+      items.add(children[i]);
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: items),
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  final String title;
+  const _Header(this.title);
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(32, 22, 32, 6),
+        child: Text(title.toUpperCase(),
+            style: TextStyle(fontSize: 12.5, letterSpacing: 0.4, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      );
 }

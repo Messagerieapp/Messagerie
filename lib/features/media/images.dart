@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
+import 'save.dart';
 
 /// Choisir une photo (galerie ou appareil photo) et l'envoyer.
 Future<void> pickAndSendImage(BuildContext context, RoomInfo room, {String? replyTo}) async {
@@ -68,7 +69,14 @@ class ImageViewerPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, actions: [
+        if (!kIsWeb)
+          IconButton(
+            tooltip: 'Enregistrer',
+            icon: const Icon(Icons.download_rounded),
+            onPressed: () => saveMedia(context, mxc, 'photo-${DateTime.now().millisecondsSinceEpoch}.jpg'),
+          ),
+      ]),
       body: Center(
         child: InteractiveViewer(
           maxScale: 5,
