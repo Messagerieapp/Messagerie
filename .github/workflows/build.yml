@@ -98,6 +98,7 @@ jobs:
       - shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Messagerie-Windows.zip
       - name: Installateur .exe
+        continue-on-error: true
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -129,8 +130,10 @@ jobs:
           name: web
           path: Messagerie-Web.zip
 
+  # Règle : toujours publier une version utilisable. Si une plateforme échoue, les autres sont publiées quand même.
   release:
     needs: [android, windows, web]
+    if: ${{ !cancelled() && (needs.android.result == 'success' || needs.windows.result == 'success' || needs.web.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -149,6 +152,7 @@ jobs:
             (Si Android refuse la mise à jour, désinstalle d'abord l'ancienne Messagerie : tes messages restent sur ton serveur.)
             PC Windows : télécharge Messagerie-Installation.exe et lance-le (pas besoin d'être administrateur).
             Version web (PC du travail) : Messagerie-Web.zip, à mettre sur le serveur sous /app/.
+          fail_on_unmatched_files: false
           files: |
             Messagerie.apk
             Messagerie-Installation.exe
