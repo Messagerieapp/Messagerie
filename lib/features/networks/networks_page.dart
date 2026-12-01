@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/app.dart';
 import '../../core/models.dart';
 import '../common/widgets.dart';
+import '../contacts/reach.dart';
 import 'cookie_login.dart';
 
 /// Une passerelle de ton serveur (WhatsApp, Messenger…).
@@ -213,6 +214,10 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
       'messenger' => 'Avec mon compte Messenger',
       'facebook' || 'facebook-native' => 'Avec mon compte Facebook',
       'instagram' => 'Avec mon compte Instagram',
+      'token' || 'auth-token' when b.id == 'slack' => 'Avec mon compte Slack',
+      'cookies' when b.id == 'twitter' => 'Avec mon compte X',
+      'cookies' when b.id == 'linkedin' => 'Avec mon compte LinkedIn',
+      'password' when b.id == 'bluesky' => 'Avec mon compte Bluesky',
       _ => f['name']?.toString() ?? id,
     };
   }
@@ -410,6 +415,17 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
               child: QrImageView(data: data, size: 260, backgroundColor: Colors.white),
             ),
           ));
+          // Signal (et autres) : sur le téléphone lui-même, impossible de scanner son propre écran → lien direct
+          if (_isPhone && (data.startsWith('sgnl://') || data.startsWith('tg://'))) {
+            out.add(Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: FilledButton.tonalIcon(
+                onPressed: () => openUrl(context, Uri.parse(data)),
+                icon: const Icon(Icons.open_in_new),
+                label: Text('Ouvrir ${b.label} sur ce téléphone'),
+              ),
+            ));
+          }
         } else if (d['type'] == 'code' || d['type'] == 'emoji') {
           out.add(SelectableText(data,
               textAlign: TextAlign.center, style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: 4)));
@@ -446,7 +462,14 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
     if (b.id == 'gmessages' && d?['type'] == 'emoji') {
       return 'Sur ton téléphone, touche cet emoji dans l\'appli Messages :';
     }
-    if (s['type'] == 'cookies') {
+    if (b.id == 'signal' && d?['type'] == 'qr') {
+      return _isPhone
+          ? 'Touche « Ouvrir Signal sur ce téléphone » puis confirme. Si ça ne marche pas, ouvre Mes réseaux sur ton PC et scanne le QR code depuis Signal : Réglages → Appareils reliés → +.'
+          : 'Sur ton téléphone, dans Signal : Réglages → Appareils reliés → +, puis scanne ce QR code.';
+    }
+    if (b.id == 'bluesky' && s['type'] == 'user_input') {
+      return 'Ton identifiant Bluesky (ex. louis.bsky.social) et ton mot de passe.';
+    }    if (s['type'] == 'cookies') {
       return 'Une page ${b.label} va s\'ouvrir : connecte-toi normalement. L\'appli récupère la connexion toute seule.';
     }
     return null;

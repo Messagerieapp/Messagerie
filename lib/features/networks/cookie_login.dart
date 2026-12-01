@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -45,11 +46,25 @@ class _CookieLoginPageState extends State<CookieLoginPage> {
     if (_done || _web == null) return;
     final values = <String, String>{};
     final cache = <String, List<Cookie>>{};
+    // certaines passerelles (Slack…) fournissent un petit script qui lit les valeurs dans la page
+    final special = <String, String>{};
+    final js = widget.params['extract_js']?.toString();
+    if (js != null && js.isNotEmpty) {
+      try {
+        final r = await _web!.callAsyncJavaScript(
+            functionBody: 'const f = ($js); const r = (typeof f === "function") ? await f() : await f; '
+                'return r ? JSON.stringify(r) : null;');
+        final v = r?.value;
+        if (v is String && v.isNotEmpty && v != 'null') {
+          final m = jsonDecode(v);
+          if (m is Map) m.forEach((k, x) => x == null ? null : special['$k'] = '$x');
+        }
+      } catch (_) {}
+    }
     for (final f in _fields) {
       String? v;
       for (final src in List<Map<String, dynamic>>.from(f['sources'] ?? const [])) {
-        final name = src['name']?.toString();
-        if (name == null) continue;
+        final name = src['name']?.toString() ?? f['id'].toString();
         if (src['type'] == 'cookie') {
           var domain = (src['cookie_domain'] ?? Uri.parse(_url).host).toString();
           if (domain.startsWith('.')) domain = domain.substring(1);
@@ -57,12 +72,15 @@ class _CookieLoginPageState extends State<CookieLoginPage> {
           for (final c in cookies) {
             if (c.name == name && '${c.value}'.isNotEmpty) v = '${c.value}';
           }
+        } else if (src['type'] == 'special') {
+          v = special[name] ?? special[f['id'].toString()];
         } else if (src['type'] == 'local_storage') {
           final r = await _web!.evaluateJavascript(source: 'window.localStorage.getItem(${_js(name)})');
           if (r != null && '$r'.isNotEmpty && '$r' != 'null') v = '$r';
         }
         if (v != null) break;
       }
+      v ??= special[f['id'].toString()];
       if (v != null) {
         values[f['id'].toString()] = v;
       } else if (f['required'] == true) {
