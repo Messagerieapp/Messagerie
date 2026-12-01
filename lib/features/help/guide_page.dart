@@ -57,6 +57,7 @@ class GuidePage extends StatelessWidget {
     ]),
     (Icons.settings_outlined, Color(0xFF8E8E93), 'Réglages', [
       'Touche ta photo en haut à gauche : couleurs, réseaux, horaires pro, stockage, notifications.',
+      'Deux notifications pour un même message ? Réglages → Une seule notification : coupe celles de Messages (Google), WhatsApp… en un geste chacune.',
       'Accueil : choisis ce qui s\'affiche au démarrage. Messages et E-mails avec un sélecteur en haut, seulement les Messages, ou seulement les E-mails.',
       'Changer mon mot de passe : en bas des Réglages (l\'ancien est demandé, tes autres appareils restent connectés).',
       'E-mail de secours (Réglages) : en cas d\'oubli, touche « Mot de passe oublié ? » sur l\'écran de connexion, un lien arrive par e-mail.',

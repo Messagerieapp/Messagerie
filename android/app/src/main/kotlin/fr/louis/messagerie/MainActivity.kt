@@ -30,6 +30,28 @@ class MainActivity : FlutterActivity() {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     result.success(true)
                 }
+                // doubles notifications : applis installées, réglages de leurs notifications, effacement automatique
+                "installed" -> {
+                    val pkgs = call.argument<List<String>>("packages") ?: emptyList()
+                    result.success(pkgs.filter { p ->
+                        try { packageManager.getApplicationInfo(p, 0); true } catch (_: Exception) { false }
+                    })
+                }
+                "openAppNotifications" -> {
+                    val p = call.argument<String>("package") ?: ""
+                    try {
+                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, p)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$p")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    result.success(true)
+                }
+                "setAutoClear" -> {
+                    SnapListener.setAutoClear(this, call.argument<List<String>>("packages") ?: emptyList())
+                    result.success(true)
+                }
                 "drain" -> result.success(SnapListener.drain(this))
                 "reply" -> {
                     val conv = call.argument<String>("conversation") ?: ""

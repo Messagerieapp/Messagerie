@@ -21,6 +21,11 @@ class SnapListener : NotificationListenerService() {
         const val SNAP = "com.snapchat.android"
         private const val PREFS = "snap_bridge"
         private const val QUEUE = "queue"
+        const val CLEAR = "auto_clear" // applis dont on efface les notifications en double
+
+        fun setAutoClear(ctx: Context, packages: List<String>) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet(CLEAR, packages.toSet()).apply()
+        }
 
         /** Conversation -> action « Répondre » de sa dernière notification. */
         val replies = HashMap<String, Notification.Action>()
@@ -69,7 +74,19 @@ class SnapListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName != SNAP) return
+        // doubles notifications : on efface celle de l'appli d'origine (Messagerie a déjà la sienne)
+        if (sbn.packageName != SNAP) {
+            val clear = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(CLEAR, emptySet()) ?: emptySet()
+            if (sbn.packageName in clear) {
+                val n = sbn.notification
+                val isCall = n?.category == Notification.CATEGORY_CALL || n?.category == Notification.CATEGORY_MISSED_CALL
+                // jamais les appels, ni les notifications permanentes (services, envoi en cours…)
+                if (n != null && !isCall && !sbn.isOngoing && (n.flags and Notification.FLAG_FOREGROUND_SERVICE) == 0) {
+                    try { cancelNotification(sbn.key) } catch (_: Exception) {}
+                }
+            }
+            return
+        }
         val n = sbn.notification ?: return
         val ex = n.extras ?: return
         val title = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()

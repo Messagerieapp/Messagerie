@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../auth/recovery.dart';
+import '../notifications/duplicates_page.dart';
 
 import '../../core/app.dart';
 import '../../core/models.dart';
@@ -370,6 +371,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       await Notifications.instance.disableBackground();
                     }
                   },
+                ),
+                _Row(
+                  leading: const _Icon(Icons.notifications_off_outlined, Color(0xFFFF9500)),
+                  title: 'Une seule notification',
+                  onTap: () => _push(const DuplicatesPage()),
                 ),
               ]),
             ],

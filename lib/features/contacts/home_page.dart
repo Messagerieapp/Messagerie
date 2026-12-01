@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../notifications/duplicates_page.dart';
 
 import '../help/guide_page.dart';
 import '../mail/mail_page.dart';
@@ -48,7 +51,22 @@ class _HomePageState extends State<HomePage> {
     Future.delayed(const Duration(seconds: 4), DeviceContacts.autoSync);
     // Snapchat (Android) : messages lus dans les notifications, recopiés après chaque synchro
     SnapBridge.install();
+    // une fois : proposer de supprimer les notifications en double (SMS, WhatsApp…)
+    if (SnapBridge.available) Future.delayed(const Duration(seconds: 10), _suggestDuplicates);
     Future.delayed(const Duration(seconds: 6), SnapBridge.drain);
+  }
+
+  Future<void> _suggestDuplicates() async {
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool('dupSuggested') == true || !mounted) return;
+    await p.setBool('dupSuggested', true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      duration: const Duration(seconds: 12),
+      content: const Text('Deux notifications pour un même SMS ou message ? Garde seulement celle de Messagerie.'),
+      action: SnackBarAction(
+          label: 'Régler', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DuplicatesPage()))),
+    ));
   }
 
   /// Appui long sur une conversation : lu / non lu, ou sélection pour regrouper.
