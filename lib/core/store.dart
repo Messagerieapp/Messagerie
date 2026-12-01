@@ -218,6 +218,11 @@ class AppStore extends ChangeNotifier {
         }
         final un = d['unread_notifications'];
         if (un is Map && un['notification_count'] is int) room.unread = un['notification_count'];
+        for (final ev in _list(d['account_data']?['events'])) {
+          if (ev['type'] == 'm.marked_unread' || ev['type'] == 'com.famedly.marked_unread') {
+            room.markedUnread = ev['content']?['unread'] == true;
+          }
+        }
       });
     }
     final leave = res['rooms']?['leave'];
@@ -1096,8 +1101,30 @@ class AppStore extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Marquer une conversation comme non lue (ou lue), synchronisé avec le PC.
+  Future<void> setMarkedUnread(Contact c, bool unread) async {
+    if (!unread) return markRead(c);
+    final r = c.lastMsg == null ? c.rooms.firstOrNull : rooms[c.lastMsg!.roomId];
+    if (r == null) return;
+    r.markedUnread = true;
+    notifyListeners();
+    await _putMarked(r, true);
+  }
+
+  Future<void> _putMarked(RoomInfo r, bool v) async {
+    for (final t in const ['m.marked_unread', 'com.famedly.marked_unread']) {
+      try {
+        await api!.setRoomAccountData(r.id, t, {'unread': v});
+      } catch (_) {}
+    }
+  }
+
   void markRead(Contact c) {
     for (final r in c.rooms) {
+      if (r.markedUnread) {
+        r.markedUnread = false;
+        _putMarked(r, false);
+      }
       final last = r.timeline.where((m) => !m.pending && !m.eventId.startsWith('local-')).lastOrNull;
       if (r.unread > 0 && last != null) {
         r.unread = 0;

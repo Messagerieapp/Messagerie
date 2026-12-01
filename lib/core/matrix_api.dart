@@ -300,6 +300,11 @@ class MatrixApi {
 
   // ---------- Données de compte (réglages partagés entre appareils) ----------
 
+  Future<void> setRoomAccountData(String roomId, String type, Map<String, dynamic> content) async {
+    await _request('PUT', '/_matrix/client/v3/user/${_enc(userId!)}/rooms/${_enc(roomId)}/account_data/${_enc(type)}',
+        body: content);
+  }
+
   Future<void> setAccountData(String type, Map<String, dynamic> content) async {
     await _request('PUT', '/_matrix/client/v3/user/${_enc(userId!)}/account_data/${_enc(type)}', body: content);
   }

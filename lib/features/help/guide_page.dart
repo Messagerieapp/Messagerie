@@ -9,6 +9,7 @@ class GuidePage extends StatelessWidget {
       'Toutes tes messageries sont dans une seule liste. Les petits ronds de couleur sous la photo indiquent les réseaux de la personne (vert WhatsApp, bleu Messenger, gris SMS, rose Instagram).',
       'Les filtres en haut (Tout, WhatsApp…) n\'affichent qu\'un réseau.',
       'Touche une conversation pour l\'ouvrir. Tous les messages de la personne, tous réseaux confondus, sont au même endroit.',
+      'Une conversation non lue est surlignée. Appui long sur une conversation : « Marquer comme non lu » (ou lu), ou la sélectionner pour regrouper.',
     ]),
     (Icons.send_outlined, Color(0xFF007AFF), 'Écrire et répondre', [
       'Sous la zone de saisie, choisis le réseau qui enverra ton message.',

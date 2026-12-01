@@ -153,6 +153,7 @@ class RoomInfo {
   final Set<String> knownMembers = {};
   String? bridgeProtocol;
   int unread = 0;
+  bool markedUnread = false; // « marquer comme non lu » (m.marked_unread, partagé entre appareils)
   List<Msg> timeline = [];
   String? prevBatch;
   bool hasMoreHistory = true;
@@ -231,6 +232,8 @@ class Contact {
 
   int get lastTs => rooms.fold(0, (m, r) => r.lastTs > m ? r.lastTs : m);
   int get unread => rooms.fold(0, (s, r) => s + r.unread);
+  bool get markedUnread => rooms.any((r) => r.markedUnread);
+  bool get isUnread => unread > 0 || markedUnread;
   Msg? get lastMsg {
     Msg? best;
     for (final r in rooms) {

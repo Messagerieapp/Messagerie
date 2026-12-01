@@ -48,6 +48,40 @@ class _HomePageState extends State<HomePage> {
     Future.delayed(const Duration(seconds: 6), SnapBridge.drain);
   }
 
+  /// Appui long sur une conversation : lu / non lu, ou sélection pour regrouper.
+  Future<void> _rowMenu(Contact c) async {
+    final unread = c.isUnread;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(c.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          ),
+          ListTile(
+            leading: Icon(unread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined),
+            title: Text(unread ? 'Marquer comme lu' : 'Marquer comme non lu'),
+            onTap: () => Navigator.pop(ctx, 'unread'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.checklist_rounded),
+            title: const Text('Sélectionner (pour regrouper)'),
+            onTap: () => Navigator.pop(ctx, 'pick'),
+          ),
+        ]),
+      ),
+    );
+    if (v == 'unread') await store.setMarkedUnread(c, !unread);
+    if (v == 'pick' && mounted) {
+      setState(() {
+        _picking = true;
+        _picked.add(c.key);
+      });
+    }
+  }
+
   void _open(String key) {
     if (_wide) {
       setState(() => _selected = key);
@@ -364,10 +398,7 @@ class _HomePageState extends State<HomePage> {
                       selected: _wide && c.key == _selected,
                       picking: _picking,
                       picked: _picked.contains(c.key),
-                      onLongPress: () => setState(() {
-                        _picking = true;
-                        _picked.add(c.key);
-                      }),
+                      onLongPress: _picking ? () => _togglePick(c.key) : () => _rowMenu(c),
                       onTap: () => _picking ? _togglePick(c.key) : _open(c.key),
                     );
                   },
@@ -521,9 +552,13 @@ class ContactTile extends StatelessWidget {
     final lastRoom = last == null ? null : store.rooms[last.roomId];
     final lastNet = lastRoom == null ? null : store.networkOf(lastRoom);
     final unread = contact.unread;
+    final isUnread = contact.isUnread;
     final fav = store.isFavorite(contact.key);
+    final accent = lastNet?.color ?? Theme.of(context).colorScheme.primary;
     return ListTile(
       selected: selected || picked,
+      // non lu : toute la ligne ressort, teintée de la couleur du réseau
+      tileColor: isUnread ? accent.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.22 : 0.12) : null,
       onTap: onTap,
       onLongPress: onLongPress,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12),
@@ -535,7 +570,7 @@ class ContactTile extends StatelessWidget {
           child: Text(contact.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500)),
+              style: TextStyle(fontWeight: isUnread ? FontWeight.w700 : FontWeight.w500)),
         ),
         if (fav) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.star_rounded, size: 16, color: Colors.amber)),
       ]),
@@ -551,7 +586,7 @@ class ContactTile extends StatelessWidget {
                     '${last.mine ? 'Toi : ' : (lastRoom != null && store.isGroup(lastRoom) ? '${store.senderName(lastRoom, last.sender)} : ' : '')}${last.body}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal)),
+                    style: TextStyle(fontWeight: isUnread ? FontWeight.w600 : FontWeight.normal)),
               ),
             ]),
       trailing: trailing ??
@@ -560,14 +595,12 @@ class ContactTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               if (last != null) Text(formatShortTime(last.ts), style: Theme.of(context).textTheme.bodySmall),
-              if (unread > 0) ...[
+              if (isUnread) ...[
                 const SizedBox(height: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                      color: lastNet?.color ?? Theme.of(context).colorScheme.primary,
-                      borderRadius: BorderRadius.circular(10)),
-                  child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                  padding: EdgeInsets.symmetric(horizontal: unread > 0 ? 7 : 5, vertical: unread > 0 ? 2 : 5),
+                  decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(10)),
+                  child: unread > 0 ? Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 12)) : null,
                 ),
               ],
             ],
