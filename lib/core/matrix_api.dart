@@ -270,6 +270,11 @@ class MatrixApi {
     return res['event_id'] as String;
   }
 
+  Future<String> createRoom(Map<String, dynamic> body) async {
+    final r = await _request('POST', '/_matrix/client/v3/createRoom', body: body);
+    return r['room_id'] as String;
+  }
+
   Future<void> redact(String roomId, String eventId, {String? reason}) async {
     await _request('PUT',
         '/_matrix/client/v3/rooms/${_enc(roomId)}/redact/${_enc(eventId)}/${MatrixApi.txnId()}',

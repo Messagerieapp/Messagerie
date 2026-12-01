@@ -286,9 +286,16 @@ class AppStore extends ChangeNotifier {
     final type = ev['type'];
     final content = ev['content'];
     if (content is! Map) return null;
-    final sender = ev['sender'] as String? ?? '';
+    var sender = ev['sender'] as String? ?? '';
     final ts = ev['origin_server_ts'] as int? ?? 0;
-    final mine = sender == myUserId;
+    var mine = sender == myUserId;
+    // Snapchat : message reçu, recopié depuis une notification du téléphone
+    final snapFrom = content['fr.louis.snap.from'];
+    if (snapFrom is String && snapFrom.isNotEmpty) {
+      mine = false;
+      sender = '@snap:${snapFrom.hashCode}';
+      room.displayNames[sender] = snapFrom;
+    }
     final txn = ev['unsigned'] is Map ? ev['unsigned']['transaction_id'] as String? : null;
     final id = ev['event_id'] as String? ?? '';
     if (type == 'm.room.encrypted') {
@@ -467,6 +474,7 @@ class AppStore extends ChangeNotifier {
     ('twitter', Network.twitter),
     ('bluesky', Network.bluesky),
     ('linkedin', Network.linkedin),
+    ('snapchat', Network.snapchat), // salons créés par l'appli à partir des notifications Snapchat
   ];
 
   static bool _isBot(String localpart) =>
@@ -1272,10 +1280,61 @@ class AppStore extends ChangeNotifier {
   }
 
   bool _sendingDue = false;
+  /// Tâches à lancer après chaque synchro (ex. recopier les notifications Snapchat).
+  final List<Future<void> Function()> afterSyncHooks = [];
+
+  /// Salon Snapchat d'une conversation (créé au premier message), puis le message y est recopié.
+  Future<void> ingestSnap({required String conversation, required String sender, required String text, required int time}) async {
+    var room = rooms.values
+        .where((r) => r.bridgeProtocol == 'snapchat' && r.explicitName == conversation)
+        .firstOrNull;
+    String roomId;
+    if (room == null) {
+      roomId = await api!.createRoom({
+        'name': conversation,
+        'preset': 'private_chat',
+        'is_direct': false,
+        'initial_state': [
+          {
+            'type': 'm.bridge',
+            'state_key': 'fr.louis.snapchat/$conversation',
+            'content': {
+              'protocol': {'id': 'snapchat', 'displayname': 'Snapchat'},
+              'channel': {'id': conversation},
+            },
+          },
+        ],
+      });
+      room = rooms.putIfAbsent(roomId, () => RoomInfo(roomId))
+        ..explicitName = conversation
+        ..bridgeProtocol = 'snapchat';
+    } else {
+      roomId = room.id;
+    }
+    await api!.sendEvent(roomId, 'm.room.message', {
+      'msgtype': 'm.text',
+      'body': text,
+      'fr.louis.snap.from': sender,
+      'fr.louis.snap.time': time,
+    });
+  }
+
+  /// Ma réponse Snapchat (partie par la notification du téléphone) : gardée dans l'historique.
+  Future<void> recordSnapReply(RoomInfo room, String text) async {
+    final txn = MatrixApi.txnId();
+    final local = _localEcho(room, text, 'm.text', txn);
+    await _sendWithEcho(room, local, () async => {'msgtype': 'm.text', 'body': text});
+  }
+
   Future<void> _afterSync() async {
     try {
       await _syncMutedRooms();
     } catch (_) {}
+    for (final h in afterSyncHooks) {
+      try {
+        await h();
+      } catch (_) {}
+    }
     if (_sendingDue) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final due = outbox.items.where((x) => x.at != null && x.at! <= now).toList();

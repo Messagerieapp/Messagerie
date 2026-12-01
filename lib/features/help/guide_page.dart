@@ -52,7 +52,8 @@ class GuidePage extends StatelessWidget {
     ]),
     (Icons.settings_outlined, Color(0xFF8E8E93), 'Réglages', [
       'Touche ta photo en haut à gauche : couleurs, réseaux, horaires pro, stockage, notifications.',
-      'Mes réseaux : connecter ou reconnecter WhatsApp, Messenger, SMS, Instagram.',
+      'Mes réseaux : connecter ou reconnecter WhatsApp, Messenger, SMS, Instagram, Signal, Slack, X, Bluesky, LinkedIn.',
+      'Snapchat (Android) : Mes réseaux → Snapchat → Activer. Les messages texte reçus arrivent ici et tu réponds tant que la notification est là.',
     ]),
   ];
 

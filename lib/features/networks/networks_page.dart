@@ -8,6 +8,7 @@ import '../../core/app.dart';
 import '../../core/models.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
+import '../snapchat/snap.dart';
 import 'cookie_login.dart';
 
 /// Une passerelle de ton serveur (WhatsApp, Messenger…).
@@ -42,14 +43,68 @@ class NetworksPage extends StatefulWidget {
   State<NetworksPage> createState() => _NetworksPageState();
 }
 
-class _NetworksPageState extends State<NetworksPage> {
+class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver {
   final Map<String, List<Map<String, dynamic>>?> _logins = {};
   final Map<String, bool> _unavailable = {};
+  bool? _snapOn;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
+    _snapCheck();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // retour des réglages Android : on revérifie l'accès aux notifications
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _snapCheck();
+  }
+
+  Future<void> _snapCheck() async {
+    if (!SnapBridge.available) return;
+    final on = await SnapBridge.enabled();
+    if (on) SnapBridge.drain();
+    if (mounted) setState(() => _snapOn = on);
+  }
+
+  Future<void> _snapSetup() async {
+    final ok = await confirm(
+        context,
+        'Snapchat',
+        'Snapchat ne permet aucune connexion directe. L\'appli lit donc les notifications Snapchat de ce téléphone :\n\n'
+            '• les messages texte reçus arrivent ici (aussi sur le PC), sur la fiche de la personne ;\n'
+            '• tu peux répondre tant que la notification est là ;\n'
+            '• pas d\'historique, pas de snaps ni de photos.\n\n'
+            'Sur l\'écran suivant, active « Messagerie ».',
+        ok: 'Autoriser');
+    if (ok) SnapBridge.openSettings();
+  }
+
+  Widget _snapTile() {
+    final on = _snapOn == true;
+    return ListTile(
+      leading: CircleAvatar(backgroundColor: Network.snapchat.color, child: Icon(Network.snapchat.icon, color: Colors.white)),
+      title: const Text('Snapchat'),
+      subtitle: Text(_snapOn == null
+          ? 'Vérification…'
+          : on
+              ? 'Actif · messages texte via les notifications'
+              : 'Pas activé'),
+      trailing: _snapOn == null
+          ? null
+          : on
+              ? const Icon(Icons.check_circle, color: Colors.green)
+              : FilledButton(onPressed: _snapSetup, child: const Text('Activer')),
+      onTap: _snapOn == null ? null : _snapSetup,
+    );
   }
 
   Future<void> _refresh() async {
@@ -97,6 +152,7 @@ class _NetworksPageState extends State<NetworksPage> {
           ),
         for (final b in bridges)
           if (!b.extra || _unavailable[b.id] == false) _tile(b),
+        if (SnapBridge.available) _snapTile(),
         if (widget.firstRun)
           Padding(
             padding: const EdgeInsets.all(20),

@@ -11,6 +11,7 @@ import '../focus/focus.dart';
 import '../networks/networks_page.dart';
 import 'contact_page.dart';
 import 'device_contacts.dart';
+import '../snapchat/snap.dart';
 import 'directory_page.dart';
 import '../update/updater.dart';
 import '../search/search_page.dart';
@@ -40,6 +41,9 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     // contacts du téléphone : complètent les fiches (numéros, anniversaires…), accès demandé une seule fois
     Future.delayed(const Duration(seconds: 4), DeviceContacts.autoSync);
+    // Snapchat (Android) : messages lus dans les notifications, recopiés après chaque synchro
+    SnapBridge.install();
+    Future.delayed(const Duration(seconds: 6), SnapBridge.drain);
   }
 
   void _open(String key) {

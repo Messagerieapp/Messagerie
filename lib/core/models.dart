@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Les réseaux reliés par les passerelles du serveur.
-enum Network { whatsapp, messenger, instagram, sms, telegram, signal, discord, slack, twitter, bluesky, linkedin, matrix }
+enum Network { whatsapp, messenger, instagram, sms, telegram, signal, discord, slack, twitter, bluesky, linkedin, snapchat, matrix }
 
 /// Couleurs de réseau personnalisées (Réglages → Apparence).
 final Map<Network, Color> networkColorOverrides = {};
@@ -19,6 +19,7 @@ extension NetworkInfo on Network {
         Network.twitter => 'X',
         Network.bluesky => 'Bluesky',
         Network.linkedin => 'LinkedIn',
+        Network.snapchat => 'Snapchat',
         Network.matrix => 'Matrix',
       };
   /// Couleur du réseau : celle choisie dans les Réglages, sinon la couleur officielle.
@@ -35,6 +36,7 @@ extension NetworkInfo on Network {
         Network.twitter => const Color(0xFF000000),
         Network.bluesky => const Color(0xFF1185FE),
         Network.linkedin => const Color(0xFF0A66C2),
+        Network.snapchat => const Color(0xFFF7D000),
         Network.matrix => const Color(0xFF6B4FBB),
       };
   IconData get icon => switch (this) {
@@ -49,6 +51,7 @@ extension NetworkInfo on Network {
         Network.twitter => Icons.alternate_email_rounded,
         Network.bluesky => Icons.cloud_rounded,
         Network.linkedin => Icons.work_rounded,
+        Network.snapchat => Icons.chat_bubble_rounded,
         Network.matrix => Icons.forum_rounded,
       };
 }

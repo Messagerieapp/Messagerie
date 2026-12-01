@@ -10,6 +10,7 @@ import '../gifs/gif_panel.dart';
 import '../media/files.dart';
 import '../media/voice.dart';
 import '../settings/settings_page.dart';
+import '../snapchat/snap.dart';
 
 enum _Panel { none, emoji, gif }
 
@@ -105,6 +106,20 @@ class ComposerState extends State<Composer> {
     } else {
       _text.clear();
       widget.onCancelReply();
+    }
+    if (store.networkOf(room) == Network.snapchat) {
+      // Snapchat : la réponse part par la notification du téléphone
+      final ok = await SnapBridge.reply(room.explicitName ?? '', t);
+      if (ok) {
+        await store.recordSnapReply(room, t);
+      } else if (mounted) {
+        _text.text = t;
+        toast(context, SnapBridge.available
+            ? 'Snapchat n\'accepte plus de réponse pour ce message : ouvre Snapchat pour répondre.'
+            : 'Pour Snapchat, réponds depuis ton téléphone.');
+        if (SnapBridge.available) SnapBridge.openSnapchat();
+      }
+      return;
     }
     await store.sendText(room, t, replyTo: reply);
   }
