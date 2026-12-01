@@ -1208,6 +1208,11 @@ class AppStore extends ChangeNotifier {
 
   bool isDismissed(String id) => data.dismissed.contains(id);
 
+  Future<void> restoreDismissed(Iterable<String> ids) async {
+    data.dismissed.removeWhere(ids.contains);
+    await _saveContactsData();
+  }
+
   Future<void> dismissAll(Iterable<String> ids) async {
     for (final id in ids) {
       if (!data.dismissed.contains(id)) data.dismissed.add(id);

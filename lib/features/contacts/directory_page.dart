@@ -19,6 +19,23 @@ class DirectoryPage extends StatefulWidget {
 class _DirectoryPageState extends State<DirectoryPage> {
   String _q = '';
   bool _loading = false;
+  bool _all = false; // « Tous » : aussi les contacts venus des messageries (numéros, entreprises…)
+
+  /// Vrai contact : dans le carnet du téléphone, ou favori.
+  static bool _inBook(Contact c, Set<String> linkedKeys) =>
+      linkedKeys.contains(c.key) || store.isFavorite(c.key);
+
+  static bool _noName(Contact c) => !RegExp(r'[A-Za-zÀ-ÿ]').hasMatch(c.name);
+
+  Future<void> _hide(Contact c) async {
+    await store.dismissAll(['dir:${c.key}']);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${c.name} masqué des contacts'),
+        action: SnackBarAction(label: 'Annuler', onPressed: () => store.restoreDismissed(['dir:${c.key}'])),
+      ));
+    }
+  }
 
   @override
   void initState() {
@@ -80,7 +97,20 @@ class _DirectoryPageState extends State<DirectoryPage> {
       listenable: store,
       builder: (context, _) {
         final q = AppStore.normalize(_q);
-        final mine = store.contacts(focus: false).where((c) => !store.isGroup(c.rooms.first)).where((c) => q.isEmpty || AppStore.normalize(c.name).contains(q)).toList()
+        final linkedKeys = DeviceContacts.linked.values.toSet();
+        // sans accès au carnet (PC, navigateur) : on montre tout, il n'y a rien pour trier
+        final filtering = !_all && linkedKeys.isNotEmpty;
+        final everyone = store
+            .contacts(focus: false)
+            .where((c) => c.rooms.isNotEmpty && !store.isGroup(c.rooms.first))
+            .where((c) => !store.isDismissed('dir:${c.key}'))
+            .toList();
+        final hiddenCount = filtering ? everyone.where((c) => !_inBook(c, linkedKeys)).length : 0;
+        final noName = _all ? everyone.where(_noName).toList() : const <Contact>[];
+        final mine = everyone
+            .where((c) => !filtering || _inBook(c, linkedKeys))
+            .where((c) => q.isEmpty || AppStore.normalize(c.name).contains(q))
+            .toList()
           ..sort((a, b) => AppStore.normalize(a.name).compareTo(AppStore.normalize(b.name)));
         final phoneOnly = DeviceContacts.unlinked.where((d) => q.isEmpty || AppStore.normalize(d.displayName ?? '').contains(q)).toList();
         final birthdays = mine.where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?)).toList();
@@ -126,8 +156,32 @@ class _DirectoryPageState extends State<DirectoryPage> {
                   widget.onOpenCard('chat:${c.key}');
                 },
               ),
+            if (linkedKeys.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: [
+                    const ButtonSegment(value: false, label: Text('Mon carnet')),
+                    ButtonSegment(value: true, label: Text(hiddenCount > 0 ? 'Tous (+$hiddenCount)' : 'Tous')),
+                  ],
+                  selected: {_all},
+                  onSelectionChanged: (v) => setState(() => _all = v.first),
+                ),
+              ),
+            if (noName.length > 1)
+              ListTile(
+                leading: const Icon(Icons.visibility_off_outlined),
+                title: Text('Masquer les ${noName.length} numéros sans nom'),
+                subtitle: const Text('Les conversations restent, seule la liste des contacts est allégée'),
+                onTap: () async {
+                  await store.dismissAll(noName.map((c) => 'dir:${c.key}'));
+                  if (context.mounted) toast(context, '${noName.length} numéros masqués');
+                },
+              ),
             for (final c in mine)
               ListTile(
+                onLongPress: () => _hide(c),
                 leading: ContactAvatar(contact: c, radius: 22),
                 title: Text(c.name),
                 subtitle: Text([

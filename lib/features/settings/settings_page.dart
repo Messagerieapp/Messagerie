@@ -250,7 +250,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 value: s.suggestions,
                 onChanged: (v) {
                   s.suggestions = v;
-                  if (v) store.data.dismissed.clear();
+                  if (v) store.data.dismissed.removeWhere((x) => x.contains('|')); // seulement les suggestions refusées
                   _save();
                 },
               ),
