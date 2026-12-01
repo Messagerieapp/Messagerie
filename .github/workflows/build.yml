@@ -71,7 +71,7 @@ jobs:
             echo "::add-mask::$(cat ~/signing/pass)"
             echo "ANDROID_KEYSTORE_PASSWORD=$(cat ~/signing/pass)" >> "$GITHUB_ENV"
           fi
-      - run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_VERSION=$APP_VERSION
+      - run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_VERSION=$APP_VERSION --dart-define=DEFAULT_HS=${{ secrets.DEFAULT_HS }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk Messagerie.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: |
           echo "APP_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_ENV"
-      - run: flutter build windows --release --build-number=${{ github.run_number }} --dart-define=APP_VERSION=${{ env.APP_VERSION }}
+      - run: flutter build windows --release --build-number=${{ github.run_number }} --dart-define=APP_VERSION=${{ env.APP_VERSION }} --dart-define=DEFAULT_HS=${{ secrets.DEFAULT_HS }}
         env:
           CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
       - shell: pwsh
