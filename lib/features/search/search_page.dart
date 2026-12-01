@@ -131,7 +131,8 @@ class GlobalSearchResults extends StatefulWidget {
   final String query;
   final Network? network; // puce de réseau choisie : filtre aussi les messages
   final ValueChanged<String> onOpen;
-  const GlobalSearchResults({super.key, required this.query, required this.onOpen, this.network});
+  final bool includeMail; // faux quand l'onglet E-mails a sa propre recherche
+  const GlobalSearchResults({super.key, required this.query, required this.onOpen, this.network, this.includeMail = true});
   @override
   State<GlobalSearchResults> createState() => _GlobalSearchResultsState();
 }
@@ -183,7 +184,7 @@ class _GlobalSearchResultsState extends State<GlobalSearchResults> {
     final msgs = await store.searchMessages(term);
     if (!mounted || _term != term) return;
     setState(() => _msgs = msgs);
-    final mails = store.mailAccounts.isEmpty ? <MailItem>[] : await searchAllMail(term);
+    final mails = store.mailAccounts.isEmpty || !widget.includeMail ? <MailItem>[] : await searchAllMail(term);
     if (!mounted || _term != term) return;
     setState(() => _mails = mails);
   }
@@ -230,7 +231,7 @@ class _GlobalSearchResultsState extends State<GlobalSearchResults> {
           trailing: Text(formatShortTime(m.ts), style: Theme.of(context).textTheme.bodySmall),
           onTap: () => widget.onOpen(c.key),
         ),
-      if (net == null && store.mailAccounts.isNotEmpty) ...[
+      if (net == null && widget.includeMail && store.mailAccounts.isNotEmpty) ...[
         _header(context, 'E-mails', loading: _mails == null),
         if (_mails != null && mails.isEmpty)
           Padding(

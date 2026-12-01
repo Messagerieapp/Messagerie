@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -59,7 +61,17 @@ class MailPage extends StatefulWidget {
   final PreferredSizeWidget? selector; // accueil : sélecteur Messages / E-mails sous le titre
   final Widget? leading;
   final List<Widget> extraActions;
-  const MailPage({super.key, this.withEmail, this.name, this.selector, this.leading, this.extraActions = const []});
+  final TextEditingController? searchController; // recherche partagée avec l'onglet Messages
+  final FocusNode? searchFocus;
+  const MailPage(
+      {super.key,
+      this.withEmail,
+      this.name,
+      this.selector,
+      this.leading,
+      this.extraActions = const [],
+      this.searchController,
+      this.searchFocus});
   @override
   State<MailPage> createState() => _MailPageState();
 }
@@ -68,7 +80,24 @@ class _MailPageState extends State<MailPage> {
   List<MailItem>? _items;
   String? _error;
   bool _ready = false;
-  final _search = TextEditingController();
+  late final TextEditingController _search = widget.searchController ?? TextEditingController();
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    if (widget.searchController == null) _search.dispose();
+    super.dispose();
+  }
+
+  void _typed(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      setState(() => _items = null);
+      _load();
+    });
+  }
 
   @override
   void initState() {
@@ -138,13 +167,15 @@ class _MailPageState extends State<MailPage> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: TextField(
               controller: _search,
+              focusNode: widget.searchFocus,
+              onChanged: _typed,
               textInputAction: TextInputAction.search,
               onSubmitted: (_) {
                 setState(() => _items = null);
                 _load();
               },
               decoration: InputDecoration(
-                hintText: 'Rechercher dans Gmail',
+                hintText: 'Rechercher dans mes e-mails',
                 prefixIcon: const Icon(Icons.search),
                 isDense: true,
                 filled: true,

@@ -8,7 +8,7 @@ class GuidePage extends StatelessWidget {
     (Icons.forum_outlined, Color(0xFF34C759), 'L\'essentiel', [
       'Toutes tes messageries sont dans une seule liste. Les petits ronds de couleur sous la photo indiquent les réseaux de la personne (vert WhatsApp, bleu Messenger, gris SMS, rose Instagram).',
       'Les filtres en haut (Tout, WhatsApp…) n\'affichent qu\'un réseau.',
-      'Une seule recherche en haut : tape un nom ou un mot, tu vois les contacts, puis les messages de tous les réseaux, puis les e-mails.',
+      'Une seule recherche en haut : sur Messages, tu vois les contacts puis les messages de tous les réseaux. Touche E-mails : le même texte cherche dans tes mails, sans retaper.',
       'Touche une conversation pour l\'ouvrir. Tous les messages de la personne, tous réseaux confondus, sont au même endroit.',
       'Une conversation non lue est surlignée. Appui long sur une conversation : « Marquer comme non lu » (ou lu), ou la sélectionner pour regrouper.',
     ]),

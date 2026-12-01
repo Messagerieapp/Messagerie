@@ -15,6 +15,22 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   bool? _mail; // onglet choisi (mode sélecteur)
+  // une seule recherche partagée : changer d'onglet garde le texte et le clavier, seule la source change
+  final _search = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _switch(bool mail) {
+    final hadFocus = _focus.hasFocus;
+    setState(() => _mail = mail);
+    if (hadFocus) WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,10 +51,20 @@ class _HomeShellState extends State<HomeShell> {
     }
     if (mode == 'messages') return const HomePage(key: ValueKey('home-msg'));
     final mail = _mail ?? false;
-    final selector = _Selector(mail: mail, onChanged: (v) => setState(() => _mail = v));
+    final selector = _Selector(mail: mail, onChanged: _switch);
     return mail
-        ? MailPage(key: const ValueKey('home-mail'), selector: selector, leading: _settingsButton(context))
-        : HomePage(key: const ValueKey('home-msg'), selector: selector, onShowMail: () => setState(() => _mail = true));
+        ? MailPage(
+            key: const ValueKey('home-mail'),
+            selector: selector,
+            leading: _settingsButton(context),
+            searchController: _search,
+            searchFocus: _focus)
+        : HomePage(
+            key: const ValueKey('home-msg'),
+            selector: selector,
+            onShowMail: () => _switch(true),
+            searchController: _search,
+            searchFocus: _focus);
   }
 
   Widget _settingsButton(BuildContext context) {

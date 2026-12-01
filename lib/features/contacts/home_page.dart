@@ -23,7 +23,9 @@ import 'trash_page.dart';
 class HomePage extends StatefulWidget {
   final PreferredSizeWidget? selector; // accueil : sélecteur Messages / E-mails sous le titre
   final VoidCallback? onShowMail; // menu ⋮ → E-mails bascule sur l'onglet au lieu d'ouvrir une page
-  const HomePage({super.key, this.selector, this.onShowMail});
+  final TextEditingController? searchController; // recherche partagée avec l'onglet E-mails
+  final FocusNode? searchFocus;
+  const HomePage({super.key, this.selector, this.onShowMail, this.searchController, this.searchFocus});
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -41,6 +43,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _query = widget.searchController?.text ?? '';
     // contacts du téléphone : complètent les fiches (numéros, anniversaires…), accès demandé une seule fois
     Future.delayed(const Duration(seconds: 4), DeviceContacts.autoSync);
     // Snapchat (Android) : messages lus dans les notifications, recopiés après chaque synchro
@@ -307,8 +310,10 @@ class _HomePageState extends State<HomePage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
         child: TextField(
+          controller: widget.searchController,
+          focusNode: widget.searchFocus,
           decoration: InputDecoration(
-            hintText: 'Rechercher (contacts, messages, e-mails)',
+            hintText: widget.selector != null ? 'Rechercher (contacts, messages)' : 'Rechercher (contacts, messages, e-mails)',
             prefixIcon: const Icon(Icons.search),
             filled: true,
             fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
@@ -400,7 +405,9 @@ class _HomePageState extends State<HomePage> {
                 ),
               // recherche unique : sous les contacts, les messages puis les e-mails
               if (_query.trim().length >= 2 && !_picking)
-                SliverToBoxAdapter(child: GlobalSearchResults(query: _query, network: _filter, onOpen: _open)),
+                SliverToBoxAdapter(
+                    child: GlobalSearchResults(
+                        query: _query, network: _filter, onOpen: _open, includeMail: widget.selector == null)),
             ]),
     );
   }
