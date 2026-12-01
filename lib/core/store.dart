@@ -284,6 +284,9 @@ class AppStore extends ChangeNotifier {
       case 'uk.half-shot.bridge':
         final p = content['protocol'];
         if (p is Map && p['id'] is String) room.bridgeProtocol = p['id'];
+        final ch = content['channel'];
+        if (ch is Map && ch['id'] is String) room.bridgeChannel = ch['id'];
+        if (ch is Map && ch['displayname'] is String) room.bridgeChannelName = ch['displayname'];
     }
   }
 
@@ -292,14 +295,23 @@ class AppStore extends ChangeNotifier {
     final content = ev['content'];
     if (content is! Map) return null;
     var sender = ev['sender'] as String? ?? '';
-    final ts = ev['origin_server_ts'] as int? ?? 0;
+    var ts = ev['origin_server_ts'] as int? ?? 0;
     var mine = sender == myUserId;
+    // SMS du téléphone : heure réelle du SMS (l'import peut arriver plus tard)
+    final smsTime = content['fr.louis.sms.time'];
+    if (smsTime is int && smsTime > 0) ts = smsTime;
     // Snapchat : message reçu, recopié depuis une notification du téléphone
     final snapFrom = content['fr.louis.snap.from'];
     if (snapFrom is String && snapFrom.isNotEmpty) {
       mine = false;
       sender = '@snap:${snapFrom.hashCode}';
       room.displayNames[sender] = snapFrom;
+    }
+    final smsFrom = content['fr.louis.sms.from'];
+    if (smsFrom is String && smsFrom.isNotEmpty) {
+      mine = false;
+      sender = '@sms:${smsFrom.hashCode}';
+      room.displayNames[sender] = smsFrom;
     }
     final txn = ev['unsigned'] is Map ? ev['unsigned']['transaction_id'] as String? : null;
     final id = ev['event_id'] as String? ?? '';
@@ -365,7 +377,10 @@ class AppStore extends ChangeNotifier {
         voice: voice,
         replyTo: replyTo,
         mine: mine,
-        txnId: txn);
+        txnId: txn,
+        smsToSend: content['fr.louis.sms.pending'] == true,
+        width: (info['w'] as num?)?.toInt(),
+        height: (info['h'] as num?)?.toInt());
   }
 
   String _stripReplyFallback(String body) {

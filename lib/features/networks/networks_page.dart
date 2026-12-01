@@ -10,6 +10,7 @@ import '../../core/models.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import '../snapchat/snap.dart';
+import '../sms/google_messages.dart';
 import '../mail/mail_page.dart';
 import 'cookie_login.dart';
 
@@ -161,6 +162,10 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
   }
 
   Future<void> _connect(BridgeDef b) async {
+    // SMS : Google Messages doit être installé et par défaut (ex. téléphone Samsung avec Samsung Messages)
+    if (b.id == 'gmessages' && !(_logins[b.id]?.isNotEmpty ?? false)) {
+      if (!await googleMessagesGuide(context) || !mounted) return;
+    }
     final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => ConnectFlowPage(bridge: b)));
     if (ok == true && mounted) toast(context, '${b.label} connecté ! Tes conversations arrivent.');
     _refresh();

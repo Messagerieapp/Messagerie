@@ -74,6 +74,11 @@ class Msg {
   bool deleted;
   bool edited;
   final String? txnId;
+  /// SMS écrit sur un autre appareil, que le téléphone doit encore envoyer.
+  final bool smsToSend;
+  /// Dimensions de la photo (info.w / info.h), pour réserver la place.
+  final int? width;
+  final int? height;
 
   Msg({
     required this.eventId,
@@ -93,6 +98,9 @@ class Msg {
     this.deleted = false,
     this.edited = false,
     this.txnId,
+    this.smsToSend = false,
+    this.width,
+    this.height,
   });
 
   bool get isImage => msgtype == 'm.image';
@@ -152,6 +160,8 @@ class RoomInfo {
   final Map<String, String> memberAvatars = {};
   final Set<String> knownMembers = {};
   String? bridgeProtocol;
+  String? bridgeChannelName; // ex. numéro complet
+  String? bridgeChannel; // id de la conversation côté réseau (ex. numéro pour les SMS du téléphone)
   int unread = 0;
   bool markedUnread = false; // « marquer comme non lu » (m.marked_unread, partagé entre appareils)
   List<Msg> timeline = [];

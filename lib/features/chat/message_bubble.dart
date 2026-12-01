@@ -21,6 +21,8 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onDoubleTap;
   final VoidCallback? onSwipeReply;
   final VoidCallback? onResendVia; // message non parti : l'envoyer par un autre réseau
+  /// Plusieurs photos envoyées d'affilée (de la plus ancienne à celle-ci) : affichées en pile.
+  final List<Msg>? photoGroup;
 
   const MessageBubble({
     super.key,
@@ -33,6 +35,7 @@ class MessageBubble extends StatelessWidget {
     this.onDoubleTap,
     this.onSwipeReply,
     this.onResendVia,
+    this.photoGroup,
   });
 
   @override
@@ -50,18 +53,8 @@ class MessageBubble extends StatelessWidget {
 
     Widget content;
     if (isMedia) {
-      final gif = msg.mimetype == 'image/gif';
-      content = GestureDetector(
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImageViewerPage(mxc: msg.mxc!))),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxW.toDouble(), maxHeight: 320),
-            child: MxcImage(msg.mxc!, thumbSize: gif ? null : 640, fit: BoxFit.cover, width: 240,
-                fallback: Text(msg.body, style: TextStyle(color: fg))),
-          ),
-        ),
-      );
+      final group = photoGroup != null && photoGroup!.length > 1 ? photoGroup! : [msg];
+      content = PhotoPile(photos: group, maxWidth: maxW.toDouble(), fallbackColor: fg);
     } else if (msg.isAudio && msg.mxc != null && !msg.deleted) {
       content = VoicePlayer(msg: msg, color: accent, textColor: fg);
     } else if ((msg.msgtype == 'm.file' || msg.msgtype == 'm.video') && msg.mxc != null && !msg.deleted) {
@@ -325,6 +318,83 @@ class _SwipeToReplyState extends State<SwipeToReply> with SingleTickerProviderSt
           ),
         Transform.translate(offset: Offset(_dx, 0), child: widget.child),
       ]),
+    );
+  }
+}
+
+/// Photo(s) d'un message : grande miniature proportionnée ; plusieurs photos d'affilée = pile décalée « +N ».
+class PhotoPile extends StatelessWidget {
+  final List<Msg> photos; // de la plus ancienne à la plus récente
+  final double maxWidth;
+  final Color fallbackColor;
+  const PhotoPile({super.key, required this.photos, required this.maxWidth, required this.fallbackColor});
+
+  static Size sizeFor(Msg m, double w) {
+    final ratio = (m.width != null && m.height != null && m.width! > 0 && m.height! > 0) ? m.height! / m.width! : 0.75;
+    final h = (w * ratio).clamp(w * 0.45, w * 1.35);
+    return Size(w, h);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final top = photos.last;
+    final multi = photos.length > 1;
+    final pad = multi ? 14.0 : 0.0; // place pour les photos décalées derrière
+    final w = (maxWidth - 6 - pad).clamp(160.0, 420.0);
+    final size = sizeFor(top, w);
+    final gif = top.mimetype == 'image/gif';
+    Widget card(Msg m, {double angle = 0, Offset offset = Offset.zero, bool shadow = false}) => Transform.translate(
+          offset: offset,
+          child: Transform.rotate(
+            angle: angle,
+            child: Container(
+              width: size.width,
+              height: size.height,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                boxShadow: shadow ? [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 6, offset: const Offset(0, 2))] : null,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: MxcImage(m.mxc!, scaled: m.mimetype != 'image/gif', fit: BoxFit.cover,
+                  width: size.width, height: size.height,
+                  fallback: Center(child: Icon(Icons.broken_image_outlined, color: fallbackColor))),
+            ),
+          ),
+        );
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => GalleryPage(mxcs: [for (final p in photos) p.mxc!], initial: photos.length - 1))),
+      child: SizedBox(
+        width: size.width + pad,
+        height: size.height + pad,
+        child: Stack(clipBehavior: Clip.none, children: [
+          if (photos.length > 2) Positioned(left: pad, top: 0, child: card(photos[photos.length - 3], angle: 0.06, shadow: true)),
+          if (multi) Positioned(left: pad / 2, top: pad / 2, child: card(photos[photos.length - 2], angle: -0.04, shadow: true)),
+          Positioned(left: 0, top: pad, child: card(top, shadow: multi)),
+          if (multi)
+            Positioned(
+              right: pad + 10,
+              bottom: 10,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(14)),
+                child: Text('+${photos.length - 1}',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+              ),
+            ),
+          if (gif)
+            Positioned(
+              left: 8,
+              top: pad + 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(6)),
+                child: const Text('GIF', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+              ),
+            ),
+        ]),
+      ),
     );
   }
 }

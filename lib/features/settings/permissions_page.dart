@@ -5,6 +5,7 @@ import '../contacts/device_contacts.dart';
 import '../notifications/duplicates_page.dart';
 import '../notifications/notifications.dart';
 import '../snapchat/snap.dart';
+import '../sms/google_messages.dart';
 
 const _ch = MethodChannel('fr.louis.messagerie/snap');
 
@@ -44,6 +45,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
       s = Map<String, dynamic>.from(await _ch.invokeMethod('permStatus') as Map);
     } catch (_) {}
     final bg = await Notifications.instance.backgroundEnabled();
+    s['gmessages'] = await GoogleMessages.state();
     if (mounted) {
       setState(() {
         _s = s;
@@ -142,6 +144,14 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                 why: 'Pour scanner un QR code (invitation, connexion WhatsApp…).',
                 hint: 'Autorisations → Appareil photo → Autoriser',
                 onTap: _appDetails,
+              ),
+              _row(
+                ok: s['gmessages'] == 'ok',
+                icon: Icons.sms_outlined,
+                title: 'Google Messages pour les SMS',
+                why: 'Tes SMS arrivent ici via Google Messages. Si tu utilises une autre appli SMS (ex. Samsung), installe-la et mets-la par défaut : tes SMS sont conservés.',
+                hint: s['gmessages'] == 'install' ? 'Installer depuis le Play Store' : 'Ouvrir Google Messages et accepter « par défaut »',
+                onTap: () => s['gmessages'] == 'install' ? GoogleMessages.openStore(context) : GoogleMessages.makeDefault(),
               ),
               _row(
                 ok: s['restricted'] != true,

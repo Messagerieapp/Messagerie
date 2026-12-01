@@ -95,6 +95,30 @@ class MainActivity : FlutterActivity() {
                     if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     result.success(i != null)
                 }
+                // SMS : Google Messages installé et appli SMS par défaut ?
+                "smsDefault" -> result.success(try { android.provider.Telephony.Sms.getDefaultSmsPackage(this) } catch (_: Exception) { null })
+                "openStore" -> {
+                    val p = call.argument<String>("package") ?: ""
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$p")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$p")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    result.success(true)
+                }
+                "openDefaultApps" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {
+                        startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    result.success(true)
+                }
+                "openApp" -> {
+                    val i = packageManager.getLaunchIntentForPackage(call.argument<String>("package") ?: "")
+                    if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    result.success(i != null)
+                }
                 else -> result.notImplemented()
             }
         }

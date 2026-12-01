@@ -86,3 +86,52 @@ class ImageViewerPage extends StatelessWidget {
     );
   }
 }
+
+/// Plusieurs photos en plein écran : on glisse de l'une à l'autre, zoom possible.
+class GalleryPage extends StatefulWidget {
+  final List<String> mxcs;
+  final int initial;
+  const GalleryPage({super.key, required this.mxcs, this.initial = 0});
+  @override
+  State<GalleryPage> createState() => _GalleryPageState();
+}
+
+class _GalleryPageState extends State<GalleryPage> {
+  late int _i = widget.initial;
+  late final _ctrl = PageController(initialPage: widget.initial);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.mxcs.length;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: n > 1 ? Text('${_i + 1} / $n') : null,
+        actions: [
+          if (!kIsWeb)
+            IconButton(
+              tooltip: 'Enregistrer',
+              icon: const Icon(Icons.download_rounded),
+              onPressed: () => saveMedia(context, widget.mxcs[_i], 'photo-${DateTime.now().millisecondsSinceEpoch}.jpg'),
+            ),
+        ],
+      ),
+      body: PageView.builder(
+        controller: _ctrl,
+        itemCount: n,
+        onPageChanged: (i) => setState(() => _i = i),
+        itemBuilder: (_, i) => Center(
+          child: InteractiveViewer(maxScale: 5, child: MxcImage(widget.mxcs[i], fit: BoxFit.contain)),
+        ),
+      ),
+    );
+  }
+}

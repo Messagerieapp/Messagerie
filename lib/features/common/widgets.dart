@@ -50,11 +50,12 @@ class MxcImage extends StatelessWidget {
   final double? height;
   final BoxFit fit;
   final Widget? fallback;
-  const MxcImage(this.mxc, {super.key, this.thumbSize, this.width, this.height, this.fit = BoxFit.cover, this.fallback});
+  final bool scaled; // miniature 800x600 proportionnée
+  const MxcImage(this.mxc, {super.key, this.thumbSize, this.width, this.height, this.fit = BoxFit.cover, this.fallback, this.scaled = false});
 
   @override
   Widget build(BuildContext context) {
-    final url = store.api?.mediaUrl(mxc, thumbSize: thumbSize);
+    final url = store.api?.mediaUrl(mxc, thumbSize: thumbSize, scale: scaled);
     if (url == null) return fallback ?? const SizedBox.shrink();
     return Image.network(
       url,

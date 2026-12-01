@@ -456,10 +456,15 @@ class MatrixApi {
   }
 
   /// URL authentifiée pour un mxc:// (images, avatars). À charger avec [authHeaders].
-  String? mediaUrl(String? mxc, {int? thumbSize}) {
+  String? mediaUrl(String? mxc, {int? thumbSize, bool scale = false}) {
     if (mxc == null || !mxc.startsWith('mxc://')) return null;
     final parts = mxc.substring(6).split('/');
     if (parts.length < 2) return null;
+    if (scale) {
+      // miniature proportionnée (pas recadrée), pré-générée par le serveur
+      return _uri('/_matrix/client/v1/media/thumbnail/${parts[0]}/${parts[1]}',
+          {'width': '800', 'height': '600', 'method': 'scale'}).toString();
+    }
     if (thumbSize != null) {
       return _uri('/_matrix/client/v1/media/thumbnail/${parts[0]}/${parts[1]}',
           {'width': '$thumbSize', 'height': '$thumbSize', 'method': 'crop', 'animated': 'true'}).toString();

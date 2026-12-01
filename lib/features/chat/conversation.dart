@@ -18,6 +18,7 @@ class ConversationPage extends StatefulWidget {
 
 class _ConversationPageState extends State<ConversationPage> {
   late String _key = widget.contactKey;
+
   @override
   Widget build(BuildContext context) => ConversationView(
         key: ValueKey(_key),
@@ -186,8 +187,20 @@ class _ConversationViewState extends State<ConversationView> {
                   }
                   final idx = timeline.length - 1 - i;
                   final m = timeline[idx];
-                  final prev = idx > 0 ? timeline[idx - 1] : null;
-                  final newDay = prev == null || formatDay(prev.ts) != formatDay(m.ts);
+                  // photos envoyées d'affilée : une seule pile, affichée à la place de la plus récente
+                  final next = idx + 1 < timeline.length ? timeline[idx + 1] : null;
+                  if (next != null && _samePile(m, next)) return const SizedBox.shrink();
+                  List<Msg>? pile;
+                  if (_pileable(m)) {
+                    var start = idx;
+                    while (start > 0 && _samePile(timeline[start - 1], timeline[start])) {
+                      start--;
+                    }
+                    if (start < idx) pile = timeline.sublist(start, idx + 1);
+                  }
+                  final first = pile?.first ?? m;
+                  final prev = timeline.indexOf(first) > 0 ? timeline[timeline.indexOf(first) - 1] : null;
+                  final newDay = prev == null || formatDay(prev.ts) != formatDay(first.ts);
                   final room = store.rooms[m.roomId] ?? c.rooms.first;
                   final net = store.networkOf(room) ?? Network.matrix;
                   return Column(children: [
@@ -219,6 +232,7 @@ class _ConversationViewState extends State<ConversationView> {
                       onDoubleTap: () => store.toggleReaction(m, '❤️'),
                       onSwipeReply: () => _reply(m),
                       onResendVia: () => resendVia(context, c, m, roomLabel: (r) => _roomLabel(c, r)),
+                      photoGroup: pile,
                     ),
                   ]);
                 },
@@ -239,3 +253,10 @@ class _ConversationViewState extends State<ConversationView> {
     );
   }
 }
+
+bool _pileable(Msg m) =>
+      m.isImage && m.mxc != null && !m.deleted && !m.failed && m.replyTo == null && m.mimetype != 'image/gif';
+
+/// Deux photos qui vont dans la même pile : même personne, même conversation, à moins de 3 minutes.
+bool _samePile(Msg a, Msg b) =>
+    _pileable(a) && _pileable(b) && a.sender == b.sender && a.roomId == b.roomId && (b.ts - a.ts).abs() <= 180000;
