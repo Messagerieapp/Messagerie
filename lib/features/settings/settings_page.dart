@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
+import '../../core/models.dart';
+import '../../core/settings.dart';
 import '../ai/ai_access_page.dart';
 import '../common/widgets.dart';
 import '../contacts/blocked_page.dart';
@@ -9,7 +11,8 @@ import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
 import '../onboarding/members_page.dart';
 
-/// Réglages. Ils sont enregistrés sur ton serveur : identiques sur le téléphone et le PC.
+/// Réglages, groupés comme sur iPhone. Ils sont enregistrés sur ton serveur :
+/// identiques sur le téléphone et le PC.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
   @override
@@ -33,6 +36,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _save() async {
+    setState(() {});
+    store.notifyListeners(); // le thème change tout de suite
     try {
       await store.saveSettings();
     } catch (_) {
@@ -40,185 +45,388 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+
   @override
   Widget build(BuildContext context) {
     final s = store.settings;
     final scheme = Theme.of(context).colorScheme;
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) => Scaffold(
-        appBar: AppBar(title: const Text('Réglages')),
-        body: ListView(children: [
-          const _Section('Couleurs'),
-          RadioGroup<String>(
-            groupValue: s.colorMode,
-            onChanged: (v) {
-              s.colorMode = v!;
-              _save();
-            },
-            child: const Column(children: [
-              RadioListTile(value: 'network', title: Text('Suivre le réseau'), subtitle: Text('Vert WhatsApp, bleu Messenger, gris SMS…')),
-              RadioListTile(value: 'custom', title: Text('Ma couleur'), subtitle: Text('Pour mes messages et le bouton Envoyer')),
+    final me = store.myUserId ?? '';
+    final myName = me.isEmpty ? '' : me.substring(1).split(':').first;
+    return Scaffold(
+      backgroundColor: scheme.surfaceContainerLowest,
+      appBar: AppBar(title: const Text('Réglages'), backgroundColor: scheme.surfaceContainerLowest),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+            // ---------- Profil ----------
+            _Group(children: [
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                leading: PlainAvatar(name: myName, radius: 28),
+                title: Text(myName.isEmpty ? '' : myName[0].toUpperCase() + myName.substring(1),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                subtitle: Text(store.api?.homeserver.replaceFirst('https://', '') ?? ''),
+              ),
             ]),
-          ),
-          if (s.colorMode == 'custom')
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Wrap(spacing: 10, runSpacing: 10, children: [
-                for (final c in AppSettings.palette)
-                  InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () {
-                      s.customColor = c;
-                      _save();
-                    },
-                    child: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: Color(c),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: s.customColor == c ? scheme.onSurface : Colors.transparent, width: 3),
-                      ),
-                    ),
-                  ),
-              ]),
-            ),
-          const _Section('Favoris'),
-          RadioGroup<String>(
-            groupValue: s.favoritesMode,
-            onChanged: (v) {
-              s.favoritesMode = v!;
-              _save();
-            },
-            child: const Column(children: [
-              RadioListTile(value: 'bubbles', title: Text('En ronds en haut de la liste')),
-              RadioListTile(value: 'tab', title: Text('Dans un onglet « Favoris »')),
-              RadioListTile(value: 'off', title: Text('Ne pas afficher')),
-            ]),
-          ),
-          const _Section('Contacts'),
-          SwitchListTile(
-            title: const Text('Proposer des regroupements'),
-            subtitle: const Text('« Loïc (WhatsApp) et Loïc M. (Messenger) : même personne ? »'),
-            value: s.suggestions,
-            onChanged: (v) {
-              s.suggestions = v;
-              if (v) store.data.dismissed.clear();
-              _save();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.block),
-            title: Text('Conversations bloquées (${store.blocked.length})'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BlockedPage())),
-          ),
-          if (Notifications.isAndroid) ...[
-            const _Section('Notifications'),
-            SwitchListTile(
-              title: const Text('Recevoir les messages appli fermée'),
-              subtitle: const Text('Garde une connexion légère avec ton serveur, comme WhatsApp'),
-              value: _bg ?? false,
-              onChanged: (v) async {
-                setState(() => _bg = v);
-                if (v) {
-                  await Notifications.instance.enableBackground();
-                } else {
-                  await Notifications.instance.disableBackground();
-                }
-              },
-            ),
-          ],
-          const _Section('GIF'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _gif,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                      labelText: 'Clé GIPHY', border: OutlineInputBorder(), isDense: true),
+
+            // ---------- Apparence ----------
+            const _Header('Apparence'),
+            _Group(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: 'light', label: Text('Clair'), icon: Icon(Icons.light_mode_outlined)),
+                    ButtonSegment(value: 'dark', label: Text('Sombre'), icon: Icon(Icons.dark_mode_outlined)),
+                    ButtonSegment(value: 'system', label: Text('Auto'), icon: Icon(Icons.brightness_auto_outlined)),
+                  ],
+                  selected: {s.themeMode},
+                  onSelectionChanged: (v) {
+                    s.themeMode = v.first;
+                    _save();
+                  },
                 ),
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () async {
-                  s.gifApiKey = _gif.text.trim();
-                  await _save();
-                  if (context.mounted) toast(context, 'Clé GIF enregistrée');
+              _Row(
+                title: 'Couleur de l\'appli',
+                trailing: _Dot(Color(s.accentColor)),
+                onTap: () async {
+                  final c = await pickColor(context, 'Couleur de l\'appli', s.accentColor);
+                  if (c == null) return;
+                  s.accentColor = c;
+                  _save();
                 },
-                child: const Text('Enregistrer'),
+              ),
+              _Row(
+                title: 'Mes bulles et le bouton Envoyer',
+                value: s.colorMode == 'custom' ? 'Ma couleur' : 'Couleur du réseau',
+                trailing: s.colorMode == 'custom' ? _Dot(s.custom) : null,
+                onTap: () async {
+                  final c = await pickColor(context, 'Mes bulles', s.customColor,
+                      extra: 'Suivre le réseau (vert WhatsApp, bleu Messenger…)', extraSelected: s.colorMode != 'custom');
+                  if (c == null) return;
+                  if (c == -1) {
+                    s.colorMode = 'network';
+                  } else {
+                    s.colorMode = 'custom';
+                    s.customColor = c;
+                  }
+                  _save();
+                },
               ),
             ]),
+            const _Header('Couleur de chaque réseau'),
+            _Group(children: [
+              for (final n in const [Network.whatsapp, Network.messenger, Network.instagram, Network.sms])
+                _Row(
+                  leading: Icon(n.icon, color: n.color),
+                  title: n.label,
+                  trailing: _Dot(n.color),
+                  onTap: () async {
+                    final c = await pickColor(context, n.label, n.color.toARGB32(),
+                        extra: 'Couleur d\'origine', extraSelected: !s.networkColors.containsKey(n.name), extraColor: n.defaultColor);
+                    if (c == null) return;
+                    if (c == -1) {
+                      s.networkColors.remove(n.name);
+                    } else {
+                      s.networkColors[n.name] = c;
+                    }
+                    s.applyNetworkColors();
+                    _save();
+                  },
+                ),
+            ]),
+
+            // ---------- Messageries ----------
+            const _Header('Messageries'),
+            _Group(children: [
+              _Row(leading: const _Icon(Icons.link, Color(0xFF34C759)), title: 'Mes réseaux', onTap: () => _push(const NetworksPage())),
+              if (_admin)
+                _Row(
+                    leading: const _Icon(Icons.person_add_alt_1, Color(0xFF0A84FF)),
+                    title: 'Inviter quelqu\'un',
+                    value: 'QR code',
+                    onTap: () => _push(const MembersPage())),
+            ]),
+
+            // ---------- Conversations ----------
+            const _Header('Conversations'),
+            _Group(children: [
+              _Row(
+                leading: const _Icon(Icons.star_rounded, Color(0xFFFFCC00)),
+                title: 'Favoris',
+                value: switch (s.favoritesMode) { 'tab' => 'Onglet', 'off' => 'Masqués', _ => 'En haut' },
+                onTap: () async {
+                  final v = await _choose(context, 'Favoris', s.favoritesMode, const {
+                    'bubbles': 'En ronds en haut de la liste',
+                    'tab': 'Dans un onglet « Favoris »',
+                    'off': 'Ne pas afficher',
+                  });
+                  if (v == null) return;
+                  s.favoritesMode = v;
+                  _save();
+                },
+              ),
+              SwitchListTile.adaptive(
+                secondary: const _Icon(Icons.merge_type, Color(0xFFAF52DE)),
+                title: const Text('Proposer des regroupements'),
+                value: s.suggestions,
+                onChanged: (v) {
+                  s.suggestions = v;
+                  if (v) store.data.dismissed.clear();
+                  _save();
+                },
+              ),
+              _Row(
+                leading: const _Icon(Icons.block, Color(0xFFFF3B30)),
+                title: 'Conversations bloquées',
+                value: '${store.blocked.length}',
+                onTap: () => _push(const BlockedPage()),
+              ),
+            ]),
+
+            if (Notifications.isAndroid) ...[
+              const _Header('Notifications'),
+              _Group(children: [
+                SwitchListTile.adaptive(
+                  secondary: const _Icon(Icons.notifications_active_outlined, Color(0xFFFF3B30)),
+                  title: const Text('Messages appli fermée'),
+                  value: _bg ?? false,
+                  onChanged: (v) async {
+                    setState(() => _bg = v);
+                    if (v) {
+                      await Notifications.instance.enableBackground();
+                    } else {
+                      await Notifications.instance.disableBackground();
+                    }
+                  },
+                ),
+              ]),
+            ],
+
+            // ---------- Plus ----------
+            const _Header('Plus'),
+            _Group(children: [
+              _Row(
+                leading: const _Icon(Icons.gif_box_outlined, Color(0xFFFF9500)),
+                title: 'GIF',
+                value: (s.gifApiKey ?? '').isEmpty ? 'À activer' : 'Activés',
+                onTap: _editGifKey,
+              ),
+              _Row(
+                leading: const _Icon(Icons.auto_awesome_outlined, Color(0xFF5856D6)),
+                title: 'Connexion IA',
+                onTap: () => _push(const AiAccessPage()),
+              ),
+            ]),
+
+            const SizedBox(height: 24),
+            _Group(children: [
+              if (Desktop.isWindows)
+                ListTile(
+                  title: const Text('Quitter complètement', textAlign: TextAlign.center),
+                  onTap: () => Desktop.instance.quit(),
+                ),
+              ListTile(
+                title: Text('Se déconnecter', textAlign: TextAlign.center, style: TextStyle(color: scheme.error)),
+                onTap: () async {
+                  final ok = await confirm(context, 'Se déconnecter ?',
+                      'Tes messages restent sur ton serveur. Il faudra juste te reconnecter.', ok: 'Se déconnecter');
+                  if (!ok) return;
+                  await Notifications.instance.disableBackground();
+                  await store.logout();
+                  if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+                },
+              ),
+            ]),
+            if (Desktop.isWindows)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(32, 8, 32, 0),
+                child: Text('Fermer la fenêtre garde Messagerie dans la barre des tâches pour recevoir tes notifications.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editGifKey() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Activer les GIF'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Colle ta clé GIPHY (gratuite sur developers.giphy.com).'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _gif,
+            autofocus: true,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'Clé GIPHY', border: OutlineInputBorder(), isDense: true),
           ),
-          const _Section('Messageries et personnes'),
-          ListTile(
-            leading: const Icon(Icons.link),
-            title: const Text('Mes réseaux'),
-            subtitle: const Text('Connecter WhatsApp, Messenger, Instagram, SMS'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NetworksPage())),
-          ),
-          if (_admin)
-            ListTile(
-              leading: const Icon(Icons.group_add_outlined),
-              title: const Text('Inviter quelqu\'un / Personnes'),
-              subtitle: const Text('Un QR code à scanner, sans compte à créer · mot de passe oublié'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MembersPage())),
-            ),
-          const _Section('Intelligence artificielle'),
-          ListTile(
-            leading: const Icon(Icons.auto_awesome_outlined),
-            title: const Text('Connexion IA (MCP)'),
-            subtitle: const Text('Laisser une IA lire tes messages, et envoyer avec ton accord'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AiAccessPage())),
-          ),
-          const _Section('Compte'),
-          ListTile(
-            leading: const Icon(Icons.dns_outlined),
-            title: Text(store.myUserId ?? ''),
-            subtitle: Text(store.api?.homeserver ?? ''),
-          ),
-          if (Desktop.isWindows)
-            ListTile(
-              leading: const Icon(Icons.power_settings_new),
-              title: const Text('Quitter complètement'),
-              subtitle: const Text('Fermer la fenêtre garde Messagerie dans la barre des tâches pour tes notifications'),
-              onTap: () => Desktop.instance.quit(),
-            ),
-          ListTile(
-            leading: Icon(Icons.logout, color: scheme.error),
-            title: Text('Se déconnecter', style: TextStyle(color: scheme.error)),
-            onTap: () async {
-              final ok = await confirm(context, 'Se déconnecter ?',
-                  'Tes messages restent sur ton serveur. Il faudra juste te reconnecter.', ok: 'Se déconnecter');
-              if (!ok) return;
-              await Notifications.instance.disableBackground();
-              await store.logout();
-              if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
-            },
-          ),
-          const SizedBox(height: 24),
         ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    store.settings.gifApiKey = _gif.text.trim();
+    await _save();
+    if (mounted) toast(context, 'GIF activés');
+  }
+}
+
+/// Choix de couleur : une rangée de pastilles. Retourne -1 pour l'option « extra ».
+Future<int?> pickColor(BuildContext context, String title, int current,
+    {String? extra, bool extraSelected = false, Color? extraColor}) {
+  return showModalBottomSheet<int>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) {
+      final scheme = Theme.of(ctx).colorScheme;
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 16),
+            if (extra != null) ...[
+              ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                tileColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                leading: extraColor != null ? _Dot(extraColor) : const Icon(Icons.auto_awesome),
+                title: Text(extra),
+                trailing: extraSelected ? Icon(Icons.check, color: scheme.primary) : null,
+                onTap: () => Navigator.pop(ctx, -1),
+              ),
+              const SizedBox(height: 16),
+            ],
+            Wrap(alignment: WrapAlignment.center, spacing: 14, runSpacing: 14, children: [
+              for (final c in AppSettings.palette)
+                GestureDetector(
+                  onTap: () => Navigator.pop(ctx, c),
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Color(c),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: !extraSelected && current == c ? scheme.onSurface : Colors.transparent, width: 3),
+                    ),
+                    child: !extraSelected && current == c ? const Icon(Icons.check, color: Colors.white) : null,
+                  ),
+                ),
+            ]),
+          ]),
+        ),
+      );
+    },
+  );
+}
+
+Future<String?> _choose(BuildContext context, String title, String current, Map<String, String> options) {
+  return showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        for (final e in options.entries)
+          ListTile(
+            title: Text(e.value),
+            trailing: e.key == current ? Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary) : null,
+            onTap: () => Navigator.pop(ctx, e.key),
+          ),
+        const SizedBox(height: 8),
+      ]),
+    ),
+  );
+}
+
+/// Bloc arrondi blanc sur fond gris, comme les Réglages de l'iPhone.
+class _Group extends StatelessWidget {
+  final List<Widget> children;
+  const _Group({required this.children});
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final items = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) items.add(Divider(height: 1, indent: 60, color: scheme.outlineVariant.withValues(alpha: 0.5)));
+      items.add(children[i]);
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: items),
       ),
     );
   }
 }
 
-class _Section extends StatelessWidget {
+class _Header extends StatelessWidget {
   final String title;
-  const _Section(this.title);
+  const _Header(this.title);
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+        padding: const EdgeInsets.fromLTRB(32, 24, 32, 6),
         child: Text(title.toUpperCase(),
-            style: Theme.of(context)
-                .textTheme
-                .labelMedium
-                ?.copyWith(color: Theme.of(context).colorScheme.primary, letterSpacing: 1.1)),
+            style: TextStyle(fontSize: 12.5, letterSpacing: 0.4, color: Theme.of(context).colorScheme.onSurfaceVariant)),
       );
+}
+
+class _Row extends StatelessWidget {
+  final Widget? leading;
+  final String title;
+  final String? value;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  const _Row({this.leading, required this.title, this.value, this.trailing, this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return ListTile(
+      leading: leading,
+      title: Text(title),
+      onTap: onTap,
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (value != null) Text(value!, style: TextStyle(color: muted, fontSize: 15)),
+        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+        if (onTap != null) Icon(Icons.chevron_right, color: muted.withValues(alpha: 0.6)),
+      ]),
+    );
+  }
+}
+
+/// Petite icône blanche sur carré coloré, comme sur iPhone.
+class _Icon extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  const _Icon(this.icon, this.color);
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 30,
+        height: 30,
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(7)),
+        child: Icon(icon, color: Colors.white, size: 19),
+      );
+}
+
+class _Dot extends StatelessWidget {
+  final Color color;
+  const _Dot(this.color);
+  @override
+  Widget build(BuildContext context) =>
+      Container(width: 22, height: 22, decoration: BoxDecoration(color: color, shape: BoxShape.circle));
 }

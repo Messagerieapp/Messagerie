@@ -100,7 +100,17 @@ class _HomePageState extends State<HomePage> {
       );
     }
     final trash = store.trashed.length;
+    final me = (store.myUserId ?? ' ').substring(1).split(':').first;
     return AppBar(
+      // ta photo en haut à gauche ouvre les Réglages, comme sur iPhone
+      leading: Padding(
+        padding: const EdgeInsets.only(left: 8),
+        child: IconButton(
+          tooltip: 'Réglages',
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage())),
+          icon: PlainAvatar(name: me, radius: 17),
+        ),
+      ),
       title: const Text('Messages', style: TextStyle(fontWeight: FontWeight.w700)),
       actions: [
         IconButton(

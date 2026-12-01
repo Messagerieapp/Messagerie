@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'models.dart';
+
 /// Réglages de l'appli, enregistrés sur le serveur (données de compte Matrix) :
 /// ils sont partagés entre le téléphone et le PC et se changent sans recompiler.
 class AppSettings {
@@ -14,13 +16,38 @@ class AppSettings {
   int customColor;
   String? gifApiKey;
 
+  /// Apparence : couleur principale de l'interface, thème, couleurs par réseau.
+  int accentColor;
+  String themeMode; // 'system', 'light', 'dark'
+  Map<String, int> networkColors;
+
   AppSettings({
     this.favoritesMode = 'bubbles',
     this.suggestions = true,
     this.colorMode = 'network',
     this.customColor = 0xFF7C4DFF,
     this.gifApiKey,
-  });
+    this.accentColor = 0xFF0A84FF,
+    this.themeMode = 'system',
+    Map<String, int>? networkColors,
+  }) : networkColors = networkColors ?? {} {
+    applyNetworkColors();
+  }
+
+  void applyNetworkColors() {
+    networkColorOverrides
+      ..clear()
+      ..addAll({
+        for (final e in networkColors.entries)
+          if (Network.values.any((n) => n.name == e.key)) Network.values.byName(e.key): Color(e.value)
+      });
+  }
+
+  ThemeMode get flutterThemeMode => switch (themeMode) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
 
   Color get custom => Color(customColor);
 
@@ -32,6 +59,9 @@ class AppSettings {
       colorMode: (j['colorMode'] as String?) ?? 'network',
       customColor: (j['customColor'] as int?) ?? 0xFF7C4DFF,
       gifApiKey: j['gifApiKey'] as String?,
+      accentColor: (j['accentColor'] as int?) ?? 0xFF0A84FF,
+      themeMode: (j['themeMode'] as String?) ?? 'system',
+      networkColors: Map<String, int>.from((j['networkColors'] as Map?) ?? const {}),
     );
   }
 
@@ -41,11 +71,15 @@ class AppSettings {
         'colorMode': colorMode,
         'customColor': customColor,
         if (gifApiKey != null && gifApiKey!.isNotEmpty) 'gifApiKey': gifApiKey,
+        'accentColor': accentColor,
+        'themeMode': themeMode,
+        'networkColors': networkColors,
       };
 
   static const palette = <int>[
+    0xFF0A84FF, // bleu Apple
     0xFF7C4DFF, // violet
-    0xFF0A7CFF, // bleu
+    0xFF0A7CFF, // bleu Messenger
     0xFF00B8D4, // turquoise
     0xFF25D366, // vert
     0xFFFFB300, // ambre

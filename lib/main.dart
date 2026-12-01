@@ -43,22 +43,37 @@ class _MessagerieAppState extends State<MessagerieApp> {
   @override
   Widget build(BuildContext context) {
     ThemeData theme(Brightness b) {
-      final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF3D5AFE), brightness: b);
+      final accent = Color(store.settings.accentColor);
+      final dark = b == Brightness.dark;
+      // style épuré façon iPhone : fond gris clair (noir en sombre), cartes blanches, accent franc
+      final scheme = ColorScheme.fromSeed(
+        seedColor: accent,
+        brightness: b,
+        dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+      ).copyWith(
+        primary: accent,
+        surface: dark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
+        surfaceContainerLowest: dark ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
+        surfaceContainerLow: dark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF),
+      );
       return ThemeData(
         colorScheme: scheme,
         useMaterial3: true,
+        splashFactory: InkSparkle.splashFactory,
         appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0.5),
         listTileTheme: const ListTileThemeData(minVerticalPadding: 10),
         snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
       );
     }
 
-    return MaterialApp(
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => MaterialApp(
       title: 'Messagerie',
       debugShowCheckedModeBanner: false,
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
-      themeMode: ThemeMode.system,
+      themeMode: store.settings.flutterThemeMode,
       home: ListenableBuilder(
         listenable: store,
         builder: (context, _) {
@@ -66,6 +81,6 @@ class _MessagerieAppState extends State<MessagerieApp> {
           return store.loggedIn ? const HomePage() : const LoginPage();
         },
       ),
-    );
+    ));
   }
 }

@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 /// Les réseaux reliés par les passerelles du serveur.
 enum Network { whatsapp, messenger, instagram, sms, matrix }
 
+/// Couleurs de réseau personnalisées (Réglages → Apparence).
+final Map<Network, Color> networkColorOverrides = {};
+
 extension NetworkInfo on Network {
   String get label => switch (this) {
         Network.whatsapp => 'WhatsApp',
@@ -11,7 +14,9 @@ extension NetworkInfo on Network {
         Network.sms => 'SMS',
         Network.matrix => 'Matrix',
       };
-  Color get color => switch (this) {
+  /// Couleur du réseau : celle choisie dans les Réglages, sinon la couleur officielle.
+  Color get color => networkColorOverrides[this] ?? defaultColor;
+  Color get defaultColor => switch (this) {
         Network.whatsapp => const Color(0xFF25D366),
         Network.messenger => const Color(0xFF0A7CFF),
         Network.instagram => const Color(0xFFD62976),
