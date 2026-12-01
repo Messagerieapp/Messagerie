@@ -10,6 +10,7 @@ import '../../core/models.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import '../snapchat/snap.dart';
+import '../mail/mail_page.dart';
 import 'cookie_login.dart';
 
 /// Une passerelle de ton serveur (WhatsApp, Messenger…).
@@ -49,6 +50,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
   final Map<String, bool> _unavailable = {};
   final Map<String, String> _why = {}; // code d'erreur, pour le diagnostic
   bool? _snapOn;
+  bool _mail = false; // onglet : messageries ou e-mails
   bool _snapAsked = false; // parti dans les réglages Android
 
   @override
@@ -179,8 +181,28 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.firstRun ? 'Bienvenue !' : 'Mes réseaux')),
-      body: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
+      appBar: AppBar(
+        title: Text(widget.firstRun ? 'Bienvenue !' : 'Mes réseaux'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(52),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Messages'), icon: Icon(Icons.chat_bubble_outline)),
+                  ButtonSegment(value: true, label: Text('E-mails'), icon: Icon(Icons.mail_outline)),
+                ],
+                selected: {_mail},
+                onSelectionChanged: (v) => setState(() => _mail = v.first),
+              ),
+            ),
+          ),
+        ),
+      ),
+      body: _mail ? const MailAccountsPage(embedded: true) : ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
         if (widget.firstRun)
           const Padding(
             padding: EdgeInsets.fromLTRB(20, 8, 20, 16),

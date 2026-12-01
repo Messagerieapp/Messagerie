@@ -365,7 +365,8 @@ class _MailSetupState extends State<MailSetup> {
 
 /// Mes boîtes mail : la liste, en ajouter une, en délier une.
 class MailAccountsPage extends StatefulWidget {
-  const MailAccountsPage({super.key});
+  final bool embedded; // sans barre de titre (onglet E-mails de Mes réseaux)
+  const MailAccountsPage({super.key, this.embedded = false});
   @override
   State<MailAccountsPage> createState() => _MailAccountsPageState();
 }
@@ -384,9 +385,7 @@ class _MailAccountsPageState extends State<MailAccountsPage> {
   @override
   Widget build(BuildContext context) {
     final accounts = _accounts();
-    return Scaffold(
-      appBar: AppBar(title: const Text('Mes boîtes mail')),
-      body: !MailService.supported
+    final Widget body = !MailService.supported
           ? const _Info(
               icon: Icons.desktop_windows_outlined,
               text: 'Les e-mails se relient depuis l\'appli Android ou PC.')
@@ -415,8 +414,9 @@ class _MailAccountsPageState extends State<MailAccountsPage> {
                     title: const Text('Ajouter une boîte mail'),
                     onTap: () => setState(() => _adding = true),
                   ),
-                ]),
-    );
+                ]);
+    if (widget.embedded) return body;
+    return Scaffold(appBar: AppBar(title: const Text('Mes boîtes mail')), body: body);
   }
 }
 
