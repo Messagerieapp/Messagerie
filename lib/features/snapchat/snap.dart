@@ -28,6 +28,22 @@ class SnapBridge {
     } catch (_) {}
   }
 
+  /// Vrai si Android bloque l'accès aux notifications (appli installée hors Play Store, Android 13+).
+  static Future<bool> restricted() async {
+    if (!available) return false;
+    try {
+      return await _ch.invokeMethod<bool>('restricted') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> openAppDetails() async {
+    try {
+      await _ch.invokeMethod('openAppDetails');
+    } catch (_) {}
+  }
+
   static Future<bool> openSnapchat() async {
     try {
       return await _ch.invokeMethod<bool>('openSnapchat') ?? false;

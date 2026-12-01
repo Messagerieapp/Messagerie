@@ -47,6 +47,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
   final Map<String, List<Map<String, dynamic>>?> _logins = {};
   final Map<String, bool> _unavailable = {};
   bool? _snapOn;
+  bool _snapAsked = false; // parti dans les réglages Android
 
   @override
   void initState() {
@@ -73,6 +74,33 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     final on = await SnapBridge.enabled();
     if (on) SnapBridge.drain();
     if (mounted) setState(() => _snapOn = on);
+    // revenu des réglages sans que ça marche : c'est le blocage « paramètres restreints »
+    if (!on && _snapAsked && mounted) {
+      _snapAsked = false;
+      _snapRestrictedGuide();
+    }
+  }
+
+  /// Android bloque l'accès pour les applis installées hors Play Store : on guide pas à pas.
+  Future<void> _snapRestrictedGuide() async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Une étape de plus'),
+        content: const Text(
+            'Android bloque cet accès pour les applis qui ne viennent pas du Play Store. Pour le débloquer :\n\n'
+            '1. Touche « Ouvrir » : la page de Messagerie s\'affiche.\n'
+            '2. Touche les 3 points ⋮ en haut à droite.\n'
+            '3. Touche « Autoriser les paramètres restreints » et confirme.\n'
+            '4. Reviens ici et touche « Activer » sur Snapchat.\n\n'
+            'Si tu ne vois pas les 3 points, essaie d\'abord une fois d\'activer Snapchat : Android ne les montre qu\'après un refus.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ouvrir')),
+        ],
+      ),
+    );
+    if (go == true) SnapBridge.openAppDetails();
   }
 
   Future<void> _snapSetup() async {
@@ -85,7 +113,13 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
             '• pas d\'historique, pas de snaps ni de photos.\n\n'
             'Sur l\'écran suivant, active « Messagerie ».',
         ok: 'Autoriser');
-    if (ok) SnapBridge.openSettings();
+    if (!ok) return;
+    if (await SnapBridge.restricted()) {
+      _snapRestrictedGuide();
+      return;
+    }
+    _snapAsked = true;
+    SnapBridge.openSettings();
   }
 
   Widget _snapTile() {

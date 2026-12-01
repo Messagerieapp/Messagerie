@@ -54,6 +54,7 @@ class GuidePage extends StatelessWidget {
       'Touche ta photo en haut à gauche : couleurs, réseaux, horaires pro, stockage, notifications.',
       'Mes réseaux : connecter ou reconnecter WhatsApp, Messenger, SMS, Instagram, Signal, Slack, X, Bluesky, LinkedIn.',
       'Snapchat (Android) : Mes réseaux → Snapchat → Activer. Les messages texte reçus arrivent ici et tu réponds tant que la notification est là.',
+      'Si Android dit « accès refusé » : Réglages Android → Applis → Messagerie → ⋮ → Autoriser les paramètres restreints, puis réessaie.',
     ]),
   ];
 
