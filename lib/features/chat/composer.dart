@@ -8,7 +8,6 @@ import '../emoji/emoji_panel.dart';
 import '../focus/focus.dart';
 import '../gifs/gif_panel.dart';
 import '../media/files.dart';
-import '../media/images.dart';
 import '../media/voice.dart';
 import '../settings/settings_page.dart';
 
