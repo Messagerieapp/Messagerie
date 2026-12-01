@@ -208,7 +208,11 @@ class MatrixApi {
   /// Appel à l'API de connexion d'une passerelle (WhatsApp, Messenger…), exposée sous /_bridge/<nom>/.
   Future<Map<String, dynamic>> bridge(String bridge, String method, String path,
       {Object? body, Duration timeout = const Duration(seconds: 40)}) {
-    return _request(method, '/_bridge/$bridge/_matrix/provision$path', body: body, timeout: timeout);
+    // mautrix bridgev2 : avec un jeton Matrix, le paramètre user_id est obligatoire (sinon 401)
+    final q = path.contains('?') ? Uri.parse(path).queryParameters : <String, String>{};
+    final clean = path.split('?').first;
+    return _request(method, '/_bridge/$bridge/_matrix/provision$clean',
+        query: {...q, if (userId != null) 'user_id': userId!}, body: body, timeout: timeout);
   }
 
   // ---------- Synchronisation et lecture ----------

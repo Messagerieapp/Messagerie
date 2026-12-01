@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/app.dart';
+import '../../core/matrix_api.dart';
 import '../../core/models.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
@@ -46,6 +47,7 @@ class NetworksPage extends StatefulWidget {
 class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver {
   final Map<String, List<Map<String, dynamic>>?> _logins = {};
   final Map<String, bool> _unavailable = {};
+  final Map<String, String> _why = {}; // code d'erreur, pour le diagnostic
   bool? _snapOn;
   bool _snapAsked = false; // parti dans les réglages Android
 
@@ -147,9 +149,10 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
         final r = await store.api!.bridge(b.id, 'GET', '/v3/whoami');
         _logins[b.id] = List<Map<String, dynamic>>.from(r['logins'] ?? const []);
         _unavailable[b.id] = false;
-      } catch (_) {
+      } catch (e) {
         _logins[b.id] = const [];
         _unavailable[b.id] = true;
+        _why[b.id] = e is MatrixException ? '${e.status} ${e.errcode}'.trim() : (e is TimeoutException ? 'délai' : 'réseau');
       }
       if (mounted) setState(() {});
     }));
@@ -204,7 +207,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     if (logins == null) {
       subtitle = 'Vérification…';
     } else if (unavailable) {
-      subtitle = 'Pas disponible sur ce serveur pour l\'instant';
+      subtitle = 'Pas disponible sur ce serveur pour l\'instant${_why[b.id] == null ? '' : ' (${_why[b.id]})'}';
     } else if (connected) {
       subtitle = logins
           .map((l) {
