@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 
 import '../../core/app.dart';
+import '../chat/conversation.dart';
 import '../../core/store.dart';
 import '../common/widgets.dart';
 import 'device_contacts.dart';
@@ -195,10 +196,30 @@ Future<void> startChat(BuildContext context, String name, String phone) async {
     ),
   );
   if (choice == null) return;
+  final net = choice == 'whatsapp' ? 'WhatsApp' : 'SMS';
+  String? roomId;
   try {
-    await store.api!.bridge(choice, 'POST', '/v3/create_dm/${Uri.encodeComponent(number)}');
-    if (context.mounted) toast(context, 'Conversation créée : elle apparaît dans la liste dans un instant');
+    final r = await store.api!.bridge(choice, 'POST', '/v3/create_dm/${Uri.encodeComponent(number)}');
+    roomId = (r['dm_room_mxid'] ?? r['room_id']) as String?;
   } catch (_) {
-    if (context.mounted) toast(context, 'Impossible de créer la conversation (réseau non connecté ?)');
+    if (context.mounted) toast(context, 'Impossible d\'ouvrir la conversation $net. Vérifie que $net est connecté dans Mes réseaux.');
+    return;
   }
+  if (roomId == null) {
+    if (context.mounted) toast(context, 'Conversation créée : elle apparaît dans la liste dans un instant');
+    return;
+  }
+  // on attend que la conversation arrive (quelques secondes au plus), puis on l'ouvre
+  Contact? found;
+  for (var i = 0; i < 30 && found == null; i++) {
+    found = store.contacts().where((c) => c.rooms.any((r) => r.id == roomId)).firstOrNull;
+    if (found == null) await Future.delayed(const Duration(milliseconds: 500));
+  }
+  if (!context.mounted) return;
+  if (found == null) {
+    toast(context, 'Conversation créée : elle apparaît dans la liste dans un instant');
+    return;
+  }
+  final key = found.key;
+  Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: key)));
 }

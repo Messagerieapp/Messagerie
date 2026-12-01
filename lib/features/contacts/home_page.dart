@@ -143,7 +143,11 @@ class _HomePageState extends State<HomePage> {
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => DirectoryPage(onOpenCard: (k) {
               if (k.startsWith('chat:')) return _open(k.substring(5));
-              Navigator.of(context).push(MaterialPageRoute(builder: (_) => ContactPage(contactKey: k, onKeyChanged: (_) {})));
+              Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => ContactPage(contactKey: k, onKeyChanged: (_) {}, onMessage: () {
+                    if (_wide) Navigator.of(context).popUntil((r) => r.isFirst); // PC : la conversation s'affiche à droite
+                    _open(k);
+                  })));
             }),
           )),
         ),

@@ -17,7 +17,8 @@ import 'reach.dart';
 class ContactPage extends StatefulWidget {
   final String contactKey;
   final ValueChanged<String> onKeyChanged;
-  const ContactPage({super.key, required this.contactKey, required this.onKeyChanged});
+  final VoidCallback? onMessage; // ouverte depuis Contacts : « Message » ouvre la conversation
+  const ContactPage({super.key, required this.contactKey, required this.onKeyChanged, this.onMessage});
   @override
   State<ContactPage> createState() => _ContactPageState();
 }
@@ -157,7 +158,7 @@ class _ContactPageState extends State<ContactPage> {
             const SizedBox(height: 14),
             if (!_editing)
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                _Action(icon: Icons.chat_bubble_rounded, label: 'Message', onTap: () => Navigator.pop(context)),
+                _Action(icon: Icons.chat_bubble_rounded, label: 'Message', onTap: widget.onMessage ?? () => Navigator.pop(context)),
                 _Action(icon: Icons.call_rounded, label: 'Appeler', onTap: () => callContact(context, c)),
                 _Action(
                   icon: store.isFavorite(c.key) ? Icons.star_rounded : Icons.star_outline_rounded,
