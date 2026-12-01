@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../onboarding/join_page.dart';
+import 'recovery.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -114,6 +115,17 @@ class _LoginPageState extends State<LoginPage> {
                         ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Text('Se connecter'),
                   ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final hs = _server.text.trim();
+                    if (hs.isEmpty) {
+                      setState(() => _showServer = true);
+                      return;
+                    }
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ForgotPasswordPage(homeserver: hs)));
+                  },
+                  child: const Text('Mot de passe oublié ?'),
                 ),
                 const SizedBox(height: 28),
                 const Divider(),

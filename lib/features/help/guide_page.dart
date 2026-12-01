@@ -59,6 +59,7 @@ class GuidePage extends StatelessWidget {
       'Touche ta photo en haut à gauche : couleurs, réseaux, horaires pro, stockage, notifications.',
       'Accueil : choisis ce qui s\'affiche au démarrage. Messages et E-mails avec un sélecteur en haut, seulement les Messages, ou seulement les E-mails.',
       'Changer mon mot de passe : en bas des Réglages (l\'ancien est demandé, tes autres appareils restent connectés).',
+      'E-mail de secours (Réglages) : en cas d\'oubli, touche « Mot de passe oublié ? » sur l\'écran de connexion, un lien arrive par e-mail.',
       'Mes réseaux : connecter ou reconnecter WhatsApp, Messenger, SMS, Instagram, Signal, Slack, X, Bluesky, LinkedIn.',
       'Snapchat (Android) : Mes réseaux → Snapchat → Activer. Les messages texte reçus arrivent ici et tu réponds tant que la notification est là.',
       'Si Android dit « accès refusé » : Réglages Android → Applis → Messagerie → ⋮ → Autoriser les paramètres restreints, puis réessaie.',

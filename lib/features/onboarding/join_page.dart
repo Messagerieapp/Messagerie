@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app.dart';
+import '../auth/recovery.dart';
 import '../../core/store.dart' show kDefaultHomeserver;
 import '../../core/matrix_api.dart';
 import '../networks/networks_page.dart';
@@ -34,6 +35,7 @@ class _JoinPageState extends State<JoinPage> {
   }
   final _name = TextEditingController();
   final _pass = TextEditingController();
+  final _email = TextEditingController();
   bool _hide = true;
   bool _busy = false;
   String? _error;
@@ -65,7 +67,11 @@ class _JoinPageState extends State<JoinPage> {
     final name = _name.text.trim();
     var user = usernameFromName(name);
     if (user.isEmpty) return setState(() => _error = 'Écris ton prénom');
-    if (_pass.text.length < 6) return setState(() => _error = 'Mot de passe trop court (6 caractères minimum)');
+    if (_pass.text.length < 8) return setState(() => _error = 'Mot de passe trop court (8 caractères minimum)');
+    final mail = _email.text.trim();
+    if (mail.isNotEmpty && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(mail)) {
+      return setState(() => _error = 'Cette adresse e-mail n\'a pas l\'air complète.');
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -91,6 +97,12 @@ class _JoinPageState extends State<JoinPage> {
       Navigator.of(context).popUntil((r) => r.isFirst);
       // juste après : connecter ses messageries
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NetworksPage(firstRun: true)));
+      // l'e-mail de secours est relié juste après (lien à ouvrir) : un souci d'e-mail ne bloque jamais l'inscription
+      final email = _email.text.trim();
+      if (email.contains('@')) {
+        Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => RecoveryEmailPage(prefill: email, knownPassword: _pass.text, onboarding: true)));
+      }
     } catch (e) {
       final s = e.toString();
       setState(() => _error = s.contains('M_FORBIDDEN') || s.contains('token') || s.contains('401')
@@ -175,8 +187,18 @@ class _JoinPageState extends State<JoinPage> {
                 ),
                 onSubmitted: (_) => _create(),
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                decoration: const InputDecoration(
+                    labelText: 'Ton e-mail (pour un mot de passe oublié)',
+                    prefixIcon: Icon(Icons.mail_outline),
+                    border: OutlineInputBorder()),
+              ),
               const SizedBox(height: 6),
-              Text('Oublié un jour ? La personne qui t\'a invité(e) pourra t\'en donner un nouveau.',
+              Text('Mot de passe oublié un jour ? Un lien sera envoyé à cette adresse.',
                   style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 20),
               FilledButton(

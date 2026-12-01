@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../auth/recovery.dart';
+
 import '../../core/app.dart';
 import '../../core/models.dart';
 import '../../core/settings.dart';
@@ -403,6 +405,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 leading: const _Icon(Icons.key_rounded, Color(0xFF8E8E93)),
                 title: 'Changer mon mot de passe',
                 onTap: () => changePasswordDialog(context),
+              ),
+              _Row(
+                leading: const _Icon(Icons.mark_email_read_outlined, Color(0xFF8E8E93)),
+                title: 'E-mail de secours',
+                onTap: () => _push(const RecoveryEmailPage()),
               ),
             ]),
             const SizedBox(height: 12),

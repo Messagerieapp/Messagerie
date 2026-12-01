@@ -121,6 +121,65 @@ class MatrixApi {
     });
   }
 
+  // ---------- E-mail de secours (mot de passe oublié) ----------
+
+  static String clientSecret() =>
+      'cs${DateTime.now().microsecondsSinceEpoch}${Random.secure().nextInt(1 << 32)}${Random.secure().nextInt(1 << 32)}';
+
+  /// Le serveur envoie un e-mail avec un lien à ouvrir. [kind] : 'add' (relier un e-mail) ou 'reset' (mot de passe oublié).
+  Future<String> requestEmailLink(String kind, String email, String secret, {int attempt = 1}) async {
+    final path = kind == 'reset' ? '/_matrix/client/v3/account/password/email/requestToken' : '/_matrix/client/v3/account/3pid/email/requestToken';
+    final r = await _request('POST', path, body: {'client_secret': secret, 'email': email.trim(), 'send_attempt': attempt});
+    return r['sid'] as String;
+  }
+
+  Future<List<String>> myEmails() async {
+    final r = await _request('GET', '/_matrix/client/v3/account/3pid');
+    return [
+      for (final t in (r['threepids'] as List? ?? const []))
+        if (t is Map && t['medium'] == 'email') '${t['address']}'
+    ];
+  }
+
+  /// Relie l'e-mail une fois le lien ouvert (le mot de passe est exigé par le serveur).
+  Future<void> addEmail(String sid, String secret, String password) async {
+    final body = <String, dynamic>{'sid': sid, 'client_secret': secret};
+    String? session;
+    try {
+      await _request('POST', '/_matrix/client/v3/account/3pid/add', body: body);
+      return;
+    } on MatrixException catch (e) {
+      if (e.status != 401 || e.data['flows'] == null) rethrow;
+      session = e.data['session'] as String?;
+    }
+    await _request('POST', '/_matrix/client/v3/account/3pid/add', body: {
+      ...body,
+      'auth': {
+        'type': 'm.login.password',
+        'identifier': {'type': 'm.id.user', 'user': userId},
+        'password': password,
+        if (session != null) 'session': session,
+      },
+    });
+  }
+
+  Future<void> removeEmail(String email) async {
+    await _request('POST', '/_matrix/client/v3/account/3pid/delete', body: {'medium': 'email', 'address': email});
+  }
+
+  /// Nouveau mot de passe après avoir ouvert le lien reçu par e-mail (sans être connecté).
+  Future<void> resetPasswordByEmail(String sid, String secret, String newPassword) async {
+    await _request('POST', '/_matrix/client/v3/account/password', body: {
+      'new_password': newPassword,
+      'logout_devices': false,
+      'auth': {
+        'type': 'm.login.email.identity',
+        'threepid_creds': {'sid': sid, 'client_secret': secret},
+        'threepidCreds': {'sid': sid, 'client_secret': secret},
+      },
+    });
+  }
+
   /// Supprime une session (demande le mot de passe, exigé par le serveur).
   Future<void> deleteDevice(String deviceId, String password) async {
     try {
