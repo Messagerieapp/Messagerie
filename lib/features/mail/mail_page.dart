@@ -43,7 +43,10 @@ Future<void> writeMail(BuildContext context, String to) async {
 class MailPage extends StatefulWidget {
   final String? withEmail;
   final String? name;
-  const MailPage({super.key, this.withEmail, this.name});
+  final PreferredSizeWidget? selector; // accueil : sélecteur Messages / E-mails sous le titre
+  final Widget? leading;
+  final List<Widget> extraActions;
+  const MailPage({super.key, this.withEmail, this.name, this.selector, this.leading, this.extraActions = const []});
   @override
   State<MailPage> createState() => _MailPageState();
 }
@@ -171,7 +174,8 @@ class _MailPageState extends State<MailPage> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: Text(title), actions: [
+      appBar: AppBar(leading: widget.leading, title: Text(title), bottom: widget.selector, actions: [
+        ...widget.extraActions,
         if (MailService.supported && _account() != null)
           IconButton(
             tooltip: 'Mes boîtes mail',

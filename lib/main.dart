@@ -3,7 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app.dart';
 import 'features/auth/login_page.dart';
-import 'features/contacts/home_page.dart';
+import 'features/contacts/home_shell.dart';
 import 'features/desktop/desktop.dart';
 import 'features/notifications/notifications.dart';
 
@@ -83,7 +83,7 @@ class _MessagerieAppState extends State<MessagerieApp> {
         listenable: store,
         builder: (context, _) {
           if (store.restoring) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-          return store.loggedIn ? const HomePage() : const LoginPage();
+          return store.loggedIn ? const HomeShell() : const LoginPage();
         },
       ),
     ));

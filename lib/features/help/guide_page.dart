@@ -53,6 +53,7 @@ class GuidePage extends StatelessWidget {
     ]),
     (Icons.settings_outlined, Color(0xFF8E8E93), 'Réglages', [
       'Touche ta photo en haut à gauche : couleurs, réseaux, horaires pro, stockage, notifications.',
+      'Accueil : choisis ce qui s\'affiche au démarrage. Messages et E-mails avec un sélecteur en haut, seulement les Messages, ou seulement les E-mails.',
       'Mes réseaux : connecter ou reconnecter WhatsApp, Messenger, SMS, Instagram, Signal, Slack, X, Bluesky, LinkedIn.',
       'Snapchat (Android) : Mes réseaux → Snapchat → Activer. Les messages texte reçus arrivent ici et tu réponds tant que la notification est là.',
       'Si Android dit « accès refusé » : Réglages Android → Applis → Messagerie → ⋮ → Autoriser les paramètres restreints, puis réessaie.',

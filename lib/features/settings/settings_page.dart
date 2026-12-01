@@ -215,6 +215,21 @@ class _SettingsPageState extends State<SettingsPage> {
             const _Header('Conversations'),
             _Group(children: [
               _Row(
+                leading: const _Icon(Icons.home_outlined, Color(0xFF007AFF)),
+                title: 'Accueil',
+                value: switch (s.homeMode) { 'messages' => 'Messages', 'mails' => 'E-mails', _ => 'Les deux' },
+                onTap: () async {
+                  final v = await _choose(context, 'Accueil', s.homeMode, const {
+                    'switch': 'Choix Messages / E-mails en haut',
+                    'messages': 'Messages (e-mails dans le menu ⋮)',
+                    'mails': 'E-mails (messages par le bouton en haut)',
+                  });
+                  if (v == null) return;
+                  s.homeMode = v;
+                  _save();
+                },
+              ),
+              _Row(
                 leading: const _Icon(Icons.star_rounded, Color(0xFFFFCC00)),
                 title: 'Favoris',
                 value: switch (s.favoritesMode) { 'tab' => 'Onglet', 'off' => 'Masqués', _ => 'En haut' },

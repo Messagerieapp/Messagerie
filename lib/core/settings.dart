@@ -9,6 +9,7 @@ class AppSettings {
 
   /// 'off', 'bubbles' (ronds en haut de la liste) ou 'tab' (onglet Favoris).
   String favoritesMode;
+  String homeMode; // accueil : 'switch' (choix Messages / E-mails en haut), 'messages', 'mails'
   bool suggestions;
 
   /// 'network' : la couleur suit le réseau ; 'custom' : couleur choisie.
@@ -34,6 +35,7 @@ class AppSettings {
 
   AppSettings({
     this.favoritesMode = 'bubbles',
+    this.homeMode = 'switch',
     this.suggestions = true,
     this.colorMode = 'network',
     this.customColor = 0xFF7C4DFF,
@@ -73,6 +75,7 @@ class AppSettings {
     j ??= const {};
     return AppSettings(
       favoritesMode: (j['favoritesMode'] as String?) ?? 'bubbles',
+      homeMode: (j['homeMode'] as String?) ?? 'switch',
       suggestions: (j['suggestions'] as bool?) ?? true,
       colorMode: (j['colorMode'] as String?) ?? 'network',
       customColor: (j['customColor'] as int?) ?? 0xFF7C4DFF,
@@ -91,6 +94,7 @@ class AppSettings {
 
   Map<String, dynamic> toJson() => {
         'favoritesMode': favoritesMode,
+        'homeMode': homeMode,
         'suggestions': suggestions,
         'colorMode': colorMode,
         'customColor': customColor,

@@ -21,7 +21,9 @@ import 'trash_page.dart';
 
 /// Écran principal : la liste des conversations unifiées.
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final PreferredSizeWidget? selector; // accueil : sélecteur Messages / E-mails sous le titre
+  final VoidCallback? onShowMail; // menu ⋮ → E-mails bascule sur l'onglet au lieu d'ouvrir une page
+  const HomePage({super.key, this.selector, this.onShowMail});
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -132,6 +134,7 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       title: const Text('Messages', style: TextStyle(fontWeight: FontWeight.w700)),
+      bottom: widget.selector,
       actions: [
         const FocusButton(),
         IconButton(
@@ -160,7 +163,7 @@ class _HomePageState extends State<HomePage> {
                   if (r == 'manual' && mounted) setState(() => _picking = true);
                 });
               case 'mail':
-                openMail(context);
+                widget.onShowMail != null ? widget.onShowMail!() : openMail(context);
               case 'tidy':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TidyPage()));
               case 'guide':
@@ -172,10 +175,11 @@ class _HomePageState extends State<HomePage> {
             }
           },
           itemBuilder: (_) => [
-            const PopupMenuItem(
-              value: 'mail',
-              child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.mail_outline), title: Text('E-mails')),
-            ),
+            if (widget.selector == null)
+              const PopupMenuItem(
+                value: 'mail',
+                child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.mail_outline), title: Text('E-mails')),
+              ),
             const PopupMenuItem(
               value: 'merge',
               child: ListTile(
