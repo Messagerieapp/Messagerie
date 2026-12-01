@@ -27,19 +27,18 @@ class GiphyApi {
 
   Future<List<Gif>> _get(String path, Map<String, String> q) async {
     final params = {'limit': '36', 'rating': 'pg-13', 'lang': 'fr', 'bundle': 'messaging_non_clips', ...q};
-    // Sans clé dans les Réglages : on passe par le relais GIF du serveur (/_gif/), qui détient la clé.
-    final Uri uri;
-    final headers = <String, String>{};
-    if (key.isEmpty) {
-      final hs = store.api!.homeserver.replaceFirst(RegExp(r'/+$'), '');
-      uri = Uri.parse('$hs/_gif/v1/gifs/$path').replace(queryParameters: params);
-      headers.addAll(store.api!.authHeaders);
-    } else {
-      uri = Uri.https('api.giphy.com', '/v1/gifs/$path', {'api_key': key, ...params});
+    final hs = store.api!.homeserver.replaceFirst(RegExp(r'/+$'), '');
+    // relais GIF du serveur (/_gif/), qui détient la clé ; une clé saisie dans les Réglages sert de secours
+    final relay = Uri.parse('$hs/_gif/v1/gifs/$path').replace(queryParameters: params);
+    var res = await http.get(relay, headers: store.api!.authHeaders).timeout(const Duration(seconds: 15));
+    if (res.statusCode >= 400 && key.isNotEmpty) {
+      final direct = Uri.https('api.giphy.com', '/v1/gifs/$path', {'api_key': key, ...params});
+      final r2 = await http.get(direct).timeout(const Duration(seconds: 15));
+      if (r2.statusCode < 400) res = r2;
     }
-    final res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
-    if (res.statusCode == 401 || res.statusCode == 403) throw Exception('Clé GIPHY refusée');
-    if (res.statusCode >= 400) throw Exception('GIF indisponibles pour l\'instant, réessaie plus tard');
+    if (res.statusCode >= 400) {
+      throw Exception('GIF indisponibles pour l\'instant (erreur ${res.statusCode}), réessaie plus tard');
+    }
     final data = jsonDecode(res.body)['data'] as List;
     return [
       for (final g in data)
@@ -186,7 +185,21 @@ class _GifPanelState extends State<GifPanel> {
           ),
           Expanded(
             child: _error != null
-                ? Center(child: Text(_error!))
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.gif_box_outlined, size: 40),
+                        const SizedBox(height: 8),
+                        const Text('GIF indisponibles pour le moment', style: TextStyle(fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 6),
+                        const Text('Astuce : touche le bouton GIF de ton clavier (Gboard, Samsung…) pour en envoyer quand même.',
+                            textAlign: TextAlign.center),
+                        const SizedBox(height: 6),
+                        Text(_error!, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+                      ]),
+                    ),
+                  )
                 : _loading && _gifs.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : GridView.builder(

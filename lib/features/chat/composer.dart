@@ -263,6 +263,16 @@ class ComposerState extends State<Composer> {
                       minLines: 1,
                       maxLines: 6,
                       textCapitalization: TextCapitalization.sentences,
+                      contentInsertionConfiguration: ContentInsertionConfiguration(
+                        allowedMimeTypes: const ['image/gif', 'image/png', 'image/jpeg', 'image/webp'],
+                        onContentInserted: (c) async {
+                          final data = c.data;
+                          if (data == null || data.isEmpty) return;
+                          final ext = c.mimeType.split('/').last;
+                          await store.sendImage(widget.sendRoom, data, c.mimeType, 'image.$ext', replyTo: _replyId);
+                          widget.onCancelReply();
+                        },
+                      ),
                       onTap: () {
                         if (_panel != _Panel.none) setState(() => _panel = _Panel.none);
                       },
