@@ -6,14 +6,36 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app.dart';
+
 /// Mises à jour : au lancement, l'appli regarde s'il existe une version plus récente sur GitHub
 /// et propose de l'installer en un toucher. Silencieux s'il n'y a rien (ou pas d'Internet).
 class Updater {
   static const current = String.fromEnvironment('APP_VERSION');
   static const _latest = 'https://api.github.com/repos/louisleurs2-cpu/Messagerie/releases/latest';
 
+  /// Dernière version déposée sur mon serveur (version.json de la version web, à côté de l'APK).
+  static Future<String?> serverVersion() async {
+    final hs = (store.api?.homeserver ?? '').replaceAll(RegExp(r'/+$'), '');
+    if (hs.isEmpty) return null;
+    try {
+      final r = await http.get(Uri.parse('$hs/app/version.json')).timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200) return null;
+      return (jsonDecode(r.body) as Map)['version'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<({String version, String url})?> check() async {
     if (kIsWeb || current.isEmpty) return null; // la version web est mise à jour sur le serveur
+    // Android : l'APK est sur mon serveur (le dépôt GitHub est privé)
+    if (Platform.isAndroid) {
+      final v = await serverVersion();
+      final hs = (store.api?.homeserver ?? '').replaceAll(RegExp(r'/+$'), '');
+      if (v != null && _newer(v, current)) return (version: v, url: '$hs/app/Messagerie.apk');
+      if (v != null) return null;
+    }
     try {
       final r = await http.get(Uri.parse(_latest), headers: {'Accept': 'application/vnd.github+json'}).timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) return null;
@@ -28,6 +50,8 @@ class Updater {
       return null;
     }
   }
+
+  static bool newer(String a, String b) => _newer(a, b);
 
   static bool _newer(String a, String b) {
     List<int> p(String s) => s.split('.').map((x) => int.tryParse(x) ?? 0).toList();

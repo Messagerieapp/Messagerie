@@ -77,6 +77,12 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(true)
                 }
+                "shareText" -> {
+                    val t = call.argument<String>("text") ?: ""
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), null)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    result.success(true)
+                }
                 "drain" -> result.success(SnapListener.drain(this))
                 "reply" -> {
                     val conv = call.argument<String>("conversation") ?: ""

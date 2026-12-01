@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../auth/recovery.dart';
 import '../notifications/duplicates_page.dart';
 import 'permissions_page.dart';
+import 'my_apps_page.dart';
 
 import '../../core/app.dart';
 import '../../core/models.dart';
@@ -125,6 +126,14 @@ class _SettingsPageState extends State<SettingsPage> {
             ]),
 
             // ---------- Apparence ----------
+            const SizedBox(height: 8),
+            _Group(children: [
+              _Row(
+                leading: const _Icon(Icons.devices_outlined, Color(0xFF007AFF)),
+                title: 'Mes applis (version web, lien Android)',
+                onTap: () => _push(const MyAppsPage()),
+              ),
+            ]),
             if (Notifications.isAndroid) ...[
               const SizedBox(height: 8),
               _Group(children: [

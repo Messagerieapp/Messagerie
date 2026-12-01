@@ -57,6 +57,7 @@ class GuidePage extends StatelessWidget {
     ]),
     (Icons.settings_outlined, Color(0xFF8E8E93), 'Réglages', [
       'Touche ta photo en haut à gauche : couleurs, réseaux, horaires pro, stockage, notifications.',
+      'Réglages → Mes applis : le lien de la version web et de l\'appli Android, avec QR code, à copier ou partager.',
       'Réglages → Autorisations requises : chaque autorisation utile, son état, et un bouton qui ouvre le bon réglage.',
       'Deux notifications pour un même message ? Réglages → Une seule notification : coupe celles de Messages (Google), WhatsApp… en un geste chacune.',
       'Accueil : choisis ce qui s\'affiche au démarrage. Messages et E-mails avec un sélecteur en haut, seulement les Messages, ou seulement les E-mails.',
