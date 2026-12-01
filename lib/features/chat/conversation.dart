@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/contact_page.dart';
+import '../contacts/add_identity.dart';
 import '../contacts/reach.dart';
 import 'composer.dart';
 import 'message_actions.dart';
@@ -146,6 +147,12 @@ class _ConversationViewState extends State<ConversationView> {
               ]),
             ),
             actions: [
+              if (!groupChat)
+                IconButton(
+                  tooltip: 'Ajouter une identité',
+                  icon: const Icon(Icons.person_add_alt_1_outlined),
+                  onPressed: () => addIdentity(context, c),
+                ),
               IconButton(
                 tooltip: 'Appeler',
                 icon: const Icon(Icons.call_outlined),
@@ -206,6 +213,7 @@ class _ConversationViewState extends State<ConversationView> {
                       showNetworkLabel: c.rooms.length > 1 && (prev == null || prev.roomId != m.roomId || newDay),
                       onLongPress: () => showMessageActions(context, msg: m, network: net, onReply: () => _reply(m)),
                       onDoubleTap: () => store.toggleReaction(m, '❤️'),
+                      onSwipeReply: () => _reply(m),
                     ),
                   ]);
                 },

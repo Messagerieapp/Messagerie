@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
@@ -36,7 +35,7 @@ class _TidyPageState extends State<TidyPage> {
   late TidyReport _r = analyseForTidy(oldMonths: _months);
   final Map<String, Set<String>> _sel = {}; // catégorie -> clés sélectionnées
   final Set<String> _phoneSel = {};
-  String? _open;
+  String? _open = 'phone';
   bool _scanning = false;
   double _progress = 0;
   bool _phoneLoaded = false;
@@ -48,10 +47,41 @@ class _TidyPageState extends State<TidyPage> {
     _loadPhone();
   }
 
-  Future<void> _loadPhone() async {
+  bool _phoneAllowed = true;
+
+  Future<void> _loadPhone({bool ask = false}) async {
     if (!DeviceContacts.available) return;
-    if (DeviceContacts.unlinked.isEmpty && await DeviceContacts.hasPermission()) await DeviceContacts.sync();
-    if (mounted) setState(() => _phoneLoaded = true);
+    setState(() => _phoneLoaded = false);
+    var ok = await DeviceContacts.hasPermission();
+    if (!ok && ask) ok = await DeviceContacts.requestPermission();
+    // toujours relire : la liste du téléphone a pu changer depuis le démarrage
+    if (ok) await DeviceContacts.sync();
+    if (!mounted) return;
+    setState(() {
+      _phoneAllowed = ok;
+      _phoneLoaded = true;
+    });
+  }
+
+  /// Contacts du téléphone à proposer : jamais utilisés, puis sans message depuis longtemps.
+  List<(String, String, String)> _phoneEntries() {
+    final limit = DateTime.now().subtract(Duration(days: _months * 30)).millisecondsSinceEpoch;
+    final out = <(String, String, String)>[];
+    for (final c in DeviceContacts.unlinked) {
+      if (c.id == null || store.isDismissed('tidy:phone:${c.id}')) continue;
+      final num = c.phones.isEmpty ? 'Sans numéro' : c.phones.first.number;
+      out.add((c.id!, c.displayName ?? 'Sans nom', 'Aucune conversation · $num'));
+    }
+    final old = <(String, String, String, int)>[];
+    DeviceContacts.linked.forEach((id, key) {
+      if (store.isDismissed('tidy:phone:$id') || store.isFavorite(key) || store.data.exceptions.contains(key)) return;
+      final c = store.contactByKey(key);
+      if (c == null || c.lastTs == 0 || c.lastTs >= limit) return;
+      old.add((id, c.name, 'Dernier message ${ago(c.lastTs)}', c.lastTs));
+    });
+    old.sort((a, b) => a.$4.compareTo(b.$4));
+    out.addAll([for (final o in old) (o.$1, o.$2, o.$3)]);
+    return out;
   }
 
   void _selectAll() {
@@ -132,7 +162,7 @@ class _TidyPageState extends State<TidyPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final found = _cats.fold<int>(0, (s, c) => s + _items(c.id).length);
-    final phone = DeviceContacts.unlinked.where((c) => c.id != null).toList();
+    final phone = _phoneEntries();
     return Scaffold(
       backgroundColor: scheme.surfaceContainerLowest,
       appBar: AppBar(title: const Text('Faire le tri'), backgroundColor: scheme.surfaceContainerLowest),
@@ -161,8 +191,8 @@ class _TidyPageState extends State<TidyPage> {
             ),
           ),
         const SizedBox(height: 6),
-        for (final c in _cats) _section(context, c),
         if (DeviceContacts.available) _phoneSection(context, phone),
+        for (final c in _cats) _section(context, c),
       ]),
     );
   }
@@ -264,18 +294,39 @@ class _TidyPageState extends State<TidyPage> {
     ]);
   }
 
-  Widget _phoneSection(BuildContext context, List<fc.Contact> phone) {
+  Widget _phoneSection(BuildContext context, List<(String, String, String)> phone) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return _box(context, [
-      _header(context, 'phone', 'Contacts jamais utilisés', phone.length, Icons.person_off_outlined, const Color(0xFFFF3B30)),
+      _header(context, 'phone', 'Vieux contacts du téléphone', phone.length, Icons.person_off_outlined,
+          const Color(0xFFFF3B30)),
       if (!_phoneLoaded)
-        const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator())
+        const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 14), child: LinearProgressIndicator())
+      else if (!_phoneAllowed)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Pour trier tes contacts, Messagerie doit pouvoir lire le carnet de ton téléphone.',
+                style: TextStyle(color: muted, fontSize: 13)),
+            const SizedBox(height: 8),
+            FilledButton.tonal(onPressed: () => _loadPhone(ask: true), child: const Text('Autoriser l\'accès aux contacts')),
+          ]),
+        )
+      else if (phone.isEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Text(
+              DeviceContacts.lastRead <= 0
+                  ? 'Aucun contact lu dans ton téléphone. Touche « Relire » pour réessayer.'
+                  : '${DeviceContacts.lastRead} contacts lus : tous ont une conversation récente.',
+              style: TextStyle(color: muted, fontSize: 13)),
+        )
       else if (_open == 'phone') ...[
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Text(
-              'Contacts de ton téléphone avec qui tu n\'as aucune conversation sur tes messageries. '
-              'Coche ceux à supprimer : ils seront aussi retirés de Google Contacts, après confirmation.',
+              'Sur ${DeviceContacts.lastRead} contacts de ton téléphone : ceux avec qui tu n\'as aucune conversation, '
+              'puis ceux sans message depuis plus de $_months mois. Coche ceux à supprimer : ils seront aussi retirés '
+              'de Google Contacts, après confirmation.',
               style: TextStyle(color: muted, fontSize: 13)),
         ),
         CheckboxListTile(
@@ -284,28 +335,48 @@ class _TidyPageState extends State<TidyPage> {
           title: Text(_phoneSel.length == phone.length ? 'Tout désélectionner' : 'Tout sélectionner'),
           onChanged: (v) => setState(() {
             _phoneSel.clear();
-            if (v == true) _phoneSel.addAll(phone.map((c) => c.id!));
+            if (v == true) _phoneSel.addAll(phone.map((c) => c.$1));
           }),
         ),
         const Divider(height: 1),
-        for (final c in phone)
+        for (final (id, name, detail) in phone)
           CheckboxListTile(
-            value: _phoneSel.contains(c.id),
-            onChanged: (v) => setState(() => v == true ? _phoneSel.add(c.id!) : _phoneSel.remove(c.id)),
-            secondary: PlainAvatar(name: c.displayName ?? '?', radius: 18),
-            title: Text(c.displayName ?? 'Sans nom', maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: c.phones.isEmpty ? null : Text(c.phones.first.number),
+            value: _phoneSel.contains(id),
+            onChanged: (v) => setState(() => v == true ? _phoneSel.add(id) : _phoneSel.remove(id)),
+            secondary: PlainAvatar(name: name, radius: 18),
+            title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
-            onPressed: _phoneSel.isEmpty ? null : _deletePhone,
-            icon: const Icon(Icons.delete_forever_outlined, size: 18),
-            label: Text('Supprimer du téléphone (${_phoneSel.length})'),
-          ),
+          child: Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _phoneSel.isEmpty
+                    ? null
+                    : () async {
+                        await store.dismissAll(_phoneSel.map((id) => 'tidy:phone:$id'));
+                        setState(_phoneSel.clear);
+                      },
+                child: Text('Garder (${_phoneSel.length})'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+                onPressed: _phoneSel.isEmpty ? null : _deletePhone,
+                child: Text('Supprimer (${_phoneSel.length})'),
+              ),
+            ),
+          ]),
         ),
       ],
+      if (_phoneLoaded && _phoneAllowed)
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(onPressed: _loadPhone, child: const Text('Relire le téléphone')),
+        ),
     ]);
   }
 }

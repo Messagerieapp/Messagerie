@@ -1,8 +1,12 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
+import '../contacts/reach.dart';
+import 'link_preview.dart';
 import '../media/images.dart';
 import '../media/save.dart';
 import '../media/voice.dart';
@@ -15,6 +19,7 @@ class MessageBubble extends StatelessWidget {
   final bool showNetworkLabel;
   final VoidCallback? onLongPress;
   final VoidCallback? onDoubleTap;
+  final VoidCallback? onSwipeReply;
 
   const MessageBubble({
     super.key,
@@ -25,6 +30,7 @@ class MessageBubble extends StatelessWidget {
     this.showNetworkLabel = false,
     this.onLongPress,
     this.onDoubleTap,
+    this.onSwipeReply,
   });
 
   @override
@@ -74,16 +80,28 @@ class MessageBubble extends StatelessWidget {
         Text('Envoi de la photo…', style: TextStyle(color: fg)),
       ]);
     } else {
-      content = SelectableText(
-        msg.body,
-        style: TextStyle(
-          color: fg,
-          fontSize: _emojiOnly(msg.body) ? 38 : 15.5,
-          height: 1.3,
-          fontStyle: msg.deleted || msg.msgtype == 'm.notice' ? FontStyle.italic : null,
-        ),
-        onTap: null,
+      // Texte simple (pas de sélection : l'appui long reste pour les réactions), liens touchables + aperçu.
+      final parts = msg.deleted ? [(msg.body, false)] : splitLinks(msg.body);
+      final style = TextStyle(
+        color: fg,
+        fontSize: _emojiOnly(msg.body) ? 38 : 15.5,
+        height: 1.3,
+        fontStyle: msg.deleted || msg.msgtype == 'm.notice' ? FontStyle.italic : null,
       );
+      final url = msg.deleted ? null : firstUrl(msg.body);
+      content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text.rich(TextSpan(style: style, children: [
+          for (final (s, link) in parts)
+            link
+                ? TextSpan(
+                    text: s,
+                    style: const TextStyle(decoration: TextDecoration.underline),
+                    recognizer: TapGestureRecognizer()..onTap = () => openUrl(context, Uri.parse(s)),
+                  )
+                : TextSpan(text: s),
+        ])),
+        if (url != null) LinkPreview(url: url, fg: fg, maxWidth: maxW.toDouble() - 24),
+      ]);
     }
 
     final meta = Row(mainAxisSize: MainAxisSize.min, children: [
@@ -133,11 +151,14 @@ class MessageBubble extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8, bottom: 2, left: 8, right: 8),
               child: NetworkBadge(network, small: true),
             ),
-          GestureDetector(
-            onLongPress: onLongPress,
-            onDoubleTap: onDoubleTap,
-            onSecondaryTap: onLongPress, // clic droit sur PC
-            child: bubble,
+          SwipeToReply(
+            onReply: msg.deleted || msg.pending ? null : onSwipeReply,
+            child: GestureDetector(
+              onLongPress: onLongPress,
+              onDoubleTap: onDoubleTap,
+              onSecondaryTap: onLongPress, // clic droit sur PC
+              child: bubble,
+            ),
           ),
           if (msg.failed)
             InkWell(
@@ -223,6 +244,73 @@ class _ReactionChip extends StatelessWidget {
         ),
         child: Text(count > 1 ? '$emoji $count' : emoji, style: const TextStyle(fontSize: 14)),
       ),
+    );
+  }
+}
+
+
+/// Glisser un message vers la droite ou la gauche pour y répondre (comme sur WhatsApp / Messenger).
+class SwipeToReply extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onReply;
+  const SwipeToReply({super.key, required this.child, this.onReply});
+  @override
+  State<SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<SwipeToReply> with SingleTickerProviderStateMixin {
+  static const _trigger = 56.0;
+  static const _max = 80.0;
+  double _dx = 0;
+  bool _armed = false;
+  late final AnimationController _back = AnimationController(vsync: this, duration: const Duration(milliseconds: 180))
+    ..addListener(() => setState(() => _dx = _from * (1 - Curves.easeOut.transform(_back.value))));
+  double _from = 0;
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.onReply == null) return widget.child;
+    final progress = (_dx.abs() / _trigger).clamp(0.0, 1.0);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) => _back.stop(),
+      onHorizontalDragUpdate: (d) {
+        setState(() => _dx = (_dx + d.delta.dx).clamp(-_max, _max));
+        final armed = _dx.abs() >= _trigger;
+        if (armed && !_armed) HapticFeedback.selectionClick();
+        _armed = armed;
+      },
+      onHorizontalDragEnd: (_) {
+        if (_armed) widget.onReply!();
+        _armed = false;
+        _from = _dx;
+        _back.forward(from: 0);
+      },
+      child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+        if (_dx != 0)
+          Positioned(
+            left: _dx > 0 ? 4 : null,
+            right: _dx < 0 ? 4 : null,
+            child: Opacity(
+              opacity: progress,
+              child: Transform.scale(
+                scale: 0.6 + 0.4 * progress,
+                child: CircleAvatar(
+                  radius: 15,
+                  backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  child: Icon(Icons.reply_rounded, size: 18, color: Theme.of(context).colorScheme.onSurface),
+                ),
+              ),
+            ),
+          ),
+        Transform.translate(offset: Offset(_dx, 0), child: widget.child),
+      ]),
     );
   }
 }

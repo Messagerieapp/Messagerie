@@ -295,6 +295,43 @@ class MatrixApi {
     await _request('PUT', '/_matrix/client/v3/user/${_enc(userId!)}/account_data/${_enc(type)}', body: content);
   }
 
+  /// Aperçu d'un lien (titre, image) calculé par le serveur Matrix, si l'aperçu y est activé.
+  Future<Map<String, dynamic>> previewUrl(String url) async {
+    try {
+      return await _request('GET', '/_matrix/client/v1/media/preview_url', query: {'url': url}, timeout: const Duration(seconds: 15));
+    } on MatrixException catch (e) {
+      if (e.status != 404 && e.status != 400) rethrow;
+      return await _request('GET', '/_matrix/media/v3/preview_url', query: {'url': url}, timeout: const Duration(seconds: 15));
+    }
+  }
+
+  /// GET JSON sans authentification (oEmbed YouTube, TikTok…).
+  Future<Map<String, dynamic>?> getPublicJson(Uri uri) async {
+    try {
+      final res = await _http.get(uri).timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return null;
+      final d = jsonDecode(utf8.decode(res.bodyBytes));
+      return d is Map<String, dynamic> ? d : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Page HTML brute (hors web : pas de restriction CORS), pour lire les balises og:.
+  Future<String?> getPublicHtml(Uri uri) async {
+    try {
+      final res = await _http.get(uri, headers: {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36',
+        'Accept-Language': 'fr-FR,fr;q=0.9',
+      }).timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return null;
+      final bytes = res.bodyBytes.length > 400000 ? res.bodyBytes.sublist(0, 400000) : res.bodyBytes;
+      return utf8.decode(bytes, allowMalformed: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map<String, dynamic>?> getAccountData(String type) async {
     try {
       return await _request('GET', '/_matrix/client/v3/user/${_enc(userId!)}/account_data/${_enc(type)}');

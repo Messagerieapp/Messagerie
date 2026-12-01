@@ -169,7 +169,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ]),
             const _Header('Couleur de chaque réseau'),
             _Group(children: [
-              for (final n in const [Network.whatsapp, Network.messenger, Network.instagram, Network.sms])
+              for (final n in store.usedNetworks)
                 _Row(
                   leading: Icon(n.icon, color: n.color),
                   title: n.label,

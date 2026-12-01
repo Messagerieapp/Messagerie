@@ -105,8 +105,14 @@ class _PickRoomDialogState extends State<PickRoomDialog> {
     final rooms = store.rooms.values
         .where((r) => store.networkOf(r) != null && !widget.exclude.rooms.contains(r))
         .where((r) => _q.isEmpty || AppStore.normalize(store.roomName(r)).contains(AppStore.normalize(_q)))
-        .toList()
-      ..sort((a, b) => b.lastTs.compareTo(a.lastTs));
+        .toList();
+    // les conversations au même prénom d'abord (probablement la même personne), puis les plus récentes
+    final first = AppStore.normalize(widget.exclude.name).split(' ').first;
+    int score(RoomInfo r) => first.length >= 3 && AppStore.normalize(store.roomName(r)).split(' ').first == first ? 0 : 1;
+    rooms.sort((a, b) {
+      final s = score(a) - score(b);
+      return s != 0 ? s : b.lastTs.compareTo(a.lastTs);
+    });
     return AlertDialog(
       title: Text('Ajouter à « ${widget.exclude.name} »'),
       content: SizedBox(

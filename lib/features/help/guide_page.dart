@@ -12,13 +12,16 @@ class GuidePage extends StatelessWidget {
     ]),
     (Icons.send_outlined, Color(0xFF007AFF), 'Écrire et répondre', [
       'Sous la zone de saisie, choisis le réseau qui enverra ton message.',
-      'Appui long sur un message : réagir, répondre, copier ou supprimer.',
+      'Glisse un message vers la droite ou la gauche pour y répondre.',
+      'Appui long sur un message : réagir, répondre, copier ou supprimer. Double toucher : ❤️.',
+      'Un lien vidéo (YouTube, TikTok, Facebook…) s\'affiche en miniature : touche-la pour ouvrir la vidéo.',
       'Le « + » à gauche envoie une photo ou un fichier, y compris depuis Google Drive.',
       'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',
     ]),
     (Icons.merge_type, Color(0xFFAF52DE), 'Regrouper une personne', [
       'Menu ⋮ → Regrouper mes contacts : l\'appli retrouve les personnes présentes sur plusieurs messageries (même numéro, même nom). Vérifie, puis touche « Regrouper ».',
       'Un doublon pas détecté ? « Choisir moi-même dans la liste », puis coche les conversations à réunir.',
+      'Dans une conversation, le bouton « Ajouter une identité » en haut (silhouette +) relie une autre conversation ou un numéro à la personne.',
       'Pour séparer : ouvre la fiche, touche « Modifier », puis « Séparer » sur l\'identité.',
     ]),
     (Icons.badge_outlined, Color(0xFF5856D6), 'Fiches contact', [

@@ -441,6 +441,9 @@ class AppStore extends ChangeNotifier {
       if (p.contains('gmessages') || p.contains('sms')) return Network.sms;
       if (p.contains('instagram')) return Network.instagram;
       if (p.contains('facebook') || p.contains('messenger') || p.contains('meta')) return Network.messenger;
+      for (final n in _extraNets) {
+        if (p.contains(n.$1)) return n.$2;
+      }
     }
     final ids = {...room.heroes, ...room.knownMembers};
     final local = ids.map((u) => u.split(':').first).toList();
@@ -448,13 +451,38 @@ class AppStore extends ChangeNotifier {
     if (local.any((l) => l.startsWith('@gmessages_'))) return Network.sms;
     if (local.any((l) => l.startsWith('@instagram_'))) return Network.instagram;
     if (local.any((l) => l.startsWith('@meta_') || l.startsWith('@facebook_'))) return Network.messenger;
+    for (final n in _extraNets) {
+      if (local.any((l) => l.startsWith('@${n.$1}_'))) return n.$2;
+    }
     // Salon de gestion d'une passerelle (seulement le bot) : on le cache.
     if (local.any(_isBot)) return null;
     return Network.matrix;
   }
 
+  /// Passerelles supplémentaires (mautrix) : préfixe des identifiants -> réseau.
+  static const _extraNets = [
+    ('telegram', Network.telegram),
+    ('signal', Network.signal),
+    ('discord', Network.discord),
+    ('slack', Network.slack),
+    ('twitter', Network.twitter),
+    ('bluesky', Network.bluesky),
+    ('linkedin', Network.linkedin),
+  ];
+
   static bool _isBot(String localpart) =>
-      const ['@whatsappbot', '@gmessagesbot', '@metabot', '@instagrambot', '@facebookbot'].contains(localpart);
+      const ['@whatsappbot', '@gmessagesbot', '@metabot', '@instagrambot', '@facebookbot'].contains(localpart) ||
+      _extraNets.any((n) => localpart == '@${n.$1}bot');
+
+  /// Réseaux présents dans mes conversations (pour les filtres et les couleurs), dans l'ordre habituel.
+  List<Network> get usedNetworks {
+    final used = <Network>{Network.whatsapp, Network.messenger, Network.instagram, Network.sms};
+    for (final r in rooms.values) {
+      final n = networkOf(r);
+      if (n != null && n != Network.matrix) used.add(n);
+    }
+    return Network.values.where(used.contains).toList();
+  }
 
   List<String> _otherPeople(RoomInfo room) {
     final ids = room.heroes.isNotEmpty ? room.heroes : room.knownMembers.toList();

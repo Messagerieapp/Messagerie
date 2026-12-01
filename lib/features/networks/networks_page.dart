@@ -14,7 +14,8 @@ class BridgeDef {
   final String id; // nom dans l'adresse /_bridge/<id>/
   final Network network;
   final String label;
-  const BridgeDef(this.id, this.network, this.label);
+  final bool extra;
+  const BridgeDef(this.id, this.network, this.label, {this.extra = false});
 }
 
 const bridges = [
@@ -22,6 +23,14 @@ const bridges = [
   BridgeDef('meta', Network.messenger, 'Messenger'),
   BridgeDef('instagram', Network.instagram, 'Instagram'),
   BridgeDef('gmessages', Network.sms, 'SMS (Google Messages)'),
+  // Réseaux supplémentaires : affichés seulement si la passerelle est installée sur le serveur.
+  BridgeDef('telegram', Network.telegram, 'Telegram', extra: true),
+  BridgeDef('signal', Network.signal, 'Signal', extra: true),
+  BridgeDef('discord', Network.discord, 'Discord', extra: true),
+  BridgeDef('slack', Network.slack, 'Slack', extra: true),
+  BridgeDef('twitter', Network.twitter, 'X (Twitter)', extra: true),
+  BridgeDef('bluesky', Network.bluesky, 'Bluesky', extra: true),
+  BridgeDef('linkedin', Network.linkedin, 'LinkedIn', extra: true),
 ];
 
 /// « Mes réseaux » : voir ce qui est connecté et connecter un réseau en quelques touches.
@@ -85,7 +94,8 @@ class _NetworksPageState extends State<NetworksPage> {
             child: Text('Connecte les messageries que tu utilises. Tu pourras en ajouter d\'autres plus tard dans Réglages → Mes réseaux.',
                 style: TextStyle(fontSize: 16)),
           ),
-        for (final b in bridges) _tile(b),
+        for (final b in bridges)
+          if (!b.extra || _unavailable[b.id] == false) _tile(b),
         if (widget.firstRun)
           Padding(
             padding: const EdgeInsets.all(20),

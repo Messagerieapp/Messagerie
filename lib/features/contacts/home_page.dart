@@ -293,7 +293,7 @@ class _HomePageState extends State<HomePage> {
               const VerticalDivider(indent: 10, endIndent: 10),
             ] else
               _chip(label: 'Tout', selected: _filter == null, onTap: () => setState(() => _filter = null)),
-            for (final n in [Network.whatsapp, Network.messenger, Network.instagram, Network.sms])
+            for (final n in store.usedNetworks)
               _chip(
                 label: n.label,
                 dot: n.color,

@@ -17,6 +17,12 @@ class DeviceContacts {
   /// Contacts du téléphone qui n'ont pas encore de conversation (pour l'annuaire).
   static List<fc.Contact> unlinked = [];
 
+  /// Contacts du téléphone reliés à une conversation : identifiant du téléphone -> clé du contact.
+  static Map<String, String> linked = {};
+
+  /// Nombre de contacts lus dans le téléphone à la dernière synchro (-1 : jamais lu).
+  static int lastRead = -1;
+
   static Future<bool> hasPermission() async {
     if (!available) return false;
     try {
@@ -63,12 +69,18 @@ class DeviceContacts {
   /// Lit le carnet du téléphone et complète les fiches. Retourne le nombre de fiches enrichies.
   static Future<int> sync() async {
     if (!await hasPermission()) return 0;
-    final List<fc.Contact> all;
+    List<fc.Contact> all;
     try {
       all = await fc.FlutterContacts.getAll(properties: _props);
     } catch (_) {
-      return 0;
+      // un contact mal formé peut faire échouer la lecture complète : on retente avec l'essentiel
+      try {
+        all = await fc.FlutterContacts.getAll(properties: {fc.ContactProperty.name, fc.ContactProperty.phone});
+      } catch (_) {
+        return 0;
+      }
     }
+    lastRead = all.length;
     final contacts = store.contacts(includeTrash: true, focus: false);
     // index : 9 derniers chiffres et nom normalisé -> contact unifié
     final byPhone = <String, Contact>{};
@@ -80,6 +92,7 @@ class DeviceContacts {
       byName.putIfAbsent(AppStore.normalize(c.name), () => c);
     }
     final updates = <String, Map<String, dynamic>>{};
+    linked = {};
     final rest = <fc.Contact>[];
     for (final d in all) {
       Contact? match;
@@ -92,6 +105,7 @@ class DeviceContacts {
         continue;
       }
       updates[match.key] = ContactsData.mergeCards(updates[match.key], cardFrom(d));
+      if (d.id != null) linked[d.id!] = match.key;
     }
     unlinked = rest..sort((a, b) => (a.displayName ?? '').compareTo(b.displayName ?? ''));
     return store.importCards(updates);
@@ -103,6 +117,7 @@ class DeviceContacts {
     try {
       await fc.FlutterContacts.deleteAll(ids);
       unlinked.removeWhere((c) => ids.contains(c.id));
+      linked.removeWhere((k, _) => ids.contains(k));
       return ids.length;
     } catch (_) {
       return 0;

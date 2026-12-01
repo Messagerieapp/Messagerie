@@ -9,8 +9,8 @@ import 'blocked_page.dart';
 import 'device_contacts.dart';
 import '../mail/mail_page.dart';
 import '../mail/mail_service.dart';
+import 'add_identity.dart';
 import 'reach.dart';
-import 'merge.dart';
 
 /// Fiche contact : infos (téléphones, e-mails, anniversaire, société…), identités sur chaque réseau,
 /// pro / perso. Lecture tranquille par défaut ; rien ne se supprime sans toucher « Modifier » d'abord.
@@ -226,7 +226,7 @@ class _ContactPageState extends State<ContactPage> {
             _Header('Messageries (${c.rooms.length})'),
             _Group(children: [
               for (final r in c.rooms) _identity(context, c, r),
-              if (_editing) _AddRow(label: 'Ajouter une identité', onTap: () => _addIdentity(context, c)),
+              if (!c.rooms.any(store.isGroup)) _AddRow(label: 'Ajouter une identité', onTap: () => addIdentity(context, c)),
             ]),
 
             // ---------- Infos ----------
@@ -360,11 +360,6 @@ class _ContactPageState extends State<ContactPage> {
       ),
     );
     if (name != null) await store.renameContact(c.key, name);
-  }
-
-  Future<void> _addIdentity(BuildContext context, Contact c) async {
-    final room = await showDialog<RoomInfo>(context: context, builder: (_) => PickRoomDialog(exclude: c));
-    if (room != null) await store.linkRoom(c.key, room.id);
   }
 
   Future<void> _chooseAvatar(BuildContext context, Contact c) async {

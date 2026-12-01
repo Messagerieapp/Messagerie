@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Les réseaux reliés par les passerelles du serveur.
-enum Network { whatsapp, messenger, instagram, sms, matrix }
+enum Network { whatsapp, messenger, instagram, sms, telegram, signal, discord, slack, twitter, bluesky, linkedin, matrix }
 
 /// Couleurs de réseau personnalisées (Réglages → Apparence).
 final Map<Network, Color> networkColorOverrides = {};
@@ -12,6 +12,13 @@ extension NetworkInfo on Network {
         Network.messenger => 'Messenger',
         Network.instagram => 'Instagram',
         Network.sms => 'SMS',
+        Network.telegram => 'Telegram',
+        Network.signal => 'Signal',
+        Network.discord => 'Discord',
+        Network.slack => 'Slack',
+        Network.twitter => 'X',
+        Network.bluesky => 'Bluesky',
+        Network.linkedin => 'LinkedIn',
         Network.matrix => 'Matrix',
       };
   /// Couleur du réseau : celle choisie dans les Réglages, sinon la couleur officielle.
@@ -21,6 +28,13 @@ extension NetworkInfo on Network {
         Network.messenger => const Color(0xFF0A7CFF),
         Network.instagram => const Color(0xFFD62976),
         Network.sms => const Color(0xFF8E8E93),
+        Network.telegram => const Color(0xFF27A7E7),
+        Network.signal => const Color(0xFF3A76F0),
+        Network.discord => const Color(0xFF5865F2),
+        Network.slack => const Color(0xFF4A154B),
+        Network.twitter => const Color(0xFF000000),
+        Network.bluesky => const Color(0xFF1185FE),
+        Network.linkedin => const Color(0xFF0A66C2),
         Network.matrix => const Color(0xFF6B4FBB),
       };
   IconData get icon => switch (this) {
@@ -28,6 +42,13 @@ extension NetworkInfo on Network {
         Network.messenger => Icons.bolt_rounded,
         Network.instagram => Icons.camera_alt_rounded,
         Network.sms => Icons.sms_rounded,
+        Network.telegram => Icons.send_rounded,
+        Network.signal => Icons.lock_rounded,
+        Network.discord => Icons.sports_esports_rounded,
+        Network.slack => Icons.tag_rounded,
+        Network.twitter => Icons.alternate_email_rounded,
+        Network.bluesky => Icons.cloud_rounded,
+        Network.linkedin => Icons.work_rounded,
         Network.matrix => Icons.forum_rounded,
       };
 }
