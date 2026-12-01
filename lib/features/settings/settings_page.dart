@@ -399,6 +399,14 @@ class _SettingsPageState extends State<SettingsPage> {
 
             const SizedBox(height: 24),
             _Group(children: [
+              _Row(
+                leading: const _Icon(Icons.key_rounded, Color(0xFF8E8E93)),
+                title: 'Changer mon mot de passe',
+                onTap: () => changePasswordDialog(context),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            _Group(children: [
               if (Desktop.isWindows)
                 ListTile(
                   title: const Text('Quitter complètement', textAlign: TextAlign.center),
@@ -603,4 +611,57 @@ class _Dot extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Container(width: 22, height: 22, decoration: BoxDecoration(color: color, shape: BoxShape.circle));
+}
+
+
+/// Changer le mot de passe du compte Messagerie (ancien + nouveau, deux fois).
+Future<void> changePasswordDialog(BuildContext context) async {
+  final oldP = TextEditingController();
+  final newP = TextEditingController();
+  final again = TextEditingController();
+  String? error;
+  bool busy = false;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Changer mon mot de passe'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: oldP, obscureText: true, autofocus: true, decoration: const InputDecoration(labelText: 'Mot de passe actuel')),
+          TextField(controller: newP, obscureText: true, decoration: const InputDecoration(labelText: 'Nouveau mot de passe', helperText: '8 caractères minimum')),
+          TextField(controller: again, obscureText: true, decoration: const InputDecoration(labelText: 'Nouveau, encore une fois')),
+          if (error != null)
+            Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error))),
+        ]),
+        actions: [
+          TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Annuler')),
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    if (newP.text.length < 8) return set(() => error = 'Le nouveau mot de passe doit faire au moins 8 caractères.');
+                    if (newP.text != again.text) return set(() => error = 'Les deux nouveaux mots de passe ne sont pas identiques.');
+                    set(() {
+                      busy = true;
+                      error = null;
+                    });
+                    try {
+                      await store.api!.changePassword(oldP.text, newP.text);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (context.mounted) toast(context, 'Mot de passe changé. Tes autres appareils restent connectés.');
+                    } catch (e) {
+                      set(() {
+                        busy = false;
+                        error = '$e'.contains('403') || '$e'.toLowerCase().contains('invalid') || '$e'.toLowerCase().contains('forbidden')
+                            ? 'Le mot de passe actuel n\'est pas le bon.'
+                            : 'Changement impossible pour l\'instant ($e).';
+                      });
+                    }
+                  },
+            child: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Changer'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

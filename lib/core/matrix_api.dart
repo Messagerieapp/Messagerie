@@ -8,7 +8,8 @@ class MatrixException implements Exception {
   final int status;
   final String errcode;
   final String message;
-  MatrixException(this.status, this.errcode, this.message);
+  final Map<String, dynamic> data; // réponse complète (ex. session d'authentification)
+  MatrixException(this.status, this.errcode, this.message, [this.data = const {}]);
   @override
   String toString() => message.isNotEmpty ? message : 'Erreur $status ($errcode)';
 }
@@ -54,7 +55,7 @@ class MatrixApi {
       } catch (_) {}
     }
     if (res.statusCode >= 400) {
-      throw MatrixException(res.statusCode, json['errcode']?.toString() ?? '', json['error']?.toString() ?? '');
+      throw MatrixException(res.statusCode, json['errcode']?.toString() ?? '', json['error']?.toString() ?? '', json);
     }
     return json;
   }
@@ -96,6 +97,28 @@ class MatrixApi {
   Future<List<Map<String, dynamic>>> devices() async {
     final res = await _request('GET', '/_matrix/client/v3/devices');
     return List<Map<String, dynamic>>.from(res['devices'] ?? const []);
+  }
+
+  /// Change mon mot de passe (l'ancien est exigé). Les autres appareils restent connectés.
+  Future<void> changePassword(String oldPassword, String newPassword) async {
+    final body = <String, dynamic>{'new_password': newPassword, 'logout_devices': false};
+    String? session;
+    try {
+      await _request('POST', '/_matrix/client/v3/account/password', body: body);
+      return;
+    } on MatrixException catch (e) {
+      if (e.status != 401) rethrow;
+      session = e.data['session'] as String?;
+    }
+    await _request('POST', '/_matrix/client/v3/account/password', body: {
+      ...body,
+      'auth': {
+        'type': 'm.login.password',
+        'identifier': {'type': 'm.id.user', 'user': userId},
+        'password': oldPassword,
+        if (session != null) 'session': session,
+      },
+    });
   }
 
   /// Supprime une session (demande le mot de passe, exigé par le serveur).
