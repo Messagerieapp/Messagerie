@@ -13,7 +13,8 @@ class GuidePage extends StatelessWidget {
     (Icons.send_outlined, Color(0xFF007AFF), 'Écrire et répondre', [
       'Sous la zone de saisie, choisis le réseau qui enverra ton message.',
       'Glisse un message vers la droite ou la gauche pour y répondre.',
-      'Appui long sur un message : réagir, répondre, copier ou supprimer. Double toucher : ❤️.',
+      'Appui long sur un message : réagir, répondre, renvoyer via un autre réseau, copier ou supprimer. Double toucher : ❤️.',
+      'Un message qui n\'est pas parti (réseau déconnecté…) est marqué « Non envoyé » : touche « Réessayer » ou « Autre réseau ».',
       'Un lien vidéo (YouTube, TikTok, Facebook…) s\'affiche en miniature : touche-la pour ouvrir la vidéo.',
       'Le « + » à gauche envoie une photo ou un fichier, y compris depuis Google Drive.',
       'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',

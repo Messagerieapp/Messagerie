@@ -211,9 +211,14 @@ class _ConversationViewState extends State<ConversationView> {
                           ? store.senderName(room, m.sender)
                           : null,
                       showNetworkLabel: c.rooms.length > 1 && (prev == null || prev.roomId != m.roomId || newDay),
-                      onLongPress: () => showMessageActions(context, msg: m, network: net, onReply: () => _reply(m)),
+                      onLongPress: () => showMessageActions(context,
+                          msg: m,
+                          network: net,
+                          onReply: () => _reply(m),
+                          onResend: () => resendVia(context, c, m, roomLabel: (r) => _roomLabel(c, r))),
                       onDoubleTap: () => store.toggleReaction(m, '❤️'),
                       onSwipeReply: () => _reply(m),
+                      onResendVia: () => resendVia(context, c, m, roomLabel: (r) => _roomLabel(c, r)),
                     ),
                   ]);
                 },

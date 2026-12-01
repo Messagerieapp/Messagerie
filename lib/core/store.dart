@@ -390,6 +390,22 @@ class AppStore extends ChangeNotifier {
       }
       return null;
     }
+    // la passerelle dit si mon message est vraiment parti (ex. SMS déconnecté → échec)
+    if (type == 'com.beeper.message_send_status' && content is Map) {
+      final rel = content['m.relates_to'] ?? content['relates_to'];
+      final target = rel is Map ? rel['event_id'] as String? : null;
+      if (target != null) {
+        final st = '${content['status'] ?? ''}';
+        if (st.startsWith('FAIL')) {
+          _remoteFailed[target] = true;
+        } else if (st == 'SUCCESS') {
+          _remoteFailed.remove(target);
+        }
+        final m = room.findMsg(target);
+        if (m != null && !m.deleted) m.failed = _remoteFailed[target] == true;
+      }
+      return null;
+    }
     if (type == 'm.reaction' && content is Map) {
       final rel = content['m.relates_to'];
       if (rel is Map && rel['rel_type'] == 'm.annotation' && ev['unsigned']?['redacted_because'] == null) {
@@ -418,6 +434,7 @@ class AppStore extends ChangeNotifier {
     final msg = _parseMessage(room, ev);
     if (msg == null) return null;
     if (room.findMsg(msg.eventId) != null) return null;
+    if (_remoteFailed[msg.eventId] == true) msg.failed = true;
     if (append) {
       if (msg.txnId != null) {
         final i = room.timeline.indexWhere((m) => (m.pending || m.eventId.startsWith('local-') || m.eventId == msg.eventId) && m.txnId == msg.txnId);
@@ -991,12 +1008,44 @@ class AppStore extends ChangeNotifier {
     });
   }
 
-  Future<void> retry(Msg m) async {
+  /// Messages que la passerelle n'a pas pu remettre (statut FAIL), par identifiant.
+  final Map<String, bool> _remoteFailed = {};
+
+  /// Réessaie un message non parti, sur le même réseau ou sur [via].
+  Future<void> retry(Msg m, {RoomInfo? via}) async {
     final room = rooms[m.roomId];
     if (room == null) return;
     room.timeline.remove(m);
-    if (m.msgtype == 'm.text') await sendText(room, m.body, replyTo: m.replyTo);
     notifyListeners();
+    // déjà sur le serveur mais jamais remis : on retire l'original pour ne pas laisser de doublon
+    if (!m.eventId.startsWith('local-')) {
+      _remoteFailed.remove(m.eventId);
+      try {
+        await api!.redact(room.id, m.eventId);
+      } catch (_) {}
+    }
+    await resend(m, via ?? room, keepReply: via == null);
+  }
+
+  /// Envoie à nouveau le contenu d'un message (texte, photo, vocal, fichier) dans [target].
+  Future<void> resend(Msg m, RoomInfo target, {bool keepReply = false}) async {
+    final reply = keepReply && target.id == m.roomId ? m.replyTo : null;
+    if (m.msgtype == 'm.text' || m.msgtype == 'm.notice' || m.mxc == null) {
+      await sendText(target, m.body, replyTo: reply);
+      return;
+    }
+    final txn = MatrixApi.txnId();
+    final local = _localEcho(target, m.body, m.msgtype, txn, replyTo: reply);
+    await _sendWithEcho(target, local, () async => _withReply({
+          'msgtype': m.msgtype,
+          'body': m.body,
+          'url': m.mxc,
+          'info': {
+            if (m.mimetype != null) 'mimetype': m.mimetype,
+            if (m.durationMs != null) 'duration': m.durationMs,
+          },
+          if (m.voice) 'org.matrix.msc3245.voice': {},
+        }, reply));
   }
 
   void discard(Msg m) {

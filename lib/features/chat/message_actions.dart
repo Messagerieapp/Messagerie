@@ -5,8 +5,9 @@ import 'package:flutter/services.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../emoji/emoji_panel.dart';
+import '../contacts/add_identity.dart';
 
-enum MessageAction { reply, copy, delete }
+enum MessageAction { reply, resend, copy, delete }
 
 /// Appui long sur un message, façon iMessage : réactions rapides en haut, actions en dessous.
 Future<void> showMessageActions(
@@ -14,6 +15,7 @@ Future<void> showMessageActions(
   required Msg msg,
   required Network network,
   required VoidCallback onReply,
+  VoidCallback? onResend,
 }) async {
   final action = await showGeneralDialog<Object>(
     context: context,
@@ -35,6 +37,8 @@ Future<void> showMessageActions(
   switch (action as MessageAction) {
     case MessageAction.reply:
       onReply();
+    case MessageAction.resend:
+      onResend?.call();
     case MessageAction.copy:
       await Clipboard.setData(ClipboardData(text: msg.body));
       if (context.mounted) toast(context, 'Copié');
@@ -133,6 +137,8 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                 ),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   if (canReact) _item(context, Icons.reply_rounded, 'Répondre', MessageAction.reply),
+                  if (!msg.deleted && !msg.pending)
+                    _item(context, Icons.forward_outlined, 'Renvoyer via…', MessageAction.resend),
                   if (msg.msgtype == 'm.text' && !msg.deleted) _item(context, Icons.copy_rounded, 'Copier', MessageAction.copy),
                   if (msg.mine && canReact)
                     _item(context, Icons.delete_outline, 'Supprimer', MessageAction.delete, color: scheme.error),
@@ -158,4 +164,65 @@ class _ActionsSheetState extends State<_ActionsSheet> {
       onTap: () => Navigator.pop(context, a),
     );
   }
+}
+
+
+/// « Renvoyer via… » : les réseaux de la personne d'abord (ses identités), ou en ajouter une.
+Future<void> resendVia(BuildContext context, Contact c, Msg msg, {required String Function(RoomInfo) roomLabel}) async {
+  final others = c.rooms.where((r) => r.id != msg.roomId).toList();
+  final same = store.rooms[msg.roomId];
+  final picked = await showModalBottomSheet<Object>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: Text('Renvoyer via…', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+        ),
+        for (final r in others)
+          ListTile(
+            leading: CircleAvatar(
+                backgroundColor: (store.networkOf(r) ?? Network.matrix).color,
+                child: Icon((store.networkOf(r) ?? Network.matrix).icon, color: Colors.white)),
+            title: Text(roomLabel(r)),
+            onTap: () => Navigator.pop(ctx, r),
+          ),
+        if (msg.failed && same != null)
+          ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.refresh)),
+            title: Text('Réessayer par ${(store.networkOf(same) ?? Network.matrix).label}'),
+            onTap: () => Navigator.pop(ctx, same),
+          ),
+        if (!c.rooms.any(store.isGroup))
+          ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.person_add_alt_1_outlined)),
+            title: const Text('Un autre réseau ou numéro…'),
+            subtitle: const Text('Ajoute une identité à la fiche, puis renvoie'),
+            onTap: () => Navigator.pop(ctx, 'add'),
+          ),
+      ]),
+    ),
+  );
+  if (!context.mounted || picked == null) return;
+  if (picked == 'add') {
+    final before = c.rooms.map((r) => r.id).toSet();
+    await addIdentity(context, c);
+    final fresh = store.contactByKey(c.key) ?? c;
+    final added = fresh.rooms.where((r) => !before.contains(r.id)).firstOrNull;
+    if (added == null) return;
+    await _resendTo(context, msg, added);
+    return;
+  }
+  await _resendTo(context, msg, picked as RoomInfo);
+}
+
+Future<void> _resendTo(BuildContext context, Msg msg, RoomInfo r) async {
+  final net = (store.networkOf(r) ?? Network.matrix).label;
+  if (msg.failed) {
+    await store.retry(msg, via: r);
+  } else {
+    await store.resend(msg, r);
+  }
+  if (context.mounted) toast(context, 'Renvoyé via $net');
 }

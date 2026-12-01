@@ -20,6 +20,7 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onLongPress;
   final VoidCallback? onDoubleTap;
   final VoidCallback? onSwipeReply;
+  final VoidCallback? onResendVia; // message non parti : l'envoyer par un autre réseau
 
   const MessageBubble({
     super.key,
@@ -31,6 +32,7 @@ class MessageBubble extends StatelessWidget {
     this.onLongPress,
     this.onDoubleTap,
     this.onSwipeReply,
+    this.onResendVia,
   });
 
   @override
@@ -161,13 +163,25 @@ class MessageBubble extends StatelessWidget {
             ),
           ),
           if (msg.failed)
-            InkWell(
-              onTap: () => store.retry(msg),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                child: Text('Non envoyé · Toucher pour réessayer',
-                    style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
-              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Icon(Icons.error_outline, size: 16, color: Theme.of(context).colorScheme.error),
+                Text('Non envoyé', style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Réessayer'),
+                  onPressed: () => store.retry(msg),
+                ),
+                if (onResendVia != null)
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.swap_horiz, size: 16),
+                    label: const Text('Autre réseau'),
+                    onPressed: onResendVia,
+                  ),
+              ]),
             ),
           if (reactions.isNotEmpty)
             Transform.translate(
