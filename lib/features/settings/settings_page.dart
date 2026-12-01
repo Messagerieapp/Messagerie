@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../auth/recovery.dart';
 import '../notifications/duplicates_page.dart';
+import 'permissions_page.dart';
 
 import '../../core/app.dart';
 import '../../core/models.dart';
@@ -124,6 +125,16 @@ class _SettingsPageState extends State<SettingsPage> {
             ]),
 
             // ---------- Apparence ----------
+            if (Notifications.isAndroid) ...[
+              const SizedBox(height: 8),
+              _Group(children: [
+                _Row(
+                  leading: const _Icon(Icons.verified_user_outlined, Color(0xFF34C759)),
+                  title: 'Autorisations requises pour ta messagerie unifiée',
+                  onTap: () => _push(const PermissionsPage()),
+                ),
+              ]),
+            ],
             const _Header('Apparence'),
             _Group(children: [
               Padding(

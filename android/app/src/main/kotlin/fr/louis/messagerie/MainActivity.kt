@@ -52,6 +52,31 @@ class MainActivity : FlutterActivity() {
                     SnapListener.setAutoClear(this, call.argument<List<String>>("packages") ?: emptyList())
                     result.success(true)
                 }
+                // écran « Autorisations » : état de chaque autorisation utile
+                "permStatus" -> {
+                    fun granted(p: String) = checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+                    val nm = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
+                    val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
+                    result.success(mapOf(
+                        "notifications" to nm.areNotificationsEnabled(),
+                        "contacts" to granted(android.Manifest.permission.READ_CONTACTS),
+                        "mic" to granted(android.Manifest.permission.RECORD_AUDIO),
+                        "camera" to granted(android.Manifest.permission.CAMERA),
+                        "battery" to pm.isIgnoringBatteryOptimizations(packageName),
+                        "listener" to flat.contains(ComponentName(this, SnapListener::class.java).flattenToString()),
+                        "restricted" to restricted(),
+                        "sdk" to Build.VERSION.SDK_INT
+                    ))
+                }
+                "openBattery" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    result.success(true)
+                }
                 "drain" -> result.success(SnapListener.drain(this))
                 "reply" -> {
                     val conv = call.argument<String>("conversation") ?: ""
