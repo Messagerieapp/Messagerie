@@ -9,6 +9,9 @@ import '../common/widgets.dart';
 import '../contacts/blocked_page.dart';
 import '../contacts/device_contacts.dart';
 import '../focus/focus.dart';
+import '../help/guide_page.dart';
+import '../tidy/regroup_page.dart';
+import '../tidy/tidy_page.dart';
 import '../media/save.dart';
 import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
@@ -346,6 +349,15 @@ class _SettingsPageState extends State<SettingsPage> {
             // ---------- Plus ----------
             const _Header('Plus'),
             _Group(children: [
+              _Row(leading: const _Icon(Icons.help_outline, Color(0xFF007AFF)), title: 'Guide', onTap: () => _push(const GuidePage())),
+              _Row(
+                  leading: const _Icon(Icons.group_add_outlined, Color(0xFFAF52DE)),
+                  title: 'Regrouper mes contacts',
+                  onTap: () => _push(const RegroupPage())),
+              _Row(
+                  leading: const _Icon(Icons.cleaning_services_outlined, Color(0xFFFF3B30)),
+                  title: 'Faire le tri',
+                  onTap: () => _push(const TidyPage())),
               _Row(
                 leading: const _Icon(Icons.gif_box_outlined, Color(0xFFFF9500)),
                 title: 'GIF',

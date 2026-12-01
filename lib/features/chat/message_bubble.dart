@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../media/images.dart';
+import '../media/save.dart';
 import '../media/voice.dart';
 
 class MessageBubble extends StatelessWidget {
@@ -54,6 +56,17 @@ class MessageBubble extends StatelessWidget {
       );
     } else if (msg.isAudio && msg.mxc != null && !msg.deleted) {
       content = VoicePlayer(msg: msg, color: accent, textColor: fg);
+    } else if ((msg.msgtype == 'm.file' || msg.msgtype == 'm.video') && msg.mxc != null && !msg.deleted) {
+      final name = msg.body.replaceFirst(RegExp(r'^(📎|🎬)\s*'), '');
+      content = InkWell(
+        onTap: kIsWeb ? null : () => saveMedia(context, msg.mxc!, name.contains('.') ? name : '$name.mp4'),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(msg.msgtype == 'm.video' ? Icons.movie_outlined : Icons.insert_drive_file_outlined, color: fg),
+          const SizedBox(width: 8),
+          Flexible(child: Text(name, style: TextStyle(color: fg, fontSize: 15.5, fontWeight: FontWeight.w500))),
+          if (!kIsWeb) ...[const SizedBox(width: 8), Icon(Icons.download_rounded, size: 18, color: fg.withValues(alpha: 0.8))],
+        ]),
+      );
     } else if (msg.pending && msg.isImage) {
       content = Row(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: fg)),

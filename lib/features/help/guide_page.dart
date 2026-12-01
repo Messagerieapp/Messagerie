@@ -1,0 +1,93 @@
+import 'package:flutter/material.dart';
+
+/// Guide d'utilisation : jamais imposé au lancement, toujours à portée (menu ⋮ et Réglages → Guide).
+class GuidePage extends StatelessWidget {
+  const GuidePage({super.key});
+
+  static const _topics = <(IconData, Color, String, List<String>)>[
+    (Icons.forum_outlined, Color(0xFF34C759), 'L\'essentiel', [
+      'Toutes tes messageries sont dans une seule liste. Les petits ronds de couleur sous la photo indiquent les réseaux de la personne (vert WhatsApp, bleu Messenger, gris SMS, rose Instagram).',
+      'Les filtres en haut (Tout, WhatsApp…) n\'affichent qu\'un réseau.',
+      'Touche une conversation pour l\'ouvrir. Tous les messages de la personne, tous réseaux confondus, sont au même endroit.',
+    ]),
+    (Icons.send_outlined, Color(0xFF007AFF), 'Écrire et répondre', [
+      'Sous la zone de saisie, choisis le réseau qui enverra ton message.',
+      'Appui long sur un message : réagir, répondre, copier ou supprimer.',
+      'Le « + » à gauche envoie une photo ou un fichier, y compris depuis Google Drive.',
+      'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',
+    ]),
+    (Icons.merge_type, Color(0xFFAF52DE), 'Regrouper une personne', [
+      'Menu ⋮ → Regrouper mes contacts : l\'appli retrouve les personnes présentes sur plusieurs messageries (même numéro, même nom). Vérifie, puis touche « Regrouper ».',
+      'Un doublon pas détecté ? « Choisir moi-même dans la liste », puis coche les conversations à réunir.',
+      'Pour séparer : ouvre la fiche, touche « Modifier », puis « Séparer » sur l\'identité.',
+    ]),
+    (Icons.badge_outlined, Color(0xFF5856D6), 'Fiches contact', [
+      'Dans une conversation, touche le nom en haut pour ouvrir la fiche : numéros, e-mails, anniversaire, réseaux, lien vers le profil.',
+      'Pour changer quoi que ce soit, touche d\'abord « Modifier ». Rien ne s\'efface par erreur.',
+      'Un numéro ou un e-mail ne peut appartenir qu\'à une seule fiche.',
+      'Les fiches sont complétées avec les contacts de ton téléphone (Google, SIM).',
+    ]),
+    (Icons.work_outline, Color(0xFFFF9500), 'Pro / perso', [
+      'Sur une fiche, marque un numéro ou un réseau « Pro ».',
+      'La mallette en haut de la liste choisit le mode : Tout voir, Automatique (le pro se coupe hors de tes horaires), Off travail, Totalement off.',
+      '« Toujours me prévenir » sur une fiche : cette personne passe même en Off travail (ton directeur, par exemple).',
+      'Écrire à un contact pro hors horaires : l\'appli te propose de programmer pour 8h00, de mettre en attente ou d\'envoyer quand même.',
+    ]),
+    (Icons.call_outlined, Color(0xFF34C759), 'Appeler', [
+      'Le combiné en haut d\'une conversation appelle le numéro de la fiche. S\'il y a plusieurs choix, un menu s\'ouvre.',
+    ]),
+    (Icons.cleaning_services_outlined, Color(0xFFFF3B30), 'Faire le tri', [
+      'Menu ⋮ → Faire le tri : vieilles conversations, numéros bizarres, autres alphabets, autres langues, contacts jamais utilisés.',
+      'Tout part dans la corbeille (menu ⋮ → Corbeille), d\'où tu peux tout récupérer.',
+      'Supprimer un contact du téléphone demande toujours une confirmation, car il disparaît aussi de Google.',
+    ]),
+    (Icons.settings_outlined, Color(0xFF8E8E93), 'Réglages', [
+      'Touche ta photo en haut à gauche : couleurs, réseaux, horaires pro, stockage, notifications.',
+      'Mes réseaux : connecter ou reconnecter WhatsApp, Messenger, SMS, Instagram.',
+    ]),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: scheme.surfaceContainerLowest,
+      appBar: AppBar(title: const Text('Guide'), backgroundColor: scheme.surfaceContainerLowest),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
+        for (final (icon, color, title, lines) in _topics)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(14)),
+            clipBehavior: Clip.antiAlias,
+            child: Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                leading: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
+                  child: Icon(icon, color: Colors.white, size: 19),
+                ),
+                title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final l in lines)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 7, right: 10),
+                          child: Container(width: 5, height: 5, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                        ),
+                        Expanded(child: Text(l, style: const TextStyle(fontSize: 15, height: 1.35))),
+                      ]),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}

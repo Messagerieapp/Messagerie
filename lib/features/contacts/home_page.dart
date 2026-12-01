@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../help/guide_page.dart';
+import '../tidy/regroup_page.dart';
+import '../tidy/tidy_page.dart';
 import '../../core/app.dart';
 import '../chat/conversation.dart';
 import '../common/widgets.dart';
@@ -146,7 +149,15 @@ class _HomePageState extends State<HomePage> {
           onSelected: (v) {
             switch (v) {
               case 'merge':
-                setState(() => _picking = true);
+                Navigator.of(context)
+                    .push<String>(MaterialPageRoute(builder: (_) => const RegroupPage()))
+                    .then((r) {
+                  if (r == 'manual' && mounted) setState(() => _picking = true);
+                });
+              case 'tidy':
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TidyPage()));
+              case 'guide':
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuidePage()));
               case 'trash':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrashPage(onOpen: _open)));
               case 'settings':
@@ -157,7 +168,12 @@ class _HomePageState extends State<HomePage> {
             const PopupMenuItem(
               value: 'merge',
               child: ListTile(
-                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.group_add_outlined), title: Text('Regrouper des contacts')),
+                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.group_add_outlined), title: Text('Regrouper mes contacts')),
+            ),
+            const PopupMenuItem(
+              value: 'tidy',
+              child: ListTile(
+                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.cleaning_services_outlined), title: Text('Faire le tri')),
             ),
             PopupMenuItem(
               value: 'trash',
@@ -170,6 +186,11 @@ class _HomePageState extends State<HomePage> {
               value: 'settings',
               child: ListTile(
                   contentPadding: EdgeInsets.zero, leading: Icon(Icons.settings_outlined), title: Text('Réglages')),
+            ),
+            const PopupMenuItem(
+              value: 'guide',
+              child: ListTile(
+                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.help_outline), title: Text('Guide')),
             ),
           ],
         ),

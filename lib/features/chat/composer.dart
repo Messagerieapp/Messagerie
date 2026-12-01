@@ -7,6 +7,7 @@ import '../common/widgets.dart';
 import '../emoji/emoji_panel.dart';
 import '../focus/focus.dart';
 import '../gifs/gif_panel.dart';
+import '../media/files.dart';
 import '../media/images.dart';
 import '../media/voice.dart';
 import '../settings/settings_page.dart';
@@ -189,9 +190,9 @@ class ComposerState extends State<Composer> {
           const SizedBox(height: 4),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             IconButton(
-              tooltip: 'Photo',
-              onPressed: _recording ? null : () => pickAndSendImage(context, widget.sendRoom, replyTo: _replyId).then((_) => widget.onCancelReply()),
-              icon: const Icon(Icons.add_photo_alternate_outlined),
+              tooltip: 'Photo ou fichier',
+              onPressed: _recording ? null : () => showAttachMenu(context, widget.sendRoom, replyTo: _replyId).then((_) => widget.onCancelReply()),
+              icon: const Icon(Icons.add_circle_outline),
               color: color,
             ),
             Expanded(

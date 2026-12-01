@@ -97,6 +97,18 @@ class DeviceContacts {
     return store.importCards(updates);
   }
 
+  /// Supprime des contacts du téléphone (et donc de Google Contacts). Retourne le nombre supprimé.
+  static Future<int> deleteFromPhone(List<String> ids) async {
+    if (!available || ids.isEmpty) return 0;
+    try {
+      await fc.FlutterContacts.deleteAll(ids);
+      unlinked.removeWhere((c) => ids.contains(c.id));
+      return ids.length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// Fiche Messagerie à partir d'un contact du téléphone.
   static Map<String, dynamic> cardFrom(fc.Contact d) {
     final birthday = d.events.where((e) => e.label.label == fc.EventLabel.birthday).firstOrNull;

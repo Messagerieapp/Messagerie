@@ -885,6 +885,22 @@ class AppStore extends ChangeNotifier {
     });
   }
 
+  /// Envoie un fichier quelconque (PDF, document, fichier Drive…).
+  Future<void> sendFile(RoomInfo room, Uint8List bytes, String mime, String filename, {String? replyTo}) async {
+    final txn = MatrixApi.txnId();
+    final local = _localEcho(room, '📎 $filename', 'm.file', txn, replyTo: replyTo);
+    await _sendWithEcho(room, local, () async {
+      final mxc = await api!.upload(bytes, mime, filename);
+      return _withReply({
+        'msgtype': 'm.file',
+        'body': filename,
+        'filename': filename,
+        'url': mxc,
+        'info': {'mimetype': mime, 'size': bytes.length},
+      }, replyTo);
+    });
+  }
+
   Future<void> sendVoice(RoomInfo room, Uint8List bytes, String mime, int durationMs, {String? replyTo}) async {
     final txn = MatrixApi.txnId();
     final ext = mime.contains('ogg') ? 'ogg' : 'm4a';
@@ -1028,8 +1044,57 @@ class AppStore extends ChangeNotifier {
     for (final r in c.rooms) {
       final n = roomName(r);
       if (phoneKey(n) != null) add(n);
+      // WhatsApp : le numéro est dans l'identifiant de la personne (@whatsapp_33612345678:serveur)
+      if (networkOf(r) == Network.whatsapp && !isGroup(r)) {
+        for (final u in _otherPeople(r)) {
+          final m = RegExp(r'^@whatsapp_(\d{8,15})(?::|$)').firstMatch(u);
+          if (m != null) add('+${m.group(1)}');
+        }
+      }
     }
     return out;
+  }
+
+  // ---------- Analyse (regroupement, tri) ----------
+
+  bool isDismissed(String id) => data.dismissed.contains(id);
+
+  Future<void> dismissAll(Iterable<String> ids) async {
+    for (final id in ids) {
+      if (!data.dismissed.contains(id)) data.dismissed.add(id);
+    }
+    await _saveContactsData();
+  }
+
+  /// Charge un peu plus d'historique dans chaque conversation, pour mieux analyser (langue, alphabet).
+  Future<void> deepScan({void Function(int done, int total)? progress}) async {
+    final todo = rooms.values.where((r) => r.hasMoreHistory && !r.loadingHistory && r.timeline.length < 40).toList();
+    var done = 0;
+    progress?.call(0, todo.length);
+    for (var i = 0; i < todo.length; i += 4) {
+      await Future.wait([
+        for (final r in todo.skip(i).take(4)) _loadRoomHistory(r),
+      ]);
+      done = (i + 4).clamp(0, todo.length);
+      progress?.call(done, todo.length);
+    }
+    notifyListeners();
+  }
+
+  /// Plusieurs conversations à mettre à la corbeille d'un coup (réversible).
+  Future<void> trashAll(Iterable<String> keys) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final k in keys) {
+      data.trash[k] = now;
+    }
+    await _saveContactsData();
+  }
+
+  Future<void> restoreAll(Iterable<String> keys) async {
+    for (final k in keys) {
+      data.trash.remove(k);
+    }
+    await _saveContactsData();
   }
 
   /// Qui possède déjà cet identifiant (numéro, e-mail) ? Un identifiant n'appartient qu'à une seule fiche.
