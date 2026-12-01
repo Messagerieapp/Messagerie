@@ -225,6 +225,12 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     final logins = _logins[b.id];
     final unavailable = _unavailable[b.id] == true;
     final connected = logins != null && logins.isNotEmpty;
+    bool loginOk(Map l) {
+      final st = (l['state'] as Map?)?['state_event']?.toString() ?? '';
+      return st.isEmpty || st == 'CONNECTED' || st == 'CONNECTING' || st == 'BACKFILLING';
+    }
+    // compte présent mais déconnecté (ex. SMS après un redémarrage) : bouton bien visible
+    final broken = connected && !logins.any(loginOk);
     String subtitle;
     if (logins == null) {
       subtitle = 'Vérification…';
@@ -247,7 +253,12 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
       subtitle: Text(subtitle),
       trailing: logins == null || unavailable
           ? null
-          : connected
+          : broken
+              ? FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.orange),
+                  onPressed: () => _connect(b),
+                  child: const Text('Reconnecter'))
+              : connected
               ? PopupMenuButton<String>(
                   icon: const Icon(Icons.check_circle, color: Colors.green),
                   onSelected: (v) => v == 'add' ? _connect(b) : _disconnect(b, logins.first),
