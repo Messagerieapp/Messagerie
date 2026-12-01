@@ -185,11 +185,6 @@ class _HomePageState extends State<HomePage> {
             }),
           )),
         ),
-        IconButton(
-          tooltip: 'Rechercher dans tous les messages',
-          icon: const Icon(Icons.manage_search_rounded),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SearchPage(onOpen: _open))),
-        ),
         PopupMenuButton<String>(
           tooltip: 'Plus',
           onSelected: (v) {
@@ -313,7 +308,7 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
         child: TextField(
           decoration: InputDecoration(
-            hintText: 'Rechercher un contact',
+            hintText: 'Rechercher (contacts, messages, e-mails)',
             prefixIcon: const Icon(Icons.search),
             filled: true,
             fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
@@ -370,7 +365,7 @@ class _HomePageState extends State<HomePage> {
             ])
           : CustomScrollView(slivers: [
               SliverList(delegate: SliverChildListDelegate(header)),
-              if (contacts.isEmpty)
+              if (contacts.isEmpty && _query.trim().isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
@@ -403,6 +398,9 @@ class _HomePageState extends State<HomePage> {
                     );
                   },
                 ),
+              // recherche unique : sous les contacts, les messages puis les e-mails
+              if (_query.trim().length >= 2 && !_picking)
+                SliverToBoxAdapter(child: GlobalSearchResults(query: _query, network: _filter, onOpen: _open)),
             ]),
     );
   }

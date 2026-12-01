@@ -6,6 +6,19 @@ import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import 'mail_service.dart';
 
+/// Recherche dans toutes les boîtes reliées (pour la recherche unique de l'accueil).
+Future<List<MailItem>> searchAllMail(String query, {int perBox = 15}) async {
+  if (!MailService.supported) return const [];
+  final results = await Future.wait(_accounts().map((a) async {
+    try {
+      return await MailService.inbox(a, query: query, count: perBox);
+    } catch (_) {
+      return <MailItem>[];
+    }
+  }));
+  return [for (final r in results) ...r]..sort((x, y) => y.date.compareTo(x.date));
+}
+
 List<MailAccount> _accounts() => [for (final m in store.mailAccounts) MailAccount.fromJson(m)];
 
 MailAccount? _account([String? email]) {
