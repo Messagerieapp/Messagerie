@@ -17,6 +17,7 @@ class GuidePage extends StatelessWidget {
       'Un lien vidéo (YouTube, TikTok, Facebook…) s\'affiche en miniature : touche-la pour ouvrir la vidéo.',
       'Le « + » à gauche envoie une photo ou un fichier, y compris depuis Google Drive.',
       'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',
+      'Appui long sur le bouton Envoyer : « Programmer l\'envoi » (dans 1 heure, demain 8h00, ou jour et heure au choix). Le message part du serveur, même téléphone éteint. Touche-le au-dessus de la zone d\'écriture pour le modifier.',
     ]),
     (Icons.merge_type, Color(0xFFAF52DE), 'Regrouper une personne', [
       'Menu ⋮ → Regrouper mes contacts : l\'appli retrouve les personnes présentes sur plusieurs messageries (même numéro, même nom). Vérifie, puis touche « Regrouper ».',

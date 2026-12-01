@@ -1262,6 +1262,13 @@ class AppStore extends ChangeNotifier {
     await _saveOutbox();
   }
 
+  Future<void> updateOutbox(OutboxItem item, {required String text, DateTime? at}) async {
+    final i = outbox.items.indexWhere((x) => x.id == item.id);
+    if (i < 0) return; // déjà parti
+    outbox.items[i] = OutboxItem(id: item.id, roomId: item.roomId, text: text, at: at?.millisecondsSinceEpoch, replyTo: item.replyTo);
+    await _saveOutbox();
+  }
+
   Future<void> cancelOutbox(OutboxItem item) async {
     outbox.items.removeWhere((x) => x.id == item.id);
     await _saveOutbox();
@@ -1337,7 +1344,8 @@ class AppStore extends ChangeNotifier {
     }
     if (_sendingDue) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final due = outbox.items.where((x) => x.at != null && x.at! <= now).toList();
+    // le serveur envoie à l'heure (même téléphone éteint) ; l'appli ne prend le relais qu'après 1 minute
+    final due = outbox.items.where((x) => x.at != null && x.at! <= now - 60000).toList();
     if (due.isEmpty) return;
     _sendingDue = true;
     try {

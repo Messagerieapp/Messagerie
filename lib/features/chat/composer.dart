@@ -11,6 +11,7 @@ import '../media/files.dart';
 import '../media/voice.dart';
 import '../settings/settings_page.dart';
 import '../snapchat/snap.dart';
+import 'schedule.dart';
 
 enum _Panel { none, emoji, gif }
 
@@ -122,6 +123,50 @@ class ComposerState extends State<Composer> {
       return;
     }
     await store.sendText(room, t, replyTo: reply);
+  }
+
+  /// Appui long sur Envoyer : programmer l'envoi, ou changer de réseau.
+  Future<void> _sendOptions() async {
+    final multi = widget.contact.rooms.length > 1;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.schedule_send),
+            title: const Text('Programmer l\'envoi'),
+            subtitle: const Text('Choisis le jour et l\'heure'),
+            onTap: () => Navigator.pop(ctx, 'schedule'),
+          ),
+          if (multi)
+            ListTile(
+              leading: const Icon(Icons.swap_horiz),
+              title: const Text('Envoyer par un autre réseau'),
+              onTap: () => Navigator.pop(ctx, 'network'),
+            ),
+        ]),
+      ),
+    );
+    if (v == 'network') return _chooseNetwork();
+    if (v == 'schedule') return _schedule();
+  }
+
+  Future<void> _schedule() async {
+    final t = _text.text.trim();
+    if (t.isEmpty) return;
+    final room = widget.sendRoom;
+    if (store.networkOf(room) == Network.snapchat) {
+      toast(context, 'Snapchat ne permet pas les messages programmés');
+      return;
+    }
+    final at = await pickScheduleTime(context);
+    if (at == null || !mounted) return;
+    final reply = _replyId;
+    _text.clear();
+    widget.onCancelReply();
+    await store.scheduleText(room, t, at: at, replyTo: reply);
+    if (mounted) toast(context, 'Programmé ${_when(at)} à ${at.hour}h${at.minute.toString().padLeft(2, '0')}');
   }
 
   Future<void> _chooseNetwork() async {
@@ -260,15 +305,13 @@ class ComposerState extends State<Composer> {
               )
             else if (hasText || !canVoice)
               GestureDetector(
-                onLongPress: _chooseNetwork,
-                onSecondaryTap: _chooseNetwork,
+                onLongPress: _sendOptions,
+                onSecondaryTap: _sendOptions,
                 child: IconButton.filled(
                   style: IconButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
                   onPressed: _sendText,
                   icon: const Icon(Icons.send_rounded),
-                  tooltip: widget.contact.rooms.length > 1
-                      ? 'Envoyer par ${sendNet.label} (appui long : changer de réseau)'
-                      : 'Envoyer par ${sendNet.label}',
+                  tooltip: 'Envoyer par ${sendNet.label} (appui long : programmer${widget.contact.rooms.length > 1 ? ', changer de réseau' : ''})',
                 ),
               )
             else
@@ -370,7 +413,9 @@ class _OutboxRow extends StatelessWidget {
         color: Theme.of(context).colorScheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Row(children: [
+      child: InkWell(
+        onTap: () => editOutbox(context, item),
+        child: Row(children: [
         Icon(at == null ? Icons.inbox_outlined : Icons.schedule_send, size: 18, color: color),
         const SizedBox(width: 8),
         Expanded(
@@ -382,6 +427,7 @@ class _OutboxRow extends StatelessWidget {
         TextButton(onPressed: () => store.sendOutboxNow(item), child: const Text('Envoyer')),
         IconButton(tooltip: 'Annuler', icon: const Icon(Icons.close, size: 18), onPressed: () => store.cancelOutbox(item)),
       ]),
+      ),
     );
   }
 }

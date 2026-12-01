@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app.dart';
 import 'features/auth/login_page.dart';
@@ -71,6 +72,10 @@ class _MessagerieAppState extends State<MessagerieApp> {
       builder: (context, _) => MaterialApp(
       title: 'Messagerie',
       debugShowCheckedModeBanner: false,
+      // calendriers, horloges et menus système en français
+      locale: const Locale('fr', 'FR'),
+      supportedLocales: const [Locale('fr', 'FR'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
       themeMode: store.settings.flutterThemeMode,
