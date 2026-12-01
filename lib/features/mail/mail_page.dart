@@ -6,10 +6,12 @@ import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import 'mail_service.dart';
 
-MailAccount? _account() {
-  final m = store.mailConfig;
-  if (m == null) return null;
-  return MailAccount('${m['email']}', '${m['password'] ?? ''}');
+List<MailAccount> _accounts() => [for (final m in store.mailAccounts) MailAccount.fromJson(m)];
+
+MailAccount? _account([String? email]) {
+  final all = _accounts();
+  if (all.isEmpty) return null;
+  return all.where((a) => a.email == email).firstOrNull ?? all.first;
 }
 
 String _date(DateTime d) {
@@ -71,17 +73,29 @@ class _MailPageState extends State<MailPage> {
   }
 
   Future<void> _load() async {
-    final a = _account();
-    if (a == null) return;
+    final all = _accounts();
+    if (all.isEmpty) return;
     setState(() => _error = null);
-    try {
-      final items = await MailService.inbox(a, query: _query);
-      if (mounted) setState(() => _items = items);
-    } catch (e) {
-      if (mounted) {
-        setState(() => _error = 'Connexion à Gmail impossible. Vérifie ta connexion, ou relie de nouveau ta boîte (Réglages → E-mail).');
+    final failed = <String>[];
+    final results = await Future.wait(all.map((a) async {
+      try {
+        return await MailService.inbox(a, query: _query);
+      } catch (_) {
+        failed.add(a.label);
+        return <MailItem>[];
       }
-    }
+    }));
+    if (!mounted) return;
+    final items = [for (final r in results) ...r]..sort((x, y) => y.date.compareTo(x.date));
+    setState(() {
+      _items = items;
+      // « tout marche sauf X » : on affiche ce qui a répondu, et on dit ce qui manque
+      _error = failed.isEmpty
+          ? null
+          : failed.length == all.length
+              ? 'Connexion impossible. Vérifie ta connexion, ou relie de nouveau ta boîte (Réglages → E-mail).'
+              : 'Boîte ${failed.join(', ')} injoignable pour l\'instant.';
+    });
   }
 
   @override
@@ -122,13 +136,18 @@ class _MailPageState extends State<MailPage> {
               ),
             ),
           ),
-          if (_error != null)
+          if (_error != null && (_items?.isEmpty ?? true))
             _Info(icon: Icons.cloud_off, text: _error!)
           else if (_items == null)
             const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
           else if (_items!.isEmpty)
             const _Info(icon: Icons.inbox_outlined, text: 'Aucun e-mail.')
-          else
+          else ...[
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Text(_error!, style: TextStyle(color: scheme.error, fontSize: 13)),
+              ),
             for (final m in _items!)
               ListTile(
                 leading: PlainAvatar(name: m.fromName, radius: 20),
@@ -141,14 +160,32 @@ class _MailPageState extends State<MailPage> {
                   ),
                   Text(_date(m.date), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
                 ]),
-                subtitle: Text(m.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                    _accounts().length > 1 ? '${m.subject} · ${_account(m.account)?.label ?? ''}' : m.subject,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MailReadPage(item: m))),
               ),
+          ],
         ]),
       );
     }
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(title: Text(title), actions: [
+        if (MailService.supported && _account() != null)
+          IconButton(
+            tooltip: 'Mes boîtes mail',
+            icon: const Icon(Icons.manage_accounts_outlined),
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const MailAccountsPage()))
+                .then((_) {
+              if (mounted) {
+                setState(() => _items = null);
+                _load();
+              }
+            }),
+          ),
+      ]),
       body: body,
       floatingActionButton: MailService.supported && _account() != null
           ? FloatingActionButton.extended(
@@ -177,7 +214,7 @@ class _Info extends StatelessWidget {
       );
 }
 
-/// Relier Gmail en 3 étapes, sans quitter l'appli plus que nécessaire.
+/// Relier une boîte mail : Gmail, La Poste, Orange, Free, SFR, Yahoo, iCloud… ou n'importe quelle autre.
 class MailSetup extends StatefulWidget {
   final VoidCallback onDone;
   const MailSetup({super.key, required this.onDone});
@@ -188,14 +225,26 @@ class MailSetup extends StatefulWidget {
 class _MailSetupState extends State<MailSetup> {
   final _email = TextEditingController();
   final _pw = TextEditingController();
+  String _provider = 'gmail';
   bool _busy = false;
   String? _error;
 
+  MailPreset? get _preset => mailPresets.where((p) => p.id == _provider).firstOrNull;
+
+  @override
+  void initState() {
+    super.initState();
+    _email.addListener(() {
+      final p = presetFor(_email.text);
+      if (p != null && p.id != _provider) setState(() => _provider = p.id);
+    });
+  }
+
   Future<void> _connect() async {
     final email = _email.text.trim();
-    final pw = _pw.text.replaceAll(' ', '');
-    if (!email.contains('@') || pw.length < 16) {
-      setState(() => _error = 'Saisis ton adresse Gmail et le code de 16 lettres.');
+    final pw = _provider == 'gmail' ? _pw.text.replaceAll(' ', '') : _pw.text;
+    if (!email.contains('@') || pw.isEmpty) {
+      setState(() => _error = 'Saisis ton adresse et ton mot de passe.');
       return;
     }
     setState(() {
@@ -203,12 +252,18 @@ class _MailSetupState extends State<MailSetup> {
       _error = null;
     });
     try {
-      await MailService.check(MailAccount(email, pw));
-      await store.setMailConfig(email, pw);
+      final preset = presetFor(email) ?? _preset;
+      final a = preset != null && _provider != 'other' ? preset.account(email, pw) : await MailService.discover(email, pw);
+      if (a == null) throw Exception('réglages introuvables');
+      await MailService.check(a);
+      final list = store.mailAccounts.where((m) => m['email'] != email).toList()..add(a.toJson());
+      await store.setMailAccounts(list);
       widget.onDone();
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Google a refusé. Vérifie l\'adresse et recopie le code (sans les espaces).');
+        setState(() => _error = _preset?.appPasswordUrl != null
+            ? 'Connexion refusée. Vérifie l\'adresse et recopie le code d\'application.'
+            : 'Connexion refusée. Vérifie l\'adresse et le mot de passe.');
       }
     }
     if (mounted) setState(() => _busy = false);
@@ -230,50 +285,138 @@ class _MailSetupState extends State<MailSetup> {
 
   @override
   Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final p = _preset;
+    final outlook = _provider == 'outlook';
     return ListView(padding: const EdgeInsets.all(20), children: [
-      const Text('Relier ta boîte Gmail', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 6),
-      Text('Une seule fois, en 2 minutes. Ton vrai mot de passe Google n\'est jamais demandé.',
-          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      const SizedBox(height: 20),
-      _step(
-        1,
-        'Ouvre la page Google « Mots de passe des applications ». Si Google le demande, active d\'abord la validation en deux étapes.',
-        FilledButton.tonalIcon(
-          onPressed: () => openUrl(context, Uri.parse('https://myaccount.google.com/apppasswords')),
-          icon: const Icon(Icons.open_in_new, size: 18),
-          label: const Text('Ouvrir la page Google'),
+      const Text('Relier une boîte mail', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 12),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final x in mailPresets)
+          ChoiceChip(label: Text(x.label), selected: _provider == x.id, onSelected: (_) => setState(() => _provider = x.id)),
+        ChoiceChip(label: const Text('Outlook / Hotmail'), selected: outlook, onSelected: (_) => setState(() => _provider = 'outlook')),
+        ChoiceChip(label: const Text('Autre'), selected: _provider == 'other', onSelected: (_) => setState(() => _provider = 'other')),
+      ]),
+      const SizedBox(height: 18),
+      if (outlook) ...[
+        const Text(
+            'Microsoft n\'autorise plus les applis comme Messagerie à lire Outlook avec un simple mot de passe. '
+            'Le plus simple : faire suivre tes e-mails Outlook vers ta boîte Gmail. Ils arrivent alors ici, avec les autres.',
+            style: TextStyle(fontSize: 15, height: 1.35)),
+        const SizedBox(height: 14),
+        _step(1, 'Ouvre les réglages de transfert d\'Outlook (connecte-toi si besoin).',
+            FilledButton.tonalIcon(
+              onPressed: () => openUrl(context, Uri.parse('https://outlook.live.com/mail/0/options/mail/forwarding')),
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: const Text('Ouvrir Outlook'),
+            )),
+        _step(2, 'Active « Activer le transfert », écris ton adresse Gmail, coche « Conserver une copie », puis Enregistrer.'),
+      ] else ...[
+        if (p?.appPasswordUrl != null) ...[
+          _step(
+            1,
+            p!.id == 'gmail'
+                ? 'Ouvre la page Google « Mots de passe des applications » (active la validation en deux étapes si Google le demande).'
+                : 'Ouvre la page sécurité de ${p.label} et crée un « mot de passe d\'application ».',
+            FilledButton.tonalIcon(
+              onPressed: () => openUrl(context, Uri.parse(p.appPasswordUrl!)),
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: Text('Ouvrir la page ${p.label}'),
+            ),
+          ),
+          _step(2, 'Nomme-le « Messagerie », copie le code, puis reviens ici et colle-le.'),
+        ] else
+          Text(
+              _provider == 'other'
+                  ? 'Ton adresse et ton mot de passe : l\'appli trouve les réglages toute seule.'
+                  : 'Ton adresse ${p?.label ?? ''} et ton mot de passe habituel, c\'est tout.',
+              style: TextStyle(color: muted)),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          decoration: const InputDecoration(labelText: 'Adresse e-mail', border: OutlineInputBorder()),
         ),
-      ),
-      _step(2, 'Donne-lui le nom « Messagerie », touche « Créer », puis copie le code de 16 lettres.'),
-      _step(3, 'Reviens ici, colle le code et touche « Relier ».'),
-      TextField(
-        controller: _email,
-        keyboardType: TextInputType.emailAddress,
-        autofillHints: const [AutofillHints.email],
-        decoration: const InputDecoration(labelText: 'Adresse Gmail', border: OutlineInputBorder()),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        controller: _pw,
-        decoration: const InputDecoration(labelText: 'Code de 16 lettres', border: OutlineInputBorder()),
-      ),
-      if (_error != null) ...[
-        const SizedBox(height: 10),
-        Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _pw,
+          obscureText: p?.appPasswordUrl == null,
+          decoration: InputDecoration(labelText: p?.passwordLabel ?? 'Mot de passe', border: const OutlineInputBorder()),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 10),
+          Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          onPressed: _busy ? null : _connect,
+          child: _busy
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('Relier'),
+        ),
+        const SizedBox(height: 12),
+        Text('Tu peux délier une boîte à tout moment dans Réglages → E-mail.', style: TextStyle(fontSize: 13, color: muted)),
       ],
-      const SizedBox(height: 16),
-      FilledButton(
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-        onPressed: _busy ? null : _connect,
-        child: _busy
-            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Text('Relier'),
-      ),
-      const SizedBox(height: 12),
-      Text('Tu peux couper l\'accès à tout moment sur la même page Google, ou dans Réglages → E-mail.',
-          style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
     ]);
+  }
+}
+
+/// Mes boîtes mail : la liste, en ajouter une, en délier une.
+class MailAccountsPage extends StatefulWidget {
+  const MailAccountsPage({super.key});
+  @override
+  State<MailAccountsPage> createState() => _MailAccountsPageState();
+}
+
+class _MailAccountsPageState extends State<MailAccountsPage> {
+  bool _adding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    store.loadMailConfig().then((_) {
+      if (mounted) setState(() => _adding = store.mailAccounts.isEmpty);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accounts = _accounts();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mes boîtes mail')),
+      body: !MailService.supported
+          ? const _Info(
+              icon: Icons.desktop_windows_outlined,
+              text: 'Les e-mails se relient depuis l\'appli Android ou PC.')
+          : _adding
+              ? MailSetup(onDone: () => setState(() => _adding = false))
+              : ListView(children: [
+                  for (final a in accounts)
+                    ListTile(
+                      leading: const Icon(Icons.mail_outline),
+                      title: Text(a.email),
+                      subtitle: Text(a.label),
+                      trailing: TextButton(
+                        onPressed: () async {
+                          final ok = await confirm(context, 'Délier ${a.email} ?',
+                              'Ses e-mails ne s\'afficheront plus dans Messagerie. Rien n\'est supprimé de ta boîte.',
+                              ok: 'Délier', danger: true);
+                          if (!ok) return;
+                          await store.setMailAccounts(store.mailAccounts.where((m) => m['email'] != a.email).toList());
+                          if (mounted) setState(() {});
+                        },
+                        child: const Text('Délier'),
+                      ),
+                    ),
+                  ListTile(
+                    leading: const Icon(Icons.add_circle_outline),
+                    title: const Text('Ajouter une boîte mail'),
+                    onTap: () => setState(() => _adding = true),
+                  ),
+                ]),
+    );
   }
 }
 
@@ -290,7 +433,7 @@ class _MailReadPageState extends State<MailReadPage> {
   @override
   void initState() {
     super.initState();
-    final a = _account();
+    final a = _account(widget.item.account);
     if (a != null && widget.item.body == null) {
       MailService.open(a, widget.item).then((_) {
         if (mounted) setState(() {});
@@ -373,6 +516,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
   final _body = TextEditingController();
   final List<MailAttachment> _files = [];
   bool _sending = false;
+  late String? _from = _account(widget.replyTo?.account)?.email;
 
   Future<void> _attach() async {
     try {
@@ -388,7 +532,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
   }
 
   Future<void> _send() async {
-    final a = _account();
+    final a = _account(_from);
     final to = _to.text.split(RegExp(r'[,;\s]+')).where((s) => s.contains('@')).toList();
     if (a == null || to.isEmpty) return toast(context, 'Indique au moins une adresse');
     setState(() => _sending = true);
@@ -429,6 +573,13 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
         ],
       ),
       body: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+        if (_accounts().length > 1)
+          DropdownButtonFormField<String>(
+            initialValue: _from,
+            decoration: const InputDecoration(labelText: 'De'),
+            items: [for (final a in _accounts()) DropdownMenuItem(value: a.email, child: Text(a.email))],
+            onChanged: (v) => setState(() => _from = v),
+          ),
         TextField(controller: _to, decoration: const InputDecoration(labelText: 'À'), keyboardType: TextInputType.emailAddress),
         TextField(controller: _subject, decoration: const InputDecoration(labelText: 'Objet')),
         for (final f in _files)

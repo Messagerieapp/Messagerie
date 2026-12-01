@@ -5,12 +5,10 @@ import 'mail_models.dart';
 /// Gmail en IMAP/SMTP avec un mot de passe d'application. Une connexion courte par action : simple et robuste.
 class MailService {
   static const supported = true;
-  static const _imapHost = 'imap.gmail.com';
-  static const _smtpHost = 'smtp.gmail.com';
 
   static Future<T> _imap<T>(MailAccount a, Future<T> Function(ImapClient c) run) async {
     final c = ImapClient(defaultResponseTimeout: const Duration(seconds: 30));
-    await c.connectToServer(_imapHost, 993, isSecure: true);
+    await c.connectToServer(a.imapHost, a.imapPort, isSecure: true);
     try {
       await c.login(a.email, a.password.replaceAll(' ', ''));
       return await run(c);
@@ -21,6 +19,25 @@ class MailService {
       try {
         await c.disconnect();
       } catch (_) {}
+    }
+  }
+
+  /// Fournisseur inconnu : on cherche ses réglages tout seul (autoconfig, DNS).
+  static Future<MailAccount?> discover(String email, String password) async {
+    try {
+      final cfg = await Discover.discover(email);
+      final imap = cfg?.preferredIncomingImapServer;
+      final smtp = cfg?.preferredOutgoingSmtpServer;
+      if (imap == null || smtp == null) return null;
+      return MailAccount(email, password,
+          imapHost: imap.hostname,
+          imapPort: imap.port,
+          smtpHost: smtp.hostname,
+          smtpPort: smtp.port,
+          smtpSsl: smtp.socketType == SocketType.ssl,
+          label: email.split('@').last);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -40,7 +57,8 @@ class MailService {
           final start = (box.messagesExists - count + 1).clamp(1, box.messagesExists);
           seq = MessageSequence.fromRange(start, box.messagesExists);
         } else {
-          final r = await c.searchMessages(searchCriteria: 'X-GM-RAW ${_q(query)}');
+          final gmail = a.imapHost.contains('gmail');
+          final r = await c.searchMessages(searchCriteria: gmail ? 'X-GM-RAW ${_q(query)}' : _imapSearch(query));
           final ids = r.matchingSequence?.toList() ?? const <int>[];
           if (ids.isEmpty) return <MailItem>[];
           seq = MessageSequence.fromIds(ids.reversed.take(count).toList());
@@ -67,13 +85,28 @@ class MailService {
       });
 
   /// « Tous les messages » (nom traduit selon la langue du compte : on le repère par son drapeau \\All).
-  static String? _allPath;
+  static final Map<String, String?> _allPath = {};
   static Future<Mailbox> _selectAllMail(ImapClient c) async {
     try {
-      _allPath ??= (await c.listMailboxes(recursive: true)).where((b) => b.hasFlag(MailboxFlag.all)).firstOrNull?.path;
-      if (_allPath != null) return await c.selectMailboxByPath(_allPath!);
+      final key = c.serverInfo.host;
+      if (!_allPath.containsKey(key)) {
+        _allPath[key] = (await c.listMailboxes(recursive: true)).where((b) => b.hasFlag(MailboxFlag.all)).firstOrNull?.path;
+      }
+      final path = _allPath[key];
+      if (path != null) return await c.selectMailboxByPath(path);
     } catch (_) {}
     return c.selectInbox();
+  }
+
+  /// Recherche IMAP standard (hors Gmail) : « from:x OR to:x » ou texte libre.
+  static String _imapSearch(String q) {
+    final m = RegExp(r'\(from:(\S+) OR to:(\S+)\)\s*(.*)').firstMatch(q);
+    if (m != null) {
+      final rest = m.group(3)!.trim();
+      final base = 'OR FROM ${_q(m.group(1)!)} TO ${_q(m.group(2)!)}';
+      return rest.isEmpty ? base : '$base TEXT ${_q(rest)}';
+    }
+    return 'TEXT ${_q(q)}';
   }
 
   /// Charge le texte (et la liste des pièces jointes) d'un e-mail.
@@ -130,9 +163,12 @@ class MailService {
     }
     final msg = b.buildMimeMessage();
     final s = SmtpClient('messagerie.app');
-    await s.connectToServer(_smtpHost, 465, isSecure: true);
+    await s.connectToServer(a.smtpHost, a.smtpPort, isSecure: a.smtpSsl);
     try {
       await s.ehlo();
+      if (!a.smtpSsl) {
+        await s.startTls();
+      }
       await s.authenticate(a.email, a.password.replaceAll(' ', ''), AuthMechanism.login);
       await s.sendMessage(msg);
     } finally {

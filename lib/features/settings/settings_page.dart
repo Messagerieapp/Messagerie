@@ -195,22 +195,14 @@ class _SettingsPageState extends State<SettingsPage> {
               _Row(leading: const _Icon(Icons.link, Color(0xFF34C759)), title: 'Mes réseaux', onTap: () => _push(const NetworksPage())),
               _Row(
                 leading: const _Icon(Icons.mail_outline, Color(0xFFEA4335)),
-                title: 'E-mail (Gmail)',
-                value: store.mailConfig == null ? 'À relier' : '${store.mailConfig!['email']}',
-                onTap: () => _push(const MailPage()).then((_) => mounted ? setState(() {}) : null),
+                title: 'E-mail',
+                value: store.mailAccounts.isEmpty
+                    ? 'À relier'
+                    : store.mailAccounts.length == 1
+                        ? '${store.mailAccounts.first['email']}'
+                        : '${store.mailAccounts.length} boîtes',
+                onTap: () => _push(const MailAccountsPage()).then((_) => mounted ? setState(() {}) : null),
               ),
-              if (store.mailConfig != null)
-                ListTile(
-                  title: Text('Délier Gmail', style: TextStyle(color: scheme.error)),
-                  onTap: () async {
-                    final ok = await confirm(context, 'Délier Gmail ?',
-                        'Tes e-mails ne s\'afficheront plus dans Messagerie. Pense aussi à supprimer le code « Messagerie » sur la page Google des mots de passe d\'application.',
-                        ok: 'Délier', danger: true);
-                    if (!ok) return;
-                    await store.setMailConfig(null, null);
-                    if (mounted) setState(() {});
-                  },
-                ),
               if (_admin)
                 _Row(
                     leading: const _Icon(Icons.person_add_alt_1, Color(0xFF0A84FF)),

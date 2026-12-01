@@ -4,6 +4,7 @@ import 'mail_models.dart';
 class MailService {
   static const supported = false;
   static Future<void> check(MailAccount a) async => throw UnsupportedError('web');
+  static Future<MailAccount?> discover(String email, String password) async => null;
   static Future<List<MailItem>> inbox(MailAccount a, {int count = 40, String? query}) async => [];
   static Future<MailItem> open(MailAccount a, MailItem m) async => m;
   static Future<void> send(MailAccount a,

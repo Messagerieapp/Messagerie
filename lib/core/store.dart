@@ -185,8 +185,7 @@ class AppStore extends ChangeNotifier {
       if (ev['type'] == AppSettings.type) settings = AppSettings.fromJson(ev['content']);
       if (ev['type'] == Outbox.type) outbox = Outbox.fromJson(ev['content']);
       if (ev['type'] == mailType && ev['content'] is Map) {
-        final m = Map<String, dynamic>.from(ev['content'] as Map);
-        mailConfig = m['email'] is String && (m['email'] as String).isNotEmpty ? m : null;
+        mailConfig = _mailNormalize(Map<String, dynamic>.from(ev['content'] as Map));
       }
     }
     final incoming = <Msg>[];
@@ -685,15 +684,27 @@ class AppStore extends ChangeNotifier {
     if (mailConfig != null || api == null) return mailConfig;
     try {
       final m = await api!.getAccountData(mailType);
-      if (m != null && m['email'] is String && (m['email'] as String).isNotEmpty) mailConfig = m;
+      if (m != null) mailConfig = _mailNormalize(m);
     } catch (_) {}
     return mailConfig;
   }
 
-  Future<void> setMailConfig(String? email, String? password) async {
-    mailConfig = email == null ? null : {'email': email, 'password': password};
+  /// {accounts: [{email, password, imapHost…}]} ; l'ancien format {email, password} (Gmail seul) est repris.
+  static Map<String, dynamic>? _mailNormalize(Map<String, dynamic> m) {
+    final list = <Map<String, dynamic>>[
+      for (final a in (m['accounts'] as List? ?? const [])) Map<String, dynamic>.from(a as Map),
+      if (m['email'] is String && (m['email'] as String).isNotEmpty) {'email': m['email'], 'password': m['password']},
+    ];
+    return list.isEmpty ? null : {'accounts': list};
+  }
+
+  List<Map<String, dynamic>> get mailAccounts =>
+      [for (final a in (mailConfig?['accounts'] as List? ?? const [])) Map<String, dynamic>.from(a as Map)];
+
+  Future<void> setMailAccounts(List<Map<String, dynamic>> accounts) async {
+    mailConfig = accounts.isEmpty ? null : {'accounts': accounts};
     notifyListeners();
-    await api!.setAccountData(mailType, mailConfig ?? {});
+    await api!.setAccountData(mailType, mailConfig ?? {'accounts': []});
   }
 
   Future<void> saveSettings() async {
