@@ -166,10 +166,13 @@ class _ConversationViewState extends State<ConversationView> {
                   icon: const Icon(Icons.person_add_alt_1_outlined),
                   onPressed: () => addIdentity(context, c),
                 ),
-              IconButton(
-                tooltip: 'Appeler',
-                icon: const Icon(Icons.call_outlined),
-                onPressed: () => callContact(context, c),
+              GestureDetector(
+                onLongPress: () => callContact(context, c, choose: true),
+                child: IconButton(
+                  tooltip: 'Appeler (appui long : autres numéros)',
+                  icon: const Icon(Icons.call_outlined),
+                  onPressed: () => callContact(context, c),
+                ),
               ),
               IconButton(
                 tooltip: 'Fiche contact',

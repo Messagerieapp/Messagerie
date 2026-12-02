@@ -48,46 +48,59 @@ String tagName(String id) => _builtinNames[id] ?? '${_custom(id)?['name'] ?? 'É
 Color tagColor(String id) => _builtinColors[id] ?? Color((_custom(id)?['color'] as num?)?.toInt() ?? 0xFF8E8E93);
 IconData tagIcon(String id) => _builtinIcons[id] ?? tagIconChoices[_custom(id)?['icon']] ?? Icons.label_outline;
 
-/// Résultat du choix : « none » = retirer l'étiquette, null = annulé.
-Future<String?> pickTag(BuildContext context, {String? current, String? title}) async {
-  final v = await showModalBottomSheet<String>(
+/// Choix des étiquettes (cumulables : Ami + Famille + Pro…). Renvoie l'ensemble choisi, ou null si annulé.
+Future<Set<String>?> pickTags(BuildContext context, {Set<String> current = const {}, String? title, String done = 'OK'}) {
+  final sel = {...current};
+  return showModalBottomSheet<Set<String>>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (ctx) => SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
-        child: ListView(shrinkWrap: true, children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(title ?? 'Étiquette',
-                textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-          ),
-          for (final t in allTags())
-            ListTile(
-              leading: Icon(tagIcon(t), color: tagColor(t)),
-              title: Text(tagName(t)),
-              trailing: current == t ? const Icon(Icons.check_rounded) : null,
-              onTap: () => Navigator.pop(ctx, t),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+              child: Row(children: [
+                Expanded(
+                  child: Text(title ?? 'Étiquettes',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                ),
+                FilledButton(onPressed: () => Navigator.pop(ctx, sel), child: Text(done)),
+              ]),
             ),
-          ListTile(
-            leading: const Icon(Icons.add_circle_outline),
-            title: const Text('Nouvelle étiquette…'),
-            onTap: () => Navigator.pop(ctx, 'new'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.label_off_outlined),
-            title: const Text('Aucune étiquette'),
-            trailing: current == null ? const Icon(Icons.check_rounded) : null,
-            onTap: () => Navigator.pop(ctx, 'none'),
-          ),
-          const SizedBox(height: 8),
-        ]),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Align(alignment: Alignment.centerLeft, child: Text('Coche-en autant que tu veux.')),
+            ),
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                for (final t in allTags())
+                  CheckboxListTile(
+                    secondary: Icon(tagIcon(t), color: tagColor(t)),
+                    title: Text(tagName(t)),
+                    value: sel.contains(t),
+                    onChanged: (v) => set(() => v == true ? sel.add(t) : sel.remove(t)),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.add_circle_outline),
+                  title: const Text('Nouvelle étiquette…'),
+                  onTap: () async {
+                    final id = await editTag(ctx);
+                    if (id != null) set(() => sel.add(id));
+                  },
+                ),
+                const SizedBox(height: 8),
+              ]),
+            ),
+          ]),
+        ),
       ),
     ),
   );
-  if (v == 'new' && context.mounted) return editTag(context);
-  return v;
 }
 
 /// Création ou modification d'une étiquette personnalisée : nom, couleur, icône. Renvoie son id.

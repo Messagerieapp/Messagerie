@@ -113,8 +113,12 @@ class _HomePageState extends State<HomePage> {
     if (v == 'unread') await store.setMarkedUnread(c, !unread);
     if (v == 'trash') await _trash([c.key]);
     if (v == 'tag' && mounted) {
-      final t = await pickTag(context, current: store.tagOf(c.key, rooms: c.rooms), title: c.name);
-      if (t != null) await store.setTag(c.key, t == 'none' ? null : t);
+      final cur = {
+        ...store.tagsOf(c.key, rooms: c.rooms),
+        if (c.rooms.any((r) => store.isProRoom(r, contactKey: c.key))) 'pro',
+      };
+      final t = await pickTags(context, current: cur, title: c.name);
+      if (t != null) await store.setTags(c.key, t);
     }
     if (v == 'pick' && mounted) {
       setState(() {
@@ -217,7 +221,7 @@ class _HomePageState extends State<HomePage> {
               PopupMenuItem(value: 'old', child: ListTile(leading: Icon(Icons.history), title: Text('Rien depuis 1 an'))),
               PopupMenuItem(value: 'lang', child: ListTile(leading: Icon(Icons.language), title: Text('Pas en français'))),
               PopupMenuItem(value: 'script', child: ListTile(leading: Icon(Icons.translate), title: Text('Autre alphabet'))),
-              PopupMenuItem(value: 'weird', child: ListTile(leading: Icon(Icons.dialpad), title: Text('Numéros seuls ou bizarres'))),
+              PopupMenuItem(value: 'weird', child: ListTile(leading: Icon(Icons.dialpad), title: Text('Numéros inconnus ou bizarres'))),
             ],
           ),
           IconButton(
@@ -226,11 +230,11 @@ class _HomePageState extends State<HomePage> {
             onPressed: _picked.isEmpty
                 ? null
                 : () async {
-                    final t = await pickTag(context, title: '${_picked.length} sélectionnée(s)');
-                    if (t == null) return;
-                    await store.setTagMany(_picked.toList(), t == 'none' ? null : t);
+                    final t = await pickTags(context, title: 'Ajouter à ${_picked.length} conversation(s)', done: 'Ajouter');
+                    if (t == null || t.isEmpty) return;
+                    await store.addTagsMany(_picked.toList(), t);
                     if (mounted) {
-                      toast(context, t == 'none' ? 'Étiquettes retirées' : 'Étiquette « ${tagName(t)} » ajoutée');
+                      toast(context, 'Étiquettes ajoutées : ${t.map(tagName).join(', ')}');
                       _stopPicking();
                     }
                   },

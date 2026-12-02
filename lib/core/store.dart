@@ -1374,59 +1374,62 @@ class AppStore extends ChangeNotifier {
   /// Supprime une étiquette personnalisée (les contacts la perdent, rien d'autre ne change).
   Future<void> deleteCustomTag(String id) async {
     data.customTags.removeWhere((x) => x['id'] == id);
-    data.tags.removeWhere((_, v) => v == id);
+    for (final k in data.tags.keys.toList()) {
+      final set = _tagSet(data.tags[k])..remove(id);
+      data.tags[k] = set.join(',');
+    }
     await _saveContactsData();
     notifyListeners();
   }
 
-  /// Étiquette d'un numéro (contact du téléphone sans conversation) : elle suit quand la conversation démarre.
-  String? tagOfPhone(Object? phone) {
+  // Les étiquettes sont cumulables : stockées « pro,famille,c123 ».
+  static Set<String> _tagSet(String? v) => v == null ? <String>{} : v.split(',').where((x) => x.isNotEmpty).toSet();
+
+  /// Étiquettes d'un numéro (contact du téléphone sans conversation) : elles suivent quand la conversation démarre.
+  Set<String> tagsOfPhone(Object? phone) {
     final k = ContactsData.cardValueKey('phones', phone);
-    return k.length < 9 ? null : data.tags['tel:$k'];
+    return k.length < 9 ? <String>{} : _tagSet(data.tags['tel:$k']);
   }
 
-  /// Étiquette d'un contact : la sienne, sinon celle d'un de ses numéros.
-  String? tagOf(String key, {Iterable<RoomInfo>? rooms}) {
-    final t = data.tags[key];
-    if (t != null) return t;
+  /// Étiquettes d'un contact : les siennes (si tu les as choisies), sinon celles de ses numéros.
+  Set<String> tagsOf(String key, {Iterable<RoomInfo>? rooms}) {
+    final own = data.tags[key];
+    if (own != null) return _tagSet(own);
+    final out = <String>{};
     for (final r in rooms ?? contactByKey(key)?.rooms ?? const <RoomInfo>[]) {
-      final v = tagOfPhone(roomName(r));
-      if (v != null) return v;
+      out.addAll(tagsOfPhone(roomName(r)));
     }
     for (final p in cardList(key, 'phones')) {
-      final v = tagOfPhone(p['v']);
-      if (v != null) return v;
+      out.addAll(tagsOfPhone(p['v']));
     }
-    return null;
+    return out;
   }
 
   bool hasTag(Contact c, String tag) {
     if (tag == 'pro') return c.rooms.any((r) => isProRoom(r, contactKey: c.key));
-    return tagOf(c.key, rooms: c.rooms) == tag;
+    return tagsOf(c.key, rooms: c.rooms).contains(tag);
   }
 
-  /// Étiquette d'un contact (null = aucune). Ses numéros suivent, pour garder l'étiquette partout.
-  Future<void> setTag(String key, String? tag) async {
-    final c = contactByKey(key);
-    _setTagLocal(key, tag, c);
+  /// Étiquettes d'un contact (ensemble vide = aucune). Ses numéros suivent, pour les garder partout.
+  Future<void> setTags(String key, Set<String> tags) async {
+    _setTagsLocal(key, tags, contactByKey(key));
     await _saveContactsData();
     notifyListeners();
   }
 
-  Future<void> setTagMany(Iterable<String> keys, String? tag) async {
+  /// Plusieurs conversations d'un coup : ajoute ces étiquettes (ensemble vide = tout retirer).
+  Future<void> addTagsMany(Iterable<String> keys, Set<String> tags) async {
     for (final k in keys) {
-      _setTagLocal(k, tag, contactByKey(k));
+      final c = contactByKey(k);
+      _setTagsLocal(k, tags.isEmpty ? <String>{} : {...tagsOf(k, rooms: c?.rooms), ...tags}, c);
     }
     await _saveContactsData();
     notifyListeners();
   }
 
-  void _setTagLocal(String key, String? tag, Contact? c) {
-    if (tag == null) {
-      data.tags.remove(key);
-    } else {
-      data.tags[key] = tag;
-    }
+  void _setTagsLocal(String key, Set<String> tags, Contact? c) {
+    final v = tags.join(',');
+    data.tags[key] = v;
     final phones = <Object?>[
       for (final r in c?.rooms ?? const <RoomInfo>[]) roomName(r),
       for (final p in cardList(key, 'phones')) p['v'],
@@ -1434,42 +1437,43 @@ class AppStore extends ChangeNotifier {
     for (final ph in phones) {
       final k = ContactsData.cardValueKey('phones', ph);
       if (k.length < 9) continue;
-      if (tag == null) {
+      if (tags.isEmpty) {
         data.tags.remove('tel:$k');
       } else {
-        data.tags['tel:$k'] = tag;
+        data.tags['tel:$k'] = v;
       }
     }
-    if (tag != 'pro') {
+    if (!tags.contains('pro')) {
       for (final r in c?.rooms ?? const <RoomInfo>[]) {
         data.proRooms.remove(r.id);
       }
     }
   }
 
-  /// Contact du téléphone sans conversation : l'étiquette est posée sur ses numéros.
-  Future<void> setPhoneTag(Iterable<Object?> phones, String? tag) async {
+  /// Contact du téléphone sans conversation : les étiquettes sont posées sur ses numéros.
+  Future<void> setPhoneTags(Iterable<Object?> phones, Set<String> tags) async {
     for (final ph in phones) {
       final k = ContactsData.cardValueKey('phones', ph);
       if (k.length < 9) continue;
-      if (tag == null) {
+      if (tags.isEmpty) {
         data.tags.remove('tel:$k');
       } else {
-        data.tags['tel:$k'] = tag;
+        data.tags['tel:$k'] = tags.join(',');
       }
     }
     await _saveContactsData();
     notifyListeners();
   }
 
-  /// Une identité est « pro » si tu l'as marquée, si le contact est étiqueté Pro,
-  /// ou si son numéro est marqué pro dans la fiche.
+  /// Une identité est « pro » si tu l'as marquée, si le contact a l'étiquette Pro,
+  /// ou si son numéro est marqué pro dans la fiche (sauf si tu as choisi ses étiquettes sans Pro).
   bool isProRoom(RoomInfo room, {String? contactKey}) {
     if (data.proRooms.contains(room.id)) return true;
     final key = contactKey ?? contactKeyOf(room);
-    final t = data.tags[key] ?? tagOfPhone(roomName(room));
-    if (t == 'pro') return true;
-    if (t != null) return false;
+    final own = data.tags[key];
+    final t = own != null ? _tagSet(own) : tagsOfPhone(roomName(room));
+    if (t.contains('pro')) return true;
+    if (t.contains('perso')) return false;
     final k = ContactsData.cardValueKey('phones', roomName(room));
     if (k.length < 9) return false;
     return cardList(key, 'phones').any((p) => p['pro'] == true && ContactsData.cardValueKey('phones', p['v']) == k);

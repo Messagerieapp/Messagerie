@@ -37,17 +37,47 @@ Future<void> openUrl(BuildContext context, Uri uri) async {
   }
 }
 
-/// Bouton « Appeler » : un seul numéro → appel direct ; sinon un menu (numéros puis réseaux).
-Future<void> callContact(BuildContext context, Contact c) async {
+/// Numéro appelé par défaut : celui de l'identité SMS, sinon celui de WhatsApp, sinon celui de la fiche s'il est seul.
+String? defaultCallNumber(Contact c) {
+  String? num(String? s) {
+    if (s == null) return null;
+    final t = s.replaceAll(RegExp(r'[\s.\-()\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '');
+    return RegExp(r'^\+?\d{8,15}$').hasMatch(t) ? t : null;
+  }
+
+  final single = c.rooms.where((r) => !store.isGroup(r)).toList();
+  final sms = single.where((r) => store.networkOf(r) == Network.sms);
+  for (final r in sms) {
+    final n = num(store.roomName(r)) ?? num(r.bridgeChannelName) ?? num(r.bridgeChannel);
+    if (n != null) return n;
+  }
+  final cardPhones = store.cardList(c.key, 'phones').map((p) => num('${p['v']}')).whereType<String>().toList();
+  // identité SMS sans numéro lisible : le numéro de la fiche
+  if (sms.isNotEmpty && cardPhones.isNotEmpty) return cardPhones.first;
+  final whatsapp = single.where((r) => store.networkOf(r) == Network.whatsapp).toList();
+  for (final r in whatsapp) {
+    final n = num(store.roomName(r)) ?? num(r.bridgeChannelName);
+    if (n != null) return n;
+  }
+  // le numéro WhatsApp est tiré de l'identifiant de la personne : il arrive en dernier dans la liste
+  final all = store.phonesOf(c);
+  if (whatsapp.isNotEmpty && all.isNotEmpty) return num(all.last) ?? all.last;
+  if (cardPhones.isNotEmpty) return cardPhones.first;
+  return all.length == 1 ? num(all.first) : null;
+}
+
+/// Bouton téléphone : appelle directement le numéro SMS (ou WhatsApp) ; appui long ou aucun numéro : tous les choix.
+Future<void> callContact(BuildContext context, Contact c, {bool choose = false}) async {
+  if (!choose) {
+    final n = defaultCallNumber(c);
+    if (n != null) return openUrl(context, Uri.parse(telUri(n)));
+  }
   final phones = store.phonesOf(c);
   final nets = <(String, Network, Uri)>[];
   for (final r in c.rooms) {
     final u = profileUrl(r);
     final n = store.networkOf(r);
     if (u != null && n != null && n != Network.sms) nets.add(('Appeler sur ${n.label}', n, u));
-  }
-  if (phones.length == 1 && nets.isEmpty) {
-    return openUrl(context, Uri.parse(telUri(phones.first)));
   }
   await showModalBottomSheet(
     context: context,

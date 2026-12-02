@@ -108,13 +108,15 @@ String? weirdNumberReason(Contact c) {
   // un numéro enregistré dans le téléphone a été voulu : on n'y touche pas
   if (store.cardOf(c.key)['deviceId'] != null) return null;
   final name = c.name.trim();
-  final compact = name.replaceAll(RegExp(r'[\s.\-()]'), '');
+  final compact = name.replaceAll(RegExp(r'[\s.\-()\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '');
   if (RegExp(r'^\d{3,6}$').hasMatch(compact)) return 'Numéro court (service, publicité)';
   if (RegExp(r'^(\+33|0033|0)8\d{8}$').hasMatch(compact)) return 'Numéro spécial (08…)';
   if (RegExp(r'^(\+|00)\d{8,15}$').hasMatch(compact)) {
     final d = compact.replaceFirst(RegExp(r'^(\+|00)'), '');
     if (!_frenchPrefixes.any(d.startsWith)) return 'Numéro étranger';
   }
+  // numéro sans nom : pas dans tes contacts
+  if (RegExp(r'^(\+|00)?\d{8,15}$').hasMatch(compact)) return 'Numéro inconnu (pas dans tes contacts)';
   final sms = c.rooms.every((r) => store.networkOf(r) == Network.sms);
   if (sms && RegExp(r'^[A-Z0-9\-_]{3,11}$').hasMatch(compact) && RegExp(r'[A-Z]').hasMatch(compact)) {
     return 'Expéditeur automatique';

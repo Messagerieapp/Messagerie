@@ -259,16 +259,21 @@ class _ContactPageState extends State<ContactPage> {
             const _Header('Étiquette'),
             _Group(children: [
               Builder(builder: (context) {
-                final t = store.tagOf(c.key, rooms: c.rooms) ??
-                    (c.rooms.any((r) => store.isProRoom(r, contactKey: c.key)) ? 'pro' : null);
+                final tags = {
+                  ...store.tagsOf(c.key, rooms: c.rooms),
+                  if (c.rooms.any((r) => store.isProRoom(r, contactKey: c.key))) 'pro',
+                };
+                final t = tags.firstOrNull;
                 return ListTile(
                   leading: Icon(t == null ? Icons.label_outline : tagIcon(t), color: t == null ? null : tagColor(t)),
-                  title: Text(t == null ? 'Aucune' : tagName(t)),
+                  title: t == null
+                      ? const Text('Aucune')
+                      : Wrap(spacing: 6, runSpacing: 4, children: [for (final x in tags) TagBadge(x)]),
                   subtitle: const Text('Pro, Perso, Famille ou la tienne : pour filtrer en un clic'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
-                    final v = await pickTag(context, current: t, title: c.name);
-                    if (v != null) await store.setTag(c.key, v == 'none' ? null : v);
+                    final v = await pickTags(context, current: tags, title: c.name);
+                    if (v != null) await store.setTags(c.key, v);
                   },
                 );
               }),

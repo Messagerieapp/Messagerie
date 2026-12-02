@@ -329,20 +329,20 @@ class _DeviceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final card = DeviceContacts.cardFrom(d);
     final phones = (card['phones'] as List?)?.map((p) => '${p['v']}').toList() ?? const <String>[];
-    final tag = phones.map(store.tagOfPhone).whereType<String>().firstOrNull;
+    final tags = {for (final p in phones) ...store.tagsOfPhone(p)};
     Future<void> choose() async {
       if (phones.isEmpty) return;
-      final t = await pickTag(context, current: tag, title: d.displayName);
-      if (t != null) await store.setPhoneTag(phones, t == 'none' ? null : t);
+      final t = await pickTags(context, current: tags, title: d.displayName);
+      if (t != null) await store.setPhoneTags(phones, t);
     }
 
     return ListTile(
       onTap: choose,
       onLongPress: choose,
       leading: PlainAvatar(name: d.displayName ?? '?', radius: 22),
-      title: Row(children: [
-        Flexible(child: Text(d.displayName ?? '')),
-        if (tag != null) ...[const SizedBox(width: 8), TagBadge(tag)],
+      title: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text(d.displayName ?? ''),
+        for (final t in tags) TagBadge(t),
       ]),
       subtitle: Text([
         if (phones.isNotEmpty) phones.first,
