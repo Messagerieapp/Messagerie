@@ -33,6 +33,7 @@ class GuidePage extends StatelessWidget {
       'Un doublon pas détecté ? « Choisir moi-même dans la liste », puis coche les conversations à réunir.',
       'Dans une conversation, le bouton « Ajouter une identité » en haut (silhouette +) relie une autre conversation ou un numéro à la personne.',
       'Pour retirer une identité : touche le nom en haut de la conversation, puis la croix « Retirer cette identité ».',
+      'Étiquettes Pro, Perso, Famille : appui long sur une conversation → Étiquette (ou plusieurs d\'un coup avec Sélectionner). Dans Contacts, touche un contact du téléphone pour le classer : l\'étiquette suit quand vous commencez à discuter. Les puces Pro et Famille en haut filtrent en un clic.',
       'Accueil : appui long sur une conversation → Supprimer, ou Sélectionner pour en supprimer plusieurs. Le menu de tri sélectionne d\'un coup les vieilles conversations ou celles dans une autre langue.',
     ]),
     (Icons.badge_outlined, Color(0xFF5856D6), 'Fiches contact', [

@@ -7,6 +7,7 @@ import '../../core/store.dart';
 import '../common/widgets.dart';
 import 'device_contacts.dart';
 import 'reach.dart';
+import 'tags.dart';
 import '../tidy/analysis.dart';
 
 /// Tous mes contacts : ceux avec qui j'échange (fiches Messagerie) et ceux du téléphone / Google.
@@ -306,6 +307,11 @@ class _DirectoryPageState extends State<DirectoryPage> {
                 child: Text('DANS LE TÉLÉPHONE, SANS CONVERSATION',
                     style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Text('Touche un contact pour le classer Pro, Perso ou Famille.',
+                    style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ),
               for (final d in phoneOnly) _DeviceTile(d: d),
             ],
             const SizedBox(height: 40),
@@ -323,9 +329,21 @@ class _DeviceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final card = DeviceContacts.cardFrom(d);
     final phones = (card['phones'] as List?)?.map((p) => '${p['v']}').toList() ?? const <String>[];
+    final tag = phones.map(store.tagOfPhone).whereType<String>().firstOrNull;
+    Future<void> choose() async {
+      if (phones.isEmpty) return;
+      final t = await pickTag(context, current: tag, title: d.displayName);
+      if (t != null) await store.setPhoneTag(phones, t == 'none' ? null : t);
+    }
+
     return ListTile(
+      onTap: choose,
+      onLongPress: choose,
       leading: PlainAvatar(name: d.displayName ?? '?', radius: 22),
-      title: Text(d.displayName ?? ''),
+      title: Row(children: [
+        Flexible(child: Text(d.displayName ?? '')),
+        if (tag != null) ...[const SizedBox(width: 8), TagBadge(tag)],
+      ]),
       subtitle: Text([
         if (phones.isNotEmpty) phones.first,
         if (card['birthday'] != null) '🎂 ${formatBirthday(card['birthday'] as String?)}',

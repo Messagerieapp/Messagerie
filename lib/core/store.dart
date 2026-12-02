@@ -1354,10 +1354,101 @@ class AppStore extends ChangeNotifier {
 
   // ---------- Pro / perso ----------
 
-  /// Une identité est « pro » si tu l'as marquée, ou si son numéro est marqué pro dans la fiche.
+  // ---------- Étiquettes (Pro, Perso, Famille) ----------
+
+  static const tagLabels = {'pro': 'Pro', 'perso': 'Perso', 'famille': 'Famille'};
+
+  /// Étiquette d'un numéro (contact du téléphone sans conversation) : elle suit quand la conversation démarre.
+  String? tagOfPhone(Object? phone) {
+    final k = ContactsData.cardValueKey('phones', phone);
+    return k.length < 9 ? null : data.tags['tel:$k'];
+  }
+
+  /// Étiquette d'un contact : la sienne, sinon celle d'un de ses numéros.
+  String? tagOf(String key, {Iterable<RoomInfo>? rooms}) {
+    final t = data.tags[key];
+    if (t != null) return t;
+    for (final r in rooms ?? contactByKey(key)?.rooms ?? const <RoomInfo>[]) {
+      final v = tagOfPhone(roomName(r));
+      if (v != null) return v;
+    }
+    for (final p in cardList(key, 'phones')) {
+      final v = tagOfPhone(p['v']);
+      if (v != null) return v;
+    }
+    return null;
+  }
+
+  bool hasTag(Contact c, String tag) {
+    if (tag == 'pro') return c.rooms.any((r) => isProRoom(r, contactKey: c.key));
+    return tagOf(c.key, rooms: c.rooms) == tag;
+  }
+
+  /// Étiquette d'un contact (null = aucune). Ses numéros suivent, pour garder l'étiquette partout.
+  Future<void> setTag(String key, String? tag) async {
+    final c = contactByKey(key);
+    _setTagLocal(key, tag, c);
+    await _saveContactsData();
+    notifyListeners();
+  }
+
+  Future<void> setTagMany(Iterable<String> keys, String? tag) async {
+    for (final k in keys) {
+      _setTagLocal(k, tag, contactByKey(k));
+    }
+    await _saveContactsData();
+    notifyListeners();
+  }
+
+  void _setTagLocal(String key, String? tag, Contact? c) {
+    if (tag == null) {
+      data.tags.remove(key);
+    } else {
+      data.tags[key] = tag;
+    }
+    final phones = <Object?>[
+      for (final r in c?.rooms ?? const <RoomInfo>[]) roomName(r),
+      for (final p in cardList(key, 'phones')) p['v'],
+    ];
+    for (final ph in phones) {
+      final k = ContactsData.cardValueKey('phones', ph);
+      if (k.length < 9) continue;
+      if (tag == null) {
+        data.tags.remove('tel:$k');
+      } else {
+        data.tags['tel:$k'] = tag;
+      }
+    }
+    if (tag != 'pro') {
+      for (final r in c?.rooms ?? const <RoomInfo>[]) {
+        data.proRooms.remove(r.id);
+      }
+    }
+  }
+
+  /// Contact du téléphone sans conversation : l'étiquette est posée sur ses numéros.
+  Future<void> setPhoneTag(Iterable<Object?> phones, String? tag) async {
+    for (final ph in phones) {
+      final k = ContactsData.cardValueKey('phones', ph);
+      if (k.length < 9) continue;
+      if (tag == null) {
+        data.tags.remove('tel:$k');
+      } else {
+        data.tags['tel:$k'] = tag;
+      }
+    }
+    await _saveContactsData();
+    notifyListeners();
+  }
+
+  /// Une identité est « pro » si tu l'as marquée, si le contact est étiqueté Pro,
+  /// ou si son numéro est marqué pro dans la fiche.
   bool isProRoom(RoomInfo room, {String? contactKey}) {
     if (data.proRooms.contains(room.id)) return true;
     final key = contactKey ?? contactKeyOf(room);
+    final t = data.tags[key] ?? tagOfPhone(roomName(room));
+    if (t == 'pro') return true;
+    if (t != null) return false;
     final k = ContactsData.cardValueKey('phones', roomName(room));
     if (k.length < 9) return false;
     return cardList(key, 'phones').any((p) => p['pro'] == true && ContactsData.cardValueKey('phones', p['v']) == k);

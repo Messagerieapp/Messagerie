@@ -159,8 +159,11 @@ class ContactsData {
   Map<String, Map<String, dynamic>> cards; // clé -> fiche (téléphones, e-mails, anniversaire, société…)
   List<String> proRooms; // identités (salons) marquées « pro »
   List<String> exceptions; // contacts toujours visibles en mode « Off travail » (ex. le directeur)
+  /// Étiquettes : clé de contact (ou « tel:<9 derniers chiffres> » pour un contact du téléphone) -> pro | perso | famille
+  Map<String, String> tags;
 
   ContactsData({
+    Map<String, String>? tags,
     Map<String, String>? links,
     Map<String, String>? names,
     Map<String, String>? avatars,
@@ -174,6 +177,7 @@ class ContactsData {
   })  : cards = cards ?? {},
         proRooms = proRooms ?? [],
         exceptions = exceptions ?? [],
+        tags = tags ?? {},
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -198,6 +202,7 @@ class ContactsData {
       },
       proRooms: List<String>.from(j['proRooms'] ?? const []),
       exceptions: List<String>.from(j['exceptions'] ?? const []),
+      tags: Map<String, String>.from(j['tags'] ?? const {}),
     );
   }
 
@@ -212,6 +217,7 @@ class ContactsData {
         'cards': cards,
         'proRooms': proRooms,
         'exceptions': exceptions,
+        'tags': tags,
       };
 
   /// Quand des contacts sont regroupés, leurs préférences suivent la nouvelle clé.
@@ -227,6 +233,8 @@ class ContactsData {
     final card = cards.remove(from);
     if (card != null) cards[to] = mergeCards(cards[to], card);
     if (exceptions.remove(from) && !exceptions.contains(to)) exceptions.add(to);
+    final t = tags.remove(from);
+    if (t != null) tags.putIfAbsent(to, () => t);
   }
 
   /// Fusion de deux fiches : on garde tout, sans doublon.

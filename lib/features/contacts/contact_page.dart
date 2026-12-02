@@ -11,6 +11,7 @@ import '../mail/mail_page.dart';
 import '../mail/mail_service.dart';
 import 'add_identity.dart';
 import 'reach.dart';
+import 'tags.dart';
 
 /// Fiche contact : infos (téléphones, e-mails, anniversaire, société…), identités sur chaque réseau,
 /// pro / perso. Lecture tranquille par défaut ; rien ne se supprime sans toucher « Modifier » d'abord.
@@ -253,6 +254,25 @@ class _ContactPageState extends State<ContactPage> {
                   ListTile(leading: const Icon(Icons.notes), title: Text(card['notes'] as String)),
               ]),
             ],
+
+            // ---------- Étiquette ----------
+            const _Header('Étiquette'),
+            _Group(children: [
+              Builder(builder: (context) {
+                final t = store.tagOf(c.key, rooms: c.rooms) ??
+                    (c.rooms.any((r) => store.isProRoom(r, contactKey: c.key)) ? 'pro' : null);
+                return ListTile(
+                  leading: Icon(t == null ? Icons.label_outline : tagIcons[t], color: t == null ? null : tagColors[t]),
+                  title: Text(t == null ? 'Aucune' : tagNames[t]!),
+                  subtitle: const Text('Pro, Perso ou Famille : pour filtrer en un clic'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    final v = await pickTag(context, current: t, title: c.name);
+                    if (v != null) await store.setTag(c.key, v == 'none' ? null : v);
+                  },
+                );
+              }),
+            ]),
 
             // ---------- Pro / perso ----------
             if (c.rooms.any((r) => store.isProRoom(r, contactKey: c.key)) || data.exceptions.contains(c.key)) ...[

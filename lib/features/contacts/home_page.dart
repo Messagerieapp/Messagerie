@@ -21,6 +21,7 @@ import '../update/updater.dart';
 import '../search/search_page.dart';
 import '../settings/settings_page.dart';
 import 'merge.dart';
+import 'tags.dart';
 import 'trash_page.dart';
 
 /// Écran principal : la liste des conversations unifiées.
@@ -38,7 +39,7 @@ class _HomePageState extends State<HomePage> {
   String? _selected;
   String _query = '';
   Network? _filter;
-  bool _proOnly = false; // « Pro » : seulement le travail (pro, et pro avec exception)
+  String? _tag; // « pro » (pro, et pro avec exception) ou « famille » : seulement ces conversations
   bool _favTab = false;
   final Set<String> _picked = {};
   bool _picking = false;
@@ -89,6 +90,12 @@ class _HomePageState extends State<HomePage> {
             onTap: () => Navigator.pop(ctx, 'unread'),
           ),
           ListTile(
+            leading: const Icon(Icons.label_outline),
+            title: const Text('Étiquette'),
+            subtitle: const Text('Pro, Perso ou Famille'),
+            onTap: () => Navigator.pop(ctx, 'tag'),
+          ),
+          ListTile(
             leading: const Icon(Icons.checklist_rounded),
             title: const Text('Sélectionner'),
             subtitle: const Text('Pour en supprimer ou en regrouper plusieurs'),
@@ -105,6 +112,10 @@ class _HomePageState extends State<HomePage> {
     );
     if (v == 'unread') await store.setMarkedUnread(c, !unread);
     if (v == 'trash') await _trash([c.key]);
+    if (v == 'tag' && mounted) {
+      final t = await pickTag(context, current: store.tagOf(c.key, rooms: c.rooms), title: c.name);
+      if (t != null) await store.setTag(c.key, t == 'none' ? null : t);
+    }
     if (v == 'pick' && mounted) {
       setState(() {
         _picking = true;
@@ -208,6 +219,21 @@ class _HomePageState extends State<HomePage> {
               PopupMenuItem(value: 'script', child: ListTile(leading: Icon(Icons.translate), title: Text('Autre alphabet'))),
               PopupMenuItem(value: 'weird', child: ListTile(leading: Icon(Icons.dialpad), title: Text('Numéros seuls ou bizarres'))),
             ],
+          ),
+          IconButton(
+            tooltip: 'Étiquette (Pro, Perso, Famille)',
+            icon: const Icon(Icons.label_outline),
+            onPressed: _picked.isEmpty
+                ? null
+                : () async {
+                    final t = await pickTag(context, title: '${_picked.length} sélectionnée(s)');
+                    if (t == null) return;
+                    await store.setTagMany(_picked.toList(), t == 'none' ? null : t);
+                    if (mounted) {
+                      toast(context, t == 'none' ? 'Étiquettes retirées' : 'Étiquette « ${tagNames[t]} » ajoutée');
+                      _stopPicking();
+                    }
+                  },
           ),
           IconButton(
             tooltip: 'Mettre à la corbeille',
@@ -321,12 +347,12 @@ class _HomePageState extends State<HomePage> {
     var contacts = store.contacts();
     if (favMode == 'tab' && _favTab) contacts = store.favorites;
     if (_filter != null) contacts = contacts.where((c) => store.networksOf(c).contains(_filter)).toList();
-    if (_proOnly) contacts = contacts.where((c) => c.rooms.any((r) => store.isProRoom(r, contactKey: c.key))).toList();
+    if (_tag != null) contacts = contacts.where((c) => store.hasTag(c, _tag!)).toList();
     if (_query.isNotEmpty) {
       final q = AppStore.normalize(_query);
       contacts = contacts.where((c) => AppStore.normalize(c.name).contains(q)).toList();
     }
-    final showExtras = !_picking && _query.isEmpty && _filter == null && !_proOnly;
+    final showExtras = !_picking && _query.isEmpty && _filter == null && _tag == null;
     final favs = favMode == 'bubbles' && showExtras ? store.favorites : const <Contact>[];
     final suggestion = showExtras ? store.suggestions.firstOrNull : null;
 
@@ -406,16 +432,29 @@ class _HomePageState extends State<HomePage> {
                   onTap: () => setState(() => _favTab = true)),
               const VerticalDivider(indent: 10, endIndent: 10),
             ] else
-              _chip(label: 'Tout', selected: _filter == null && !_proOnly, onTap: () => setState(() {
+              _chip(label: 'Tout', selected: _filter == null && _tag == null, onTap: () => setState(() {
                     _filter = null;
-                    _proOnly = false;
+                    _tag = null;
                   })),
             _chip(
               label: 'Pro',
               icon: Icons.work_outline,
-              selected: _proOnly,
-              onTap: () => setState(() => _proOnly = !_proOnly),
+              selected: _tag == 'pro',
+              onTap: () => setState(() => _tag = _tag == 'pro' ? null : 'pro'),
             ),
+            _chip(
+              label: 'Famille',
+              icon: Icons.family_restroom,
+              selected: _tag == 'famille',
+              onTap: () => setState(() => _tag = _tag == 'famille' ? null : 'famille'),
+            ),
+            if (store.data.tags.containsValue('perso'))
+              _chip(
+                label: 'Perso',
+                icon: Icons.person_outline,
+                selected: _tag == 'perso',
+                onTap: () => setState(() => _tag = _tag == 'perso' ? null : 'perso'),
+              ),
             for (final n in store.usedNetworks)
               _chip(
                 label: n.label,
@@ -484,7 +523,7 @@ class _HomePageState extends State<HomePage> {
               if (_query.trim().length >= 2 && !_picking)
                 SliverToBoxAdapter(
                     child: GlobalSearchResults(
-                        query: _query, network: _filter, onOpen: _open, includeMail: widget.selector == null, proOnly: _proOnly)),
+                        query: _query, network: _filter, onOpen: _open, includeMail: widget.selector == null, tag: _tag)),
             ]),
     );
   }
