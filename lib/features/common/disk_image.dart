@@ -45,14 +45,17 @@ class DiskCachedImage extends ImageProvider<DiskCachedImage> {
     }).catchError((_) {});
   }
 
-  // nom de fichier stable à partir de l'adresse (FNV-1a 64 bits), sans le jeton de connexion
+  // nom de fichier stable à partir de l'adresse (deux empreintes FNV-1a 32 bits), sans le jeton de connexion
   static String _name(String url) {
-    var h = 0xcbf29ce484222325;
-    for (final c in url.codeUnits) {
-      h ^= c;
-      h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+    int fnv(int seed) {
+      var h = seed;
+      for (final c in url.codeUnits) {
+        h = ((h ^ c) * 16777619) & 0xFFFFFFFF;
+      }
+      return h;
     }
-    return '${h.toRadixString(16)}_${url.length}';
+
+    return '${fnv(2166136261).toRadixString(16)}${fnv(84696351).toRadixString(16)}_${url.length}';
   }
 
   @override
