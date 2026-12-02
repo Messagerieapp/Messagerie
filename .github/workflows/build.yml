@@ -26,7 +26,12 @@ jobs:
     steps:
       # place disque : la machine GitHub manque d'espace depuis l'ajout du moteur vocal
       - name: Libérer de l'espace disque
-        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          # mémoire : la compilation Android peut dépasser la RAM de la machine, on ajoute 8 Go d'échange
+          sudo swapoff -a || true
+          sudo fallocate -l 8G /mnt/swapfile && sudo chmod 600 /mnt/swapfile && sudo mkswap /mnt/swapfile && sudo swapon /mnt/swapfile || true
+          free -h; df -h / /mnt
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
