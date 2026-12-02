@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
+import '../contacts/received_contact.dart';
 import 'link_preview.dart';
 import '../media/images.dart';
 import '../media/save.dart';
@@ -57,6 +58,10 @@ class MessageBubble extends StatelessWidget {
       content = PhotoPile(photos: group, maxWidth: maxW.toDouble(), fallbackColor: fg);
     } else if (msg.isAudio && msg.mxc != null && !msg.deleted) {
       content = VoicePlayer(msg: msg, color: accent, textColor: fg);
+    } else if (msg.msgtype == 'm.file' && msg.mxc != null && !msg.deleted &&
+        ((msg.mimetype ?? '').contains('vcard') || msg.body.toLowerCase().endsWith('.vcf'))) {
+      // fiche contact reçue : proposer de l'ajouter
+      content = VcardChip(mxc: msg.mxc!, fg: fg);
     } else if ((msg.msgtype == 'm.file' || msg.msgtype == 'm.video') && msg.mxc != null && !msg.deleted) {
       final name = msg.body.replaceFirst(RegExp(r'^(📎|🎬)\s*'), '');
       content = InkWell(
@@ -93,7 +98,7 @@ class MessageBubble extends StatelessWidget {
                     style: const TextStyle(decoration: TextDecoration.underline),
                     recognizer: TapGestureRecognizer()..onTap = () => openUrl(context, Uri.parse(s)),
                   )
-                : TextSpan(text: s),
+                : (msg.deleted ? TextSpan(text: s) : TextSpan(children: phoneSpans(context, s))),
         ])),
         if (url != null) LinkPreview(url: url, fg: fg, maxWidth: maxW.toDouble() - 24),
       ]);
@@ -343,6 +348,20 @@ class PhotoPile extends StatelessWidget {
     final w = (maxWidth - 6 - pad).clamp(160.0, 420.0);
     final size = sizeFor(top, w);
     final gif = top.mimetype == 'image/gif';
+    // une seule photo sans dimensions connues (certains réseaux ne les donnent pas) : hauteur naturelle, rien n'est recadré
+    if (!multi && (top.width == null || top.height == null)) {
+      return GestureDetector(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => GalleryPage(mxcs: [top.mxc!]))),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: w, maxHeight: w * 1.35, minWidth: 120, minHeight: 80),
+            child: MxcImage(top.mxc!, scaled: !gif, fit: BoxFit.contain, width: w,
+                fallback: SizedBox(width: w, height: w * 0.6, child: Center(child: Icon(Icons.broken_image_outlined, color: fallbackColor)))),
+          ),
+        ),
+      );
+    }
     Widget card(Msg m, {double angle = 0, Offset offset = Offset.zero, bool shadow = false}) => Transform.translate(
           offset: offset,
           child: Transform.rotate(
