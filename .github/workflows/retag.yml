@@ -1,0 +1,23 @@
+# Une seule fois (accord de Louis) : après le nettoyage de l'historique, les étiquettes de version
+# sont replacées sur les versions nettoyées, et la branche temporaire est supprimée.
+name: Étiquettes nettoyées
+on:
+  push:
+    branches: [main]
+    paths: ['.github/retag.txt']
+permissions:
+  contents: write
+jobs:
+  retag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Replacer les étiquettes
+        run: |
+          while read -r tag sha; do
+            [ -n "$tag" ] || continue
+            git push --force origin "$sha:refs/tags/$tag" || echo "::warning::$tag non replacée"
+          done < .github/retag.txt
+          git push origin --delete deploy-web-2.9.29 || true
