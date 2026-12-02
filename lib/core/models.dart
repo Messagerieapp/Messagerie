@@ -163,6 +163,9 @@ class RoomInfo {
   String? bridgeChannelName; // ex. numéro complet
   String? bridgeChannel; // id de la conversation côté réseau (ex. numéro pour les SMS du téléphone)
   int unread = 0;
+  /// Lu par l'autre personne : heure du dernier message lu (côté serveur) et heure de lecture.
+  int othersReadMsgTs = 0;
+  int othersReadAt = 0;
   bool markedUnread = false; // « marquer comme non lu » (m.marked_unread, partagé entre appareils)
   List<Msg> timeline = [];
   String? prevBatch;

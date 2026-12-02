@@ -121,6 +121,18 @@ class _ConversationViewState extends State<ConversationView> {
         store.visibleRooms.addAll(_visible);
 
         final timeline = store.mergedTimeline(c);
+        // « Envoyé » / « Lu » sous mon dernier message, s'il est le dernier de la conversation
+        Msg? lastMine;
+        String? lastStatus;
+        if (timeline.isNotEmpty && timeline.last.mine && !timeline.last.pending && !timeline.last.failed) {
+          lastMine = timeline.last;
+          final r = store.rooms[lastMine.roomId];
+          if (r != null && r.othersReadMsgTs >= lastMine.ts) {
+            lastStatus = 'Lu${r.othersReadAt > 0 ? ' · ${formatTime(r.othersReadAt)}' : ''}';
+          } else {
+            lastStatus = 'Envoyé';
+          }
+        }
         if (timeline.length != _lastCount) {
           _lastCount = timeline.length;
           WidgetsBinding.instance.addPostFrameCallback((_) => store.markRead(c));
@@ -233,6 +245,7 @@ class _ConversationViewState extends State<ConversationView> {
                       onSwipeReply: () => _reply(m),
                       onResendVia: () => resendVia(context, c, m, roomLabel: (r) => _roomLabel(c, r)),
                       photoGroup: pile,
+                      status: identical(m, lastMine) ? lastStatus : null,
                     ),
                   ]);
                 },

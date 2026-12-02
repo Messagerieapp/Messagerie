@@ -304,7 +304,7 @@ class MatrixApi {
       'room': {
         'timeline': {'limit': since == null ? 20 : 50},
         'state': {'lazy_load_members': true},
-        'ephemeral': {'not_types': ['*']},
+        'ephemeral': {'types': ['m.receipt']}, // accusés de lecture (« Vu »)
       },
       'presence': {'not_types': ['*']},
     });

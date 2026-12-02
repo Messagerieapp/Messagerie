@@ -24,6 +24,8 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onResendVia; // message non parti : l'envoyer par un autre réseau
   /// Plusieurs photos envoyées d'affilée (de la plus ancienne à celle-ci) : affichées en pile.
   final List<Msg>? photoGroup;
+  /// Sous mon dernier message : « Envoyé » ou « Lu · 11:05 ».
+  final String? status;
 
   const MessageBubble({
     super.key,
@@ -37,6 +39,7 @@ class MessageBubble extends StatelessWidget {
     this.onSwipeReply,
     this.onResendVia,
     this.photoGroup,
+    this.status,
   });
 
   @override
@@ -160,6 +163,12 @@ class MessageBubble extends StatelessWidget {
               child: bubble,
             ),
           ),
+          if (status != null && !msg.failed)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 6, left: 6),
+              child: Text(status!,
+                  style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500)),
+            ),
           if (msg.failed)
             Padding(
               padding: const EdgeInsets.only(top: 2),

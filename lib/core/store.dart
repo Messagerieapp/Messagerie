@@ -217,6 +217,25 @@ class AppStore extends ChangeNotifier {
             if (m != null && !m.mine) incoming.add(m);
           }
         }
+        // accusés de lecture des autres (relayés par les passerelles : coches bleues WhatsApp, « Vu » Messenger…)
+        for (final ev in _list(d['ephemeral']?['events'])) {
+          if (ev['type'] != 'm.receipt' || ev['content'] is! Map) continue;
+          (ev['content'] as Map).forEach((eventId, kinds) {
+            if (kinds is! Map) return;
+            final read = kinds['m.read'];
+            if (read is! Map) return;
+            read.forEach((user, info) {
+              if (user == myUserId) return;
+              final msg = room.findMsg('$eventId');
+              if (msg == null) return;
+              final at = info is Map && info['ts'] is int ? info['ts'] as int : msg.ts;
+              if (msg.ts >= room.othersReadMsgTs) {
+                room.othersReadMsgTs = msg.ts;
+                room.othersReadAt = at;
+              }
+            });
+          });
+        }
         final un = d['unread_notifications'];
         if (un is Map && un['notification_count'] is int) room.unread = un['notification_count'];
         for (final ev in _list(d['account_data']?['events'])) {
