@@ -303,7 +303,7 @@ class _HomePageState extends State<HomePage> {
       title: const Text('Messages', style: TextStyle(fontWeight: FontWeight.w700)),
       bottom: widget.selector,
       actions: [
-        const FocusButton(),
+        if (store.proSplit) const FocusButton(),
         IconButton(
           tooltip: 'Contacts',
           icon: const Icon(Icons.contacts_outlined),
@@ -403,6 +403,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildList(BuildContext context) {
+    if (!store.proSplit && (_tag == 'pro' || _tag == 'perso')) _tag = null; // séparation pro / perso désactivée
     final favMode = store.settings.favoritesMode;
     var contacts = store.contacts();
     if (favMode == 'tab' && _favTab) contacts = store.favorites;

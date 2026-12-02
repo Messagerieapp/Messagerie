@@ -44,7 +44,11 @@ const tagColorChoices = <int>[
 Map<String, dynamic>? _custom(String id) => store.data.customTags.where((t) => t['id'] == id).firstOrNull;
 
 /// Toutes les étiquettes, dans l'ordre : Pro, Perso, Famille, puis les tiennes.
-List<String> allTags() => [...builtinTags, for (final t in store.data.customTags) '${t['id']}'];
+List<String> allTags() => [
+      for (final t in builtinTags)
+        if (store.proSplit || t == 'famille') t,
+      for (final t in store.data.customTags) '${t['id']}',
+    ];
 
 bool tagExists(String id) => builtinTags.contains(id) || _custom(id) != null;
 String tagName(String id) => _builtinNames[id] ?? '${_custom(id)?['name'] ?? 'Étiquette'}';

@@ -72,7 +72,8 @@ class GuidePage extends StatelessWidget {
       'Pro / perso',
       [
         'Sur une fiche, marque un numéro ou un réseau « Pro ».',
-        'La mallette en haut de la liste choisit le mode : Tout voir, Automatique (le pro se coupe hors de tes horaires), Off travail, Totalement off.',
+        'Pas de vie pro à séparer ? Réglages → Séparation pro / perso : désactivée, la valise, la puce Pro et les horaires disparaissent (tes réglages sont gardés si tu la réactives).',
+      'La mallette en haut de la liste choisit le mode : Tout voir, Automatique (le pro se coupe hors de tes horaires), Off travail, Totalement off.',
         '« Toujours me prévenir » sur une fiche : cette personne passe même en Off travail (ton directeur, par exemple).',
         'Écrire à un contact pro hors horaires : l\'appli te propose de programmer pour 8h00, de mettre en attente ou d\'envoyer quand même.',
       ],

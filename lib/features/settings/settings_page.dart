@@ -116,372 +116,464 @@ class _SettingsPageState extends State<SettingsPage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-            // ---------- Profil ----------
-            _Group(children: [
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                leading: PlainAvatar(name: myName, radius: 28),
-                title: Text(myName.isEmpty ? '' : myName[0].toUpperCase() + myName.substring(1),
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
-                subtitle: Text(store.api?.homeserver.replaceFirst('https://', '') ?? ''),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 32),
+            children: [
+              // ---------- Profil ----------
+              _Group(
+                children: [
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    leading: PlainAvatar(name: myName, radius: 28),
+                    title: Text(
+                      myName.isEmpty ? '' : myName[0].toUpperCase() + myName.substring(1),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(store.api?.homeserver.replaceFirst('https://', '') ?? ''),
+                  ),
+                ],
               ),
-            ]),
 
-            // ---------- Apparence ----------
-            const SizedBox(height: 8),
-            _Group(children: [
-              _Row(
-                leading: const _Icon(Icons.devices_outlined, Color(0xFF007AFF)),
-                title: 'Mes applis (version web, lien Android)',
-                onTap: () => _push(const MyAppsPage()),
-              ),
-            ]),
-            if (Notifications.isAndroid) ...[
+              // ---------- Apparence ----------
               const SizedBox(height: 8),
-              _Group(children: [
-                _Row(
-                  leading: const _Icon(Icons.verified_user_outlined, Color(0xFF34C759)),
-                  title: 'Autorisations requises pour ta messagerie unifiée',
-                  onTap: () => _push(const PermissionsPage()),
-                ),
-              ]),
-            ],
-            const _Header('Apparence'),
-            _Group(children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'light', label: Text('Clair'), icon: Icon(Icons.light_mode_outlined)),
-                    ButtonSegment(value: 'dark', label: Text('Sombre'), icon: Icon(Icons.dark_mode_outlined)),
-                    ButtonSegment(value: 'system', label: Text('Auto'), icon: Icon(Icons.brightness_auto_outlined)),
+              _Group(
+                children: [
+                  _Row(
+                    leading: const _Icon(Icons.devices_outlined, Color(0xFF007AFF)),
+                    title: 'Mes applis (version web, lien Android)',
+                    onTap: () => _push(const MyAppsPage()),
+                  ),
+                ],
+              ),
+              if (Notifications.isAndroid) ...[
+                const SizedBox(height: 8),
+                _Group(
+                  children: [
+                    _Row(
+                      leading: const _Icon(Icons.verified_user_outlined, Color(0xFF34C759)),
+                      title: 'Autorisations requises pour ta messagerie unifiée',
+                      onTap: () => _push(const PermissionsPage()),
+                    ),
                   ],
-                  selected: {s.themeMode},
-                  onSelectionChanged: (v) {
-                    s.themeMode = v.first;
-                    _save();
-                  },
                 ),
-              ),
-              _Row(
-                title: 'Couleur de l\'appli',
-                trailing: _Dot(Color(s.accentColor)),
-                onTap: () async {
-                  final c = await pickColor(context, 'Couleur de l\'appli', s.accentColor);
-                  if (c == null) return;
-                  s.accentColor = c;
-                  _save();
-                },
-              ),
-              _Row(
-                title: 'Mes bulles et le bouton Envoyer',
-                value: s.colorMode == 'custom' ? 'Ma couleur' : 'Couleur du réseau',
-                trailing: s.colorMode == 'custom' ? _Dot(s.custom) : null,
-                onTap: () async {
-                  final c = await pickColor(context, 'Mes bulles', s.customColor,
-                      extra: 'Suivre le réseau (vert WhatsApp, bleu Messenger…)', extraSelected: s.colorMode != 'custom');
-                  if (c == null) return;
-                  if (c == -1) {
-                    s.colorMode = 'network';
-                  } else {
-                    s.colorMode = 'custom';
-                    s.customColor = c;
-                  }
-                  _save();
-                },
-              ),
-            ]),
-            const _Header('Couleur de chaque réseau'),
-            _Group(children: [
-              for (final n in store.usedNetworks)
-                _Row(
-                  leading: Icon(n.icon, color: n.color),
-                  title: n.label,
-                  trailing: _Dot(n.color),
-                  onTap: () async {
-                    final c = await pickColor(context, n.label, n.color.toARGB32(),
-                        extra: 'Couleur d\'origine', extraSelected: !s.networkColors.containsKey(n.name), extraColor: n.defaultColor);
-                    if (c == null) return;
-                    if (c == -1) {
-                      s.networkColors.remove(n.name);
-                    } else {
-                      s.networkColors[n.name] = c;
-                    }
-                    s.applyNetworkColors();
-                    _save();
-                  },
-                ),
-            ]),
-
-            // ---------- Messageries ----------
-            const _Header('Messageries'),
-            _Group(children: [
-              _Row(leading: const _Icon(Icons.link, Color(0xFF34C759)), title: 'Mes réseaux', onTap: () => _push(const NetworksPage())),
-              _Row(
-                leading: const _Icon(Icons.mail_outline, Color(0xFFEA4335)),
-                title: 'E-mail',
-                value: store.mailAccounts.isEmpty
-                    ? 'À relier'
-                    : store.mailAccounts.length == 1
-                        ? '${store.mailAccounts.first['email']}'
-                        : '${store.mailAccounts.length} boîtes',
-                onTap: () => _push(const MailAccountsPage()).then((_) => mounted ? setState(() {}) : null),
-              ),
-              if (_admin)
-                _Row(
-                    leading: const _Icon(Icons.person_add_alt_1, Color(0xFF0A84FF)),
-                    title: 'Inviter quelqu\'un',
-                    value: 'QR code',
-                    onTap: () => _push(const MembersPage())),
-            ]),
-
-            // ---------- Conversations ----------
-            const _Header('Conversations'),
-            _Group(children: [
-              _Row(
-                leading: const _Icon(Icons.home_outlined, Color(0xFF007AFF)),
-                title: 'Accueil',
-                value: switch (s.homeMode) { 'messages' => 'Messages', 'mails' => 'E-mails', _ => 'Les deux' },
-                onTap: () async {
-                  final v = await _choose(context, 'Accueil', s.homeMode, const {
-                    'switch': 'Choix Messages / E-mails en haut',
-                    'messages': 'Messages (e-mails dans le menu ⋮)',
-                    'mails': 'E-mails (messages par le bouton en haut)',
-                  });
-                  if (v == null) return;
-                  s.homeMode = v;
-                  _save();
-                },
-              ),
-              _Row(
-                leading: const _Icon(Icons.star_rounded, Color(0xFFFFCC00)),
-                title: 'Favoris',
-                value: switch (s.favoritesMode) { 'tab' => 'Onglet', 'off' => 'Masqués', _ => 'En haut' },
-                onTap: () async {
-                  final v = await _choose(context, 'Favoris', s.favoritesMode, const {
-                    'bubbles': 'En ronds en haut de la liste',
-                    'tab': 'Dans un onglet « Favoris »',
-                    'off': 'Ne pas afficher',
-                  });
-                  if (v == null) return;
-                  s.favoritesMode = v;
-                  _save();
-                },
-              ),
-              SwitchListTile.adaptive(
-                secondary: const _Icon(Icons.merge_type, Color(0xFFAF52DE)),
-                title: const Text('Proposer des regroupements'),
-                value: s.suggestions,
-                onChanged: (v) {
-                  s.suggestions = v;
-                  if (v) store.data.dismissed.removeWhere((x) => x.contains('|')); // seulement les suggestions refusées
-                  _save();
-                },
-              ),
-              _Row(
-                leading: const _Icon(Icons.block, Color(0xFFFF3B30)),
-                title: 'Conversations bloquées',
-                value: '${store.blocked.length}',
-                onTap: () => _push(const BlockedPage()),
-              ),
-            ]),
-
-            // ---------- Pro / perso ----------
-            const _Header('Pro / perso'),
-            _Group(children: [
-              _Row(
-                leading: const _Icon(Icons.label_outline, Color(0xFFFF9F0A)),
-                title: 'Étiquettes',
-                value: '${3 + store.data.customTags.length}',
-                onTap: () => _push(const TagsPage()),
-              ),
-              _Row(
-                leading: const _Icon(Icons.work_outline, Color(0xFF5856D6)),
-                title: 'Mode',
-                value: focusModes[s.focusMode]?.$1 ?? '',
-                onTap: () async {
-                  await showFocusSheet(context);
-                  if (mounted) setState(() {});
-                },
-              ),
-              _Row(
-                leading: const _Icon(Icons.wb_sunny_outlined, Color(0xFFFF9500)),
-                title: 'Début de journée',
-                value: _hm(s.workStart),
-                onTap: () => _pickTime(true),
-              ),
-              _Row(
-                leading: const _Icon(Icons.nightlight_outlined, Color(0xFF007AFF)),
-                title: 'Fin de journée',
-                value: _hm(s.workEnd),
-                onTap: () => _pickTime(false),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Wrap(spacing: 6, runSpacing: 6, children: [
-                  for (final (i, d) in const ['L', 'M', 'M', 'J', 'V', 'S', 'D'].indexed)
-                    FilterChip(
-                      label: Text(d),
-                      showCheckmark: false,
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
-                      selected: s.workDays.contains(i + 1),
-                      onSelected: (v) {
-                        if (v) {
-                          s.workDays.add(i + 1);
-                        } else {
-                          s.workDays.remove(i + 1);
-                        }
-                        s.workDays.sort();
+              ],
+              const _Header('Apparence'),
+              _Group(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    child: SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: 'light', label: Text('Clair'), icon: Icon(Icons.light_mode_outlined)),
+                        ButtonSegment(value: 'dark', label: Text('Sombre'), icon: Icon(Icons.dark_mode_outlined)),
+                        ButtonSegment(value: 'system', label: Text('Auto'), icon: Icon(Icons.brightness_auto_outlined)),
+                      ],
+                      selected: {s.themeMode},
+                      onSelectionChanged: (v) {
+                        s.themeMode = v.first;
                         _save();
                       },
                     ),
-                ]),
+                  ),
+                  _Row(
+                    title: 'Couleur de l\'appli',
+                    trailing: _Dot(Color(s.accentColor)),
+                    onTap: () async {
+                      final c = await pickColor(context, 'Couleur de l\'appli', s.accentColor);
+                      if (c == null) return;
+                      s.accentColor = c;
+                      _save();
+                    },
+                  ),
+                  _Row(
+                    title: 'Mes bulles et le bouton Envoyer',
+                    value: s.colorMode == 'custom' ? 'Ma couleur' : 'Couleur du réseau',
+                    trailing: s.colorMode == 'custom' ? _Dot(s.custom) : null,
+                    onTap: () async {
+                      final c = await pickColor(
+                        context,
+                        'Mes bulles',
+                        s.customColor,
+                        extra: 'Suivre le réseau (vert WhatsApp, bleu Messenger…)',
+                        extraSelected: s.colorMode != 'custom',
+                      );
+                      if (c == null) return;
+                      if (c == -1) {
+                        s.colorMode = 'network';
+                      } else {
+                        s.colorMode = 'custom';
+                        s.customColor = c;
+                      }
+                      _save();
+                    },
+                  ),
+                ],
               ),
-            ]),
-
-            if (DeviceContacts.available) ...[
-              const _Header('Contacts du téléphone'),
-              _Group(children: [
-                _Row(
-                  leading: const _Icon(Icons.contacts_outlined, Color(0xFF8E8E93)),
-                  title: _contactsOk == false ? 'Autoriser l\'accès' : 'Mettre à jour les fiches',
-                  value: _contactsOk == true ? 'Google, SIM, téléphone' : null,
-                  trailing: _syncing
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : null,
-                  onTap: _syncing ? null : _syncContacts,
-                ),
-              ]),
-            ],
-
-            // ---------- Stockage ----------
-            const _Header('Stockage'),
-            _Group(children: [
-              SwitchListTile.adaptive(
-                secondary: const _Icon(Icons.phone_android, Color(0xFF34C759)),
-                title: const Text('Copie des conversations sur cet appareil'),
-                subtitle: const Text('Ouverture instantanée, lecture hors connexion'),
-                value: s.localCopy,
-                onChanged: (v) {
-                  s.localCopy = v;
-                  _save();
-                },
+              const _Header('Couleur de chaque réseau'),
+              _Group(
+                children: [
+                  for (final n in store.usedNetworks)
+                    _Row(
+                      leading: Icon(n.icon, color: n.color),
+                      title: n.label,
+                      trailing: _Dot(n.color),
+                      onTap: () async {
+                        final c = await pickColor(
+                          context,
+                          n.label,
+                          n.color.toARGB32(),
+                          extra: 'Couleur d\'origine',
+                          extraSelected: !s.networkColors.containsKey(n.name),
+                          extraColor: n.defaultColor,
+                        );
+                        if (c == null) return;
+                        if (c == -1) {
+                          s.networkColors.remove(n.name);
+                        } else {
+                          s.networkColors[n.name] = c;
+                        }
+                        s.applyNetworkColors();
+                        _save();
+                      },
+                    ),
+                ],
               ),
-              if (!kIsWeb)
-                _Row(
-                  leading: const _Icon(Icons.photo_library_outlined, Color(0xFFFF2D55)),
-                  title: 'Photos et vocaux',
-                  value: mediaFolders[s.mediaFolder] ?? '',
-                  onTap: () async {
-                    final v = await _choose(context, 'Enregistrer dans', s.mediaFolder, mediaFolders);
-                    if (v == null) return;
-                    s.mediaFolder = v;
-                    _save();
-                  },
-                ),
-            ]),
 
-            if (!kIsWeb && !Notifications.isAndroid) ...[
-              const _Header('Notifications'),
-              const _Group(children: [DndTile(leading: _Icon(Icons.bedtime_outlined, Color(0xFF5E5CE6)))]),
-            ],
-            if (Notifications.isAndroid) ...[
-              const _Header('Notifications'),
-              _Group(children: [
-                const DndTile(leading: _Icon(Icons.bedtime_outlined, Color(0xFF5E5CE6))),
-                SwitchListTile.adaptive(
-                  secondary: const _Icon(Icons.notifications_active_outlined, Color(0xFFFF3B30)),
-                  title: const Text('Messages appli fermée'),
-                  value: _bg ?? false,
-                  onChanged: (v) async {
-                    setState(() => _bg = v);
-                    if (v) {
-                      await Notifications.instance.enableBackground();
-                    } else {
+              // ---------- Messageries ----------
+              const _Header('Messageries'),
+              _Group(
+                children: [
+                  _Row(
+                    leading: const _Icon(Icons.link, Color(0xFF34C759)),
+                    title: 'Mes réseaux',
+                    onTap: () => _push(const NetworksPage()),
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.mail_outline, Color(0xFFEA4335)),
+                    title: 'E-mail',
+                    value: store.mailAccounts.isEmpty
+                        ? 'À relier'
+                        : store.mailAccounts.length == 1
+                        ? '${store.mailAccounts.first['email']}'
+                        : '${store.mailAccounts.length} boîtes',
+                    onTap: () => _push(const MailAccountsPage()).then((_) => mounted ? setState(() {}) : null),
+                  ),
+                  if (_admin)
+                    _Row(
+                      leading: const _Icon(Icons.person_add_alt_1, Color(0xFF0A84FF)),
+                      title: 'Inviter quelqu\'un',
+                      value: 'QR code',
+                      onTap: () => _push(const MembersPage()),
+                    ),
+                ],
+              ),
+
+              // ---------- Conversations ----------
+              const _Header('Conversations'),
+              _Group(
+                children: [
+                  _Row(
+                    leading: const _Icon(Icons.home_outlined, Color(0xFF007AFF)),
+                    title: 'Accueil',
+                    value: switch (s.homeMode) {
+                      'messages' => 'Messages',
+                      'mails' => 'E-mails',
+                      _ => 'Les deux',
+                    },
+                    onTap: () async {
+                      final v = await _choose(context, 'Accueil', s.homeMode, const {
+                        'switch': 'Choix Messages / E-mails en haut',
+                        'messages': 'Messages (e-mails dans le menu ⋮)',
+                        'mails': 'E-mails (messages par le bouton en haut)',
+                      });
+                      if (v == null) return;
+                      s.homeMode = v;
+                      _save();
+                    },
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.star_rounded, Color(0xFFFFCC00)),
+                    title: 'Favoris',
+                    value: switch (s.favoritesMode) {
+                      'tab' => 'Onglet',
+                      'off' => 'Masqués',
+                      _ => 'En haut',
+                    },
+                    onTap: () async {
+                      final v = await _choose(context, 'Favoris', s.favoritesMode, const {
+                        'bubbles': 'En ronds en haut de la liste',
+                        'tab': 'Dans un onglet « Favoris »',
+                        'off': 'Ne pas afficher',
+                      });
+                      if (v == null) return;
+                      s.favoritesMode = v;
+                      _save();
+                    },
+                  ),
+                  SwitchListTile.adaptive(
+                    secondary: const _Icon(Icons.merge_type, Color(0xFFAF52DE)),
+                    title: const Text('Proposer des regroupements'),
+                    value: s.suggestions,
+                    onChanged: (v) {
+                      s.suggestions = v;
+                      if (v)
+                        store.data.dismissed.removeWhere((x) => x.contains('|')); // seulement les suggestions refusées
+                      _save();
+                    },
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.block, Color(0xFFFF3B30)),
+                    title: 'Conversations bloquées',
+                    value: '${store.blocked.length}',
+                    onTap: () => _push(const BlockedPage()),
+                  ),
+                ],
+              ),
+
+              // ---------- Pro / perso ----------
+              const _Header('Pro / perso'),
+              _Group(
+                children: [
+                  SwitchListTile.adaptive(
+                    secondary: const _Icon(Icons.work_outline, Color(0xFF8E8E93)),
+                    title: const Text('Séparation pro / perso'),
+                    subtitle: const Text(
+                      'Valise, puce Pro, mode Off travail et horaires. Désactivée, l\'appli reste simple ; tes réglages pro sont gardés.',
+                    ),
+                    value: store.proSplit,
+                    onChanged: (v) {
+                      s.proSplit = v;
+                      _save();
+                    },
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.label_outline, Color(0xFFFF9F0A)),
+                    title: 'Étiquettes',
+                    value: '${(store.proSplit ? 3 : 1) + store.data.customTags.length}',
+                    onTap: () => _push(const TagsPage()),
+                  ),
+                  if (store.proSplit) ...[
+                    _Row(
+                      leading: const _Icon(Icons.work_outline, Color(0xFF5856D6)),
+                      title: 'Mode',
+                      value: focusModes[s.focusMode]?.$1 ?? '',
+                      onTap: () async {
+                        await showFocusSheet(context);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                    _Row(
+                      leading: const _Icon(Icons.wb_sunny_outlined, Color(0xFFFF9500)),
+                      title: 'Début de journée',
+                      value: _hm(s.workStart),
+                      onTap: () => _pickTime(true),
+                    ),
+                    _Row(
+                      leading: const _Icon(Icons.nightlight_outlined, Color(0xFF007AFF)),
+                      title: 'Fin de journée',
+                      value: _hm(s.workEnd),
+                      onTap: () => _pickTime(false),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final (i, d) in const ['L', 'M', 'M', 'J', 'V', 'S', 'D'].indexed)
+                            FilterChip(
+                              label: Text(d),
+                              showCheckmark: false,
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                              selected: s.workDays.contains(i + 1),
+                              onSelected: (v) {
+                                if (v) {
+                                  s.workDays.add(i + 1);
+                                } else {
+                                  s.workDays.remove(i + 1);
+                                }
+                                s.workDays.sort();
+                                _save();
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+
+              if (DeviceContacts.available) ...[
+                const _Header('Contacts du téléphone'),
+                _Group(
+                  children: [
+                    _Row(
+                      leading: const _Icon(Icons.contacts_outlined, Color(0xFF8E8E93)),
+                      title: _contactsOk == false ? 'Autoriser l\'accès' : 'Mettre à jour les fiches',
+                      value: _contactsOk == true ? 'Google, SIM, téléphone' : null,
+                      trailing: _syncing
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : null,
+                      onTap: _syncing ? null : _syncContacts,
+                    ),
+                  ],
+                ),
+              ],
+
+              // ---------- Stockage ----------
+              const _Header('Stockage'),
+              _Group(
+                children: [
+                  SwitchListTile.adaptive(
+                    secondary: const _Icon(Icons.phone_android, Color(0xFF34C759)),
+                    title: const Text('Copie des conversations sur cet appareil'),
+                    subtitle: const Text('Ouverture instantanée, lecture hors connexion'),
+                    value: s.localCopy,
+                    onChanged: (v) {
+                      s.localCopy = v;
+                      _save();
+                    },
+                  ),
+                  if (!kIsWeb)
+                    _Row(
+                      leading: const _Icon(Icons.photo_library_outlined, Color(0xFFFF2D55)),
+                      title: 'Photos et vocaux',
+                      value: mediaFolders[s.mediaFolder] ?? '',
+                      onTap: () async {
+                        final v = await _choose(context, 'Enregistrer dans', s.mediaFolder, mediaFolders);
+                        if (v == null) return;
+                        s.mediaFolder = v;
+                        _save();
+                      },
+                    ),
+                ],
+              ),
+
+              if (!kIsWeb && !Notifications.isAndroid) ...[
+                const _Header('Notifications'),
+                const _Group(children: [DndTile(leading: _Icon(Icons.bedtime_outlined, Color(0xFF5E5CE6)))]),
+              ],
+              if (Notifications.isAndroid) ...[
+                const _Header('Notifications'),
+                _Group(
+                  children: [
+                    const DndTile(leading: _Icon(Icons.bedtime_outlined, Color(0xFF5E5CE6))),
+                    SwitchListTile.adaptive(
+                      secondary: const _Icon(Icons.notifications_active_outlined, Color(0xFFFF3B30)),
+                      title: const Text('Messages appli fermée'),
+                      value: _bg ?? false,
+                      onChanged: (v) async {
+                        setState(() => _bg = v);
+                        if (v) {
+                          await Notifications.instance.enableBackground();
+                        } else {
+                          await Notifications.instance.disableBackground();
+                        }
+                      },
+                    ),
+                    _Row(
+                      leading: const _Icon(Icons.notifications_off_outlined, Color(0xFFFF9500)),
+                      title: 'Une seule notification',
+                      onTap: () => _push(const DuplicatesPage()),
+                    ),
+                  ],
+                ),
+                const _Header('Assistant vocal'),
+                const _Group(
+                  children: [OkClaudeTile(leading: _Icon(Icons.record_voice_over_outlined, Color(0xFFD97757)))],
+                ),
+              ],
+
+              // ---------- Plus ----------
+              const _Header('Plus'),
+              _Group(
+                children: [
+                  _Row(
+                    leading: const _Icon(Icons.help_outline, Color(0xFF007AFF)),
+                    title: 'Guide',
+                    onTap: () => _push(const GuidePage()),
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.group_add_outlined, Color(0xFFAF52DE)),
+                    title: 'Regrouper mes contacts',
+                    onTap: () => _push(const RegroupPage()),
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.cleaning_services_outlined, Color(0xFFFF3B30)),
+                    title: 'Faire le tri',
+                    onTap: () => _push(const TidyPage()),
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.gif_box_outlined, Color(0xFFFF9500)),
+                    title: 'GIF',
+                    value: (s.gifApiKey ?? '').isEmpty ? 'À activer' : 'Activés',
+                    onTap: _editGifKey,
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.auto_awesome_outlined, Color(0xFF5856D6)),
+                    title: 'Connexion IA',
+                    onTap: () => _push(const AiAccessPage()),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 24),
+              _Group(
+                children: [
+                  _Row(
+                    leading: const _Icon(Icons.key_rounded, Color(0xFF8E8E93)),
+                    title: 'Changer mon mot de passe',
+                    onTap: () => changePasswordDialog(context),
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.mark_email_read_outlined, Color(0xFF8E8E93)),
+                    title: 'E-mail de secours',
+                    onTap: () => _push(const RecoveryEmailPage()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _Group(
+                children: [
+                  if (Desktop.isWindows)
+                    ListTile(
+                      title: const Text('Quitter complètement', textAlign: TextAlign.center),
+                      onTap: () => Desktop.instance.quit(),
+                    ),
+                  ListTile(
+                    title: Text(
+                      'Se déconnecter',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: scheme.error),
+                    ),
+                    onTap: () async {
+                      final ok = await confirm(
+                        context,
+                        'Se déconnecter ?',
+                        'Tes messages restent sur ton serveur. Il faudra juste te reconnecter.',
+                        ok: 'Se déconnecter',
+                      );
+                      if (!ok) return;
                       await Notifications.instance.disableBackground();
-                    }
-                  },
-                ),
-                _Row(
-                  leading: const _Icon(Icons.notifications_off_outlined, Color(0xFFFF9500)),
-                  title: 'Une seule notification',
-                  onTap: () => _push(const DuplicatesPage()),
-                ),
-              ]),
-              const _Header('Assistant vocal'),
-              const _Group(children: [
-                OkClaudeTile(leading: _Icon(Icons.record_voice_over_outlined, Color(0xFFD97757))),
-              ]),
-            ],
-
-            // ---------- Plus ----------
-            const _Header('Plus'),
-            _Group(children: [
-              _Row(leading: const _Icon(Icons.help_outline, Color(0xFF007AFF)), title: 'Guide', onTap: () => _push(const GuidePage())),
-              _Row(
-                  leading: const _Icon(Icons.group_add_outlined, Color(0xFFAF52DE)),
-                  title: 'Regrouper mes contacts',
-                  onTap: () => _push(const RegroupPage())),
-              _Row(
-                  leading: const _Icon(Icons.cleaning_services_outlined, Color(0xFFFF3B30)),
-                  title: 'Faire le tri',
-                  onTap: () => _push(const TidyPage())),
-              _Row(
-                leading: const _Icon(Icons.gif_box_outlined, Color(0xFFFF9500)),
-                title: 'GIF',
-                value: (s.gifApiKey ?? '').isEmpty ? 'À activer' : 'Activés',
-                onTap: _editGifKey,
+                      await store.logout();
+                      if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+                    },
+                  ),
+                ],
               ),
-              _Row(
-                leading: const _Icon(Icons.auto_awesome_outlined, Color(0xFF5856D6)),
-                title: 'Connexion IA',
-                onTap: () => _push(const AiAccessPage()),
-              ),
-            ]),
-
-            const SizedBox(height: 24),
-            _Group(children: [
-              _Row(
-                leading: const _Icon(Icons.key_rounded, Color(0xFF8E8E93)),
-                title: 'Changer mon mot de passe',
-                onTap: () => changePasswordDialog(context),
-              ),
-              _Row(
-                leading: const _Icon(Icons.mark_email_read_outlined, Color(0xFF8E8E93)),
-                title: 'E-mail de secours',
-                onTap: () => _push(const RecoveryEmailPage()),
-              ),
-            ]),
-            const SizedBox(height: 12),
-            _Group(children: [
               if (Desktop.isWindows)
-                ListTile(
-                  title: const Text('Quitter complètement', textAlign: TextAlign.center),
-                  onTap: () => Desktop.instance.quit(),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(32, 8, 32, 0),
+                  child: Text(
+                    'Fermer la fenêtre garde Messagerie dans la barre des tâches pour recevoir tes notifications.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
                 ),
-              ListTile(
-                title: Text('Se déconnecter', textAlign: TextAlign.center, style: TextStyle(color: scheme.error)),
-                onTap: () async {
-                  final ok = await confirm(context, 'Se déconnecter ?',
-                      'Tes messages restent sur ton serveur. Il faudra juste te reconnecter.', ok: 'Se déconnecter');
-                  if (!ok) return;
-                  await Notifications.instance.disableBackground();
-                  await store.logout();
-                  if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
-                },
-              ),
-            ]),
-            if (Desktop.isWindows)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(32, 8, 32, 0),
-                child: Text('Fermer la fenêtre garde Messagerie dans la barre des tâches pour recevoir tes notifications.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey)),
-              ),
-          ]),
+            ],
+          ),
         ),
       ),
     );
@@ -492,16 +584,20 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Activer les GIF'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Colle ta clé GIPHY (gratuite sur developers.giphy.com).'),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _gif,
-            autofocus: true,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'Clé GIPHY', border: OutlineInputBorder(), isDense: true),
-          ),
-        ]),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Colle ta clé GIPHY (gratuite sur developers.giphy.com).'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _gif,
+              autofocus: true,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Clé GIPHY', border: OutlineInputBorder(), isDense: true),
+            ),
+          ],
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
@@ -516,8 +612,14 @@ class _SettingsPageState extends State<SettingsPage> {
 }
 
 /// Choix de couleur : une rangée de pastilles. Retourne -1 pour l'option « extra ».
-Future<int?> pickColor(BuildContext context, String title, int current,
-    {String? extra, bool extraSelected = false, Color? extraColor}) {
+Future<int?> pickColor(
+  BuildContext context,
+  String title,
+  int current, {
+  String? extra,
+  bool extraSelected = false,
+  Color? extraColor,
+}) {
   return showModalBottomSheet<int>(
     context: context,
     showDragHandle: true,
@@ -526,38 +628,53 @@ Future<int?> pickColor(BuildContext context, String title, int current,
       return SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 16),
-            if (extra != null) ...[
-              ListTile(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                tileColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                leading: extraColor != null ? _Dot(extraColor) : const Icon(Icons.auto_awesome),
-                title: Text(extra),
-                trailing: extraSelected ? Icon(Icons.check, color: scheme.primary) : null,
-                onTap: () => Navigator.pop(ctx, -1),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 16),
-            ],
-            Wrap(alignment: WrapAlignment.center, spacing: 14, runSpacing: 14, children: [
-              for (final c in AppSettings.palette)
-                GestureDetector(
-                  onTap: () => Navigator.pop(ctx, c),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: Color(c),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                          color: !extraSelected && current == c ? scheme.onSurface : Colors.transparent, width: 3),
-                    ),
-                    child: !extraSelected && current == c ? const Icon(Icons.check, color: Colors.white) : null,
-                  ),
+              if (extra != null) ...[
+                ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  tileColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  leading: extraColor != null ? _Dot(extraColor) : const Icon(Icons.auto_awesome),
+                  title: Text(extra),
+                  trailing: extraSelected ? Icon(Icons.check, color: scheme.primary) : null,
+                  onTap: () => Navigator.pop(ctx, -1),
                 ),
-            ]),
-          ]),
+                const SizedBox(height: 16),
+              ],
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 14,
+                runSpacing: 14,
+                children: [
+                  for (final c in AppSettings.palette)
+                    GestureDetector(
+                      onTap: () => Navigator.pop(ctx, c),
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: Color(c),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: !extraSelected && current == c ? scheme.onSurface : Colors.transparent,
+                            width: 3,
+                          ),
+                        ),
+                        child: !extraSelected && current == c ? const Icon(Icons.check, color: Colors.white) : null,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       );
     },
@@ -569,17 +686,20 @@ Future<String?> _choose(BuildContext context, String title, String current, Map<
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        for (final e in options.entries)
-          ListTile(
-            title: Text(e.value),
-            trailing: e.key == current ? Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary) : null,
-            onTap: () => Navigator.pop(ctx, e.key),
-          ),
-        const SizedBox(height: 8),
-      ]),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          for (final e in options.entries)
+            ListTile(
+              title: Text(e.value),
+              trailing: e.key == current ? Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary) : null,
+              onTap: () => Navigator.pop(ctx, e.key),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
     ),
   );
 }
@@ -613,10 +733,12 @@ class _Header extends StatelessWidget {
   const _Header(this.title);
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(32, 24, 32, 6),
-        child: Text(title.toUpperCase(),
-            style: TextStyle(fontSize: 12.5, letterSpacing: 0.4, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      );
+    padding: const EdgeInsets.fromLTRB(32, 24, 32, 6),
+    child: Text(
+      title.toUpperCase(),
+      style: TextStyle(fontSize: 12.5, letterSpacing: 0.4, color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
 }
 
 class _Row extends StatelessWidget {
@@ -633,11 +755,14 @@ class _Row extends StatelessWidget {
       leading: leading,
       title: Text(title),
       onTap: onTap,
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (value != null) Text(value!, style: TextStyle(color: muted, fontSize: 15)),
-        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-        if (onTap != null) Icon(Icons.chevron_right, color: muted.withValues(alpha: 0.6)),
-      ]),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (value != null) Text(value!, style: TextStyle(color: muted, fontSize: 15)),
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+          if (onTap != null) Icon(Icons.chevron_right, color: muted.withValues(alpha: 0.6)),
+        ],
+      ),
     );
   }
 }
@@ -649,21 +774,23 @@ class _Icon extends StatelessWidget {
   const _Icon(this.icon, this.color);
   @override
   Widget build(BuildContext context) => Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(7)),
-        child: Icon(icon, color: Colors.white, size: 19),
-      );
+    width: 30,
+    height: 30,
+    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(7)),
+    child: Icon(icon, color: Colors.white, size: 19),
+  );
 }
 
 class _Dot extends StatelessWidget {
   final Color color;
   const _Dot(this.color);
   @override
-  Widget build(BuildContext context) =>
-      Container(width: 22, height: 22, decoration: BoxDecoration(color: color, shape: BoxShape.circle));
+  Widget build(BuildContext context) => Container(
+    width: 22,
+    height: 22,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
 }
-
 
 /// Changer le mot de passe du compte Messagerie (ancien + nouveau, deux fois).
 Future<void> changePasswordDialog(BuildContext context) async {
@@ -677,21 +804,42 @@ Future<void> changePasswordDialog(BuildContext context) async {
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, set) => AlertDialog(
         title: const Text('Changer mon mot de passe'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: oldP, obscureText: true, autofocus: true, decoration: const InputDecoration(labelText: 'Mot de passe actuel')),
-          TextField(controller: newP, obscureText: true, decoration: const InputDecoration(labelText: 'Nouveau mot de passe', helperText: '8 caractères minimum')),
-          TextField(controller: again, obscureText: true, decoration: const InputDecoration(labelText: 'Nouveau, encore une fois')),
-          if (error != null)
-            Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error))),
-        ]),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: oldP,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Mot de passe actuel'),
+            ),
+            TextField(
+              controller: newP,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Nouveau mot de passe', helperText: '8 caractères minimum'),
+            ),
+            TextField(
+              controller: again,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Nouveau, encore une fois'),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+              ),
+          ],
+        ),
         actions: [
           TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Annuler')),
           FilledButton(
             onPressed: busy
                 ? null
                 : () async {
-                    if (newP.text.length < 8) return set(() => error = 'Le nouveau mot de passe doit faire au moins 8 caractères.');
-                    if (newP.text != again.text) return set(() => error = 'Les deux nouveaux mots de passe ne sont pas identiques.');
+                    if (newP.text.length < 8)
+                      return set(() => error = 'Le nouveau mot de passe doit faire au moins 8 caractères.');
+                    if (newP.text != again.text)
+                      return set(() => error = 'Les deux nouveaux mots de passe ne sont pas identiques.');
                     set(() {
                       busy = true;
                       error = null;
@@ -699,17 +847,23 @@ Future<void> changePasswordDialog(BuildContext context) async {
                     try {
                       await store.api!.changePassword(oldP.text, newP.text);
                       if (ctx.mounted) Navigator.pop(ctx);
-                      if (context.mounted) toast(context, 'Mot de passe changé. Tes autres appareils restent connectés.');
+                      if (context.mounted)
+                        toast(context, 'Mot de passe changé. Tes autres appareils restent connectés.');
                     } catch (e) {
                       set(() {
                         busy = false;
-                        error = '$e'.contains('403') || '$e'.toLowerCase().contains('invalid') || '$e'.toLowerCase().contains('forbidden')
+                        error =
+                            '$e'.contains('403') ||
+                                '$e'.toLowerCase().contains('invalid') ||
+                                '$e'.toLowerCase().contains('forbidden')
                             ? 'Le mot de passe actuel n\'est pas le bon.'
                             : 'Changement impossible pour l\'instant ($e).';
                       });
                     }
                   },
-            child: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Changer'),
+            child: busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Changer'),
           ),
         ],
       ),

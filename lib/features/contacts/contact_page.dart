@@ -182,7 +182,7 @@ class _ContactPageState extends State<ContactPage> {
                     pro: p['pro'] == true,
                     editing: _editing,
                     onTap: () => openUrl(context, Uri.parse(telUri('${p['v']}'))),
-                    onPro: (v) {
+                    onPro: !store.proSplit ? null : (v) {
                       phones[i]['pro'] = v;
                       if (_editing) {
                         setState(() => _card['phones'] = phones);
@@ -210,7 +210,7 @@ class _ContactPageState extends State<ContactPage> {
                     pro: e['pro'] == true,
                     editing: _editing,
                     onTap: () => writeMail(context, '${e['v']}'),
-                    onPro: (v) {
+                    onPro: !store.proSplit ? null : (v) {
                       emails[i]['pro'] = v;
                       if (_editing) {
                         setState(() => _card['emails'] = emails);
@@ -350,7 +350,7 @@ class _ContactPageState extends State<ContactPage> {
       title: Text(store.roomName(r), maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(net.label, style: TextStyle(color: net.color, fontWeight: FontWeight.w600)),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        _ProChip(pro: pro, onTap: () => store.setRoomPro(r.id, !data.proRooms.contains(r.id))),
+        if (store.proSplit) _ProChip(pro: pro, onTap: () => store.setRoomPro(r.id, !data.proRooms.contains(r.id))),
         if (url != null && !_editing)
           IconButton(tooltip: 'Voir le profil', icon: const Icon(Icons.open_in_new, size: 20), onPressed: () => openUrl(context, url)),
         // retirer une identité du contact : toujours visible dès qu'il y en a plusieurs

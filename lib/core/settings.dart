@@ -25,6 +25,8 @@ class AppSettings {
   /// Pro / perso : 'on' (tout voir), 'auto' (pro coupé hors horaires), 'work_off' (pro coupé sauf exceptions),
   /// 'all_off' (pro coupé, exceptions comprises).
   String focusMode;
+  /// Séparation pro / perso (valise, puce Pro, Off travail, horaires). null = pas encore choisi.
+  bool? proSplit;
   int workStart; // minutes depuis minuit (8h00 = 480)
   int workEnd; // 17h00 = 1020
   List<int> workDays; // 1 = lundi … 7 = dimanche
@@ -44,6 +46,7 @@ class AppSettings {
     this.themeMode = 'system',
     Map<String, int>? networkColors,
     this.focusMode = 'on',
+    this.proSplit,
     this.workStart = 480,
     this.workEnd = 1020,
     List<int>? workDays,
@@ -84,6 +87,7 @@ class AppSettings {
       themeMode: (j['themeMode'] as String?) ?? 'system',
       networkColors: Map<String, int>.from((j['networkColors'] as Map?) ?? const {}),
       focusMode: (j['focusMode'] as String?) ?? 'on',
+      proSplit: j['proSplit'] as bool?,
       workStart: (j['workStart'] as int?) ?? 480,
       workEnd: (j['workEnd'] as int?) ?? 1020,
       workDays: (j['workDays'] as List?)?.cast<int>(),
@@ -103,6 +107,7 @@ class AppSettings {
         'themeMode': themeMode,
         'networkColors': networkColors,
         'focusMode': focusMode,
+        if (proSplit != null) 'proSplit': proSplit,
         'workStart': workStart,
         'workEnd': workEnd,
         'workDays': workDays,
@@ -128,7 +133,8 @@ class AppSettings {
   }
 
   /// Le pro est-il coupé maintenant ? (les exceptions passent sauf en 'all_off')
-  bool proMuted(DateTime now) => focusMode == 'work_off' || focusMode == 'all_off' || (focusMode == 'auto' && !isWorkTime(now));
+  bool proMuted(DateTime now) => proSplit != false && proMutedRaw(now);
+  bool proMutedRaw(DateTime now) => focusMode == 'work_off' || focusMode == 'all_off' || (focusMode == 'auto' && !isWorkTime(now));
 
   static const palette = <int>[
     0xFF0A84FF, // bleu Apple

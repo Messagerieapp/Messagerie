@@ -1539,7 +1539,17 @@ class AppStore extends ChangeNotifier {
 
   /// Une identité est « pro » si tu l'as marquée, si le contact a l'étiquette Pro,
   /// ou si son numéro est marqué pro dans la fiche (sauf si tu as choisi ses étiquettes sans Pro).
+  /// Séparation pro / perso activée ? Pas encore choisi : oui si le compte utilise déjà le pro.
+  bool get proSplit =>
+      settings.proSplit ??
+      (data.proRooms.isNotEmpty ||
+          data.exceptions.isNotEmpty ||
+          settings.focusMode != 'on' ||
+          data.tags.values.any((v) => v.split(',').contains('pro')));
+
+  /// Désactivée, plus rien n'est « pro » (les réglages restent gardés et reviennent si on la réactive).
   bool isProRoom(RoomInfo room, {String? contactKey}) {
+    if (!proSplit) return false;
     if (data.proRooms.contains(room.id)) return true;
     final key = contactKey ?? contactKeyOf(room);
     final own = data.tags[key];
