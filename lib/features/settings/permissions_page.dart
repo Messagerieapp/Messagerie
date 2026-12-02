@@ -171,6 +171,13 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
               ),
               _head('Confort'),
               ListTile(
+                leading: const Icon(Icons.vertical_align_top),
+                title: const Text('Notifications en haut de l\'écran'),
+                subtitle: const Text('Si les messages ne s\'affichent pas en haut de l\'écran : catégorie « Messages » → active « Afficher en pop-up » (ou « Contextuel »).'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _call('openAppNotifications', {'package': 'fr.louis.messagerie'}),
+              ),
+              ListTile(
                 leading: const Icon(Icons.notifications_off_outlined),
                 title: const Text('Une seule notification'),
                 subtitle: const Text('Couper les notifications en double de Messages (Google), WhatsApp…'),

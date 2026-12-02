@@ -70,6 +70,7 @@ class _MessagerieAppState extends State<MessagerieApp> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) => MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'Messagerie',
       debugShowCheckedModeBanner: false,
       // calendriers, horloges et menus système en français

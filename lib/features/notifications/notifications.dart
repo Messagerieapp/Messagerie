@@ -2,13 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app.dart';
+import '../chat/conversation.dart';
+
+/// Navigateur de l'appli : toucher une notification ouvre directement la bonne conversation.
+final appNavigatorKey = GlobalKey<NavigatorState>();
 
 /// Notifications, tout intégré dans l'appli (pas d'appli en plus, pas de compte Google) :
 /// - appli ouverte (téléphone et PC) : notification quand un message arrive dans une autre conversation ;
@@ -25,8 +29,20 @@ class Notifications with WidgetsBindingObserver {
 
   Future<void> init() async {
     if (kIsWeb) return;
-    _ready = await initLocalNotifications(_plugin);
+    _ready = await initLocalNotifications(_plugin, onTap: _onResponse);
     WidgetsBinding.instance.addObserver(this);
+    // ancien canal (sans affichage en haut de l'écran) remplacé par « messages_popup »
+    try {
+      await _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          ?.deleteNotificationChannel(channelId: 'messages');
+    } catch (_) {}
+    // appli lancée en touchant une notification
+    try {
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      final r = launch?.notificationResponse;
+      if (launch?.didNotificationLaunchApp == true && r != null) unawaited(_onResponse(r));
+    } catch (_) {}
     store.incomingListeners.add(_onIncoming);
     if (isAndroid) {
       FlutterForegroundTask.initCommunicationPort();
@@ -110,6 +126,30 @@ class Notifications with WidgetsBindingObserver {
     );
   }
 
+  /// Réponse à une notification, appli ouverte ou en arrière-plan : réponse rapide, lu, ou ouvrir la conversation.
+  Future<void> _onResponse(NotificationResponse r) async {
+    final p = _payload(r.payload);
+    final roomId = p['room'] as String?;
+    if (roomId == null) return;
+    if (r.actionId == 'reply' || r.actionId == 'read') {
+      await handleNotificationAction(r);
+      return;
+    }
+    await openRoom(roomId);
+  }
+
+  /// Ouvre la conversation d'un salon (attend la première synchro si l'appli vient de démarrer).
+  Future<void> openRoom(String roomId) async {
+    for (var i = 0; i < 60 && (store.rooms[roomId] == null || appNavigatorKey.currentState == null); i++) {
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
+    final room = store.rooms[roomId];
+    final nav = appNavigatorKey.currentState;
+    if (room == null || nav == null) return;
+    nav.popUntil((r) => r.isFirst);
+    nav.push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: store.contactKeyOf(room))));
+  }
+
   Future<void> _onIncoming(Contact c, RoomInfo room, Msg m) async {
     if (!_ready) return;
     // appli fermée sur Android : c'est le service d'arrière-plan qui notifie
@@ -122,6 +162,9 @@ class Notifications with WidgetsBindingObserver {
       id: room.id.hashCode,
       title: '${c.name} · ${net.label}',
       body: store.isGroup(room) ? '${store.senderName(room, m.sender)} : ${m.body}' : m.body,
+      roomId: room.id,
+      eventId: m.eventId,
+      canReply: net != Network.snapchat,
     );
   }
 }
@@ -130,7 +173,8 @@ class Notifications with WidgetsBindingObserver {
 // Code partagé avec le service d'arrière-plan (qui tourne dans un isolat séparé).
 // ---------------------------------------------------------------------------
 
-Future<bool> initLocalNotifications(FlutterLocalNotificationsPlugin plugin) async {
+Future<bool> initLocalNotifications(FlutterLocalNotificationsPlugin plugin,
+    {void Function(NotificationResponse)? onTap}) async {
   try {
     await plugin.initialize(
       settings: const InitializationSettings(
@@ -141,6 +185,8 @@ Future<bool> initLocalNotifications(FlutterLocalNotificationsPlugin plugin) asyn
           guid: '5f3c2a8e-6a4b-4e0e-9a51-2f7d0c1b9e44',
         ),
       ),
+      onDidReceiveNotificationResponse: onTap,
+      onDidReceiveBackgroundNotificationResponse: notificationActionInBackground,
     );
     return true;
   } catch (_) {
@@ -148,24 +194,106 @@ Future<bool> initLocalNotifications(FlutterLocalNotificationsPlugin plugin) asyn
   }
 }
 
+Map<String, dynamic> _payload(String? s) {
+  try {
+    return Map<String, dynamic>.from(jsonDecode(s ?? '{}') as Map);
+  } catch (_) {
+    return const {};
+  }
+}
+
+/// Canal « messages » : importance maximale pour s'afficher en haut de l'écran, par-dessus les autres applis.
+/// (nouvel identifiant : Android garde les réglages d'un canal déjà créé)
+const messagesChannelId = 'messages_popup';
+
 Future<void> showMessageNotification(FlutterLocalNotificationsPlugin plugin,
-    {required int id, required String title, required String body}) async {
+    {required int id, required String title, required String body, String? roomId, String? eventId, bool canReply = true}) async {
   await plugin.show(
     id: id,
     title: title,
     body: body,
-    notificationDetails: const NotificationDetails(
+    payload: roomId == null ? null : jsonEncode({'room': roomId, 'event': eventId, 'id': id}),
+    notificationDetails: NotificationDetails(
       android: AndroidNotificationDetails(
-        'messages',
+        messagesChannelId,
         'Messages',
-        channelDescription: 'Nouveaux messages WhatsApp, Messenger, SMS…',
-        importance: Importance.high,
-        priority: Priority.high,
+        channelDescription: 'Nouveaux messages WhatsApp, Messenger, SMS… en haut de l\'écran, avec réponse rapide',
+        importance: Importance.max,
+        priority: Priority.max,
         category: AndroidNotificationCategory.message,
+        styleInformation: BigTextStyleInformation(body),
+        actions: roomId == null
+            ? null
+            : [
+                if (canReply)
+                  const AndroidNotificationAction(
+                    'reply',
+                    'Répondre',
+                    inputs: [AndroidNotificationActionInput(label: 'Ta réponse…')],
+                    allowGeneratedReplies: true,
+                  ),
+                const AndroidNotificationAction('read', 'Marquer comme lu'),
+              ],
       ),
-      windows: WindowsNotificationDetails(),
+      windows: const WindowsNotificationDetails(),
     ),
   );
+}
+
+/// Réponse rapide ou « lu » depuis la notification, même appli fermée : envoi direct au serveur.
+@pragma('vm:entry-point')
+Future<void> notificationActionInBackground(NotificationResponse r) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await handleNotificationAction(r);
+}
+
+Future<void> handleNotificationAction(NotificationResponse r) async {
+  final p = _payload(r.payload);
+  final roomId = p['room'] as String?;
+  if (roomId == null) return;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  final token = prefs.getString('token');
+  final hs = (prefs.getString('hs') ?? kDefaultHomeserver).replaceFirst(RegExp(r'/+$'), '');
+  if (token == null) return;
+  final headers = {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
+  final room = Uri.encodeComponent(roomId);
+  final plugin = FlutterLocalNotificationsPlugin();
+  try {
+    if (r.actionId == 'reply') {
+      final text = (r.input ?? '').trim();
+      if (text.isEmpty) return;
+      final txn = 'n${DateTime.now().millisecondsSinceEpoch}';
+      final res = await http
+          .put(Uri.parse('$hs/_matrix/client/v3/rooms/$room/send/m.room.message/$txn'),
+              headers: headers, body: jsonEncode({'msgtype': 'm.text', 'body': text}))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
+    }
+    final event = p['event'] as String?;
+    if (event != null && event.startsWith('\$')) {
+      await http
+          .post(Uri.parse('$hs/_matrix/client/v3/rooms/$room/receipt/m.read/${Uri.encodeComponent(event)}'),
+              headers: headers, body: '{}')
+          .timeout(const Duration(seconds: 20));
+    }
+    await plugin.cancel(id: (p['id'] as num?)?.toInt() ?? roomId.hashCode);
+  } catch (_) {
+    if (r.actionId == 'reply') {
+      try {
+        await initLocalNotifications(plugin);
+        await plugin.show(
+          id: roomId.hashCode,
+          title: 'Réponse non envoyée',
+          body: 'Ouvre Messagerie pour réessayer : ${r.input ?? ''}',
+          payload: jsonEncode({'room': roomId}),
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(messagesChannelId, 'Messages', importance: Importance.max, priority: Priority.max),
+          ),
+        );
+      } catch (_) {}
+    }
+  }
 }
 
 @pragma('vm:entry-point')
@@ -303,6 +431,9 @@ class _BackgroundSync extends TaskHandler {
         id: (entry.key as String).hashCode,
         title: group ? '${AppStore.cleanName(roomName)} · $net' : '$who · $net',
         body: '${group ? '$who : ' : ''}$body${count > 1 ? '  (+${count - 1})' : ''}',
+        roomId: entry.key as String,
+        eventId: last['event_id'] as String?,
+        canReply: protocol != 'snapchat',
       );
     }
   }
