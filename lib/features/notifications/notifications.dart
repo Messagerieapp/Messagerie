@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
@@ -51,6 +53,7 @@ class Notifications with WidgetsBindingObserver {
       FlutterForegroundTask.initCommunicationPort();
       _initService();
       if (store.loggedIn && await backgroundEnabled()) unawaited(_startService());
+      if (store.loggedIn) unawaited(setupPush());
     }
   }
 
@@ -131,6 +134,35 @@ class Notifications with WidgetsBindingObserver {
       notificationText: 'Tes messages arrivent en direct',
       callback: backgroundStartCallback,
     );
+  }
+
+  /// Push (Firebase) : si le serveur publie une configuration, cet appareil s'inscrit pour être réveillé
+  /// à chaque message. Sinon (ou en cas d'échec) rien ne change : la connexion habituelle continue.
+  Future<void> setupPush() async {
+    if (!isAndroid || store.api == null) return;
+    try {
+      final hs = store.api!.homeserver.replaceFirst(RegExp(r'/+$'), '');
+      final res = await http.get(Uri.parse('$hs/app/push-config.json')).timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) return;
+      final cfg = jsonDecode(utf8.decode(res.bodyBytes));
+      if (cfg is! Map || cfg['apiKey'] == null || cfg['appId'] == null) return;
+      final token = await const MethodChannel('fr.louis.messagerie/snap')
+          .invokeMethod<String>('pushInit', {'config': jsonEncode(cfg)})
+          .timeout(const Duration(seconds: 30));
+      if (token == null || token.isEmpty) return;
+      final p = await SharedPreferences.getInstance();
+      final day = DateTime.now().millisecondsSinceEpoch ~/ 86400000;
+      // réinscription au plus une fois par jour, ou si le jeton change
+      if (p.getString('pushToken') == token && p.getInt('pushDay') == day) return;
+      await store.api!.setPusher(
+        pushkey: token,
+        gatewayUrl: '$hs/_matrix/push/v1/notify',
+        deviceName: 'Android',
+        format: 'event_id_only',
+      );
+      await p.setString('pushToken', token);
+      await p.setInt('pushDay', day);
+    } catch (_) {}
   }
 
   /// Batterie : appli en arrière-plan et service de notifications actif → une seule connexion (celle du service).
@@ -365,10 +397,33 @@ class _BackgroundSync extends TaskHandler {
   Set<String> blockedRooms = {};
   final _http = http.Client();
 
+  ServerSocket? _pokeServer;
+  Completer<void>? _poke;
+
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
     await initLocalNotifications(_plugin);
+    // le push (Firebase) frappe à cette porte locale pour déclencher une synchro immédiate
+    try {
+      _pokeServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final p = await SharedPreferences.getInstance();
+      await p.setInt('pokePort', _pokeServer!.port);
+      _pokeServer!.listen((s) async {
+        s.destroy();
+        final p = await SharedPreferences.getInstance();
+        await p.setInt('pushOkAt', DateTime.now().millisecondsSinceEpoch);
+        final c = _poke;
+        if (c != null && !c.isCompleted) c.complete();
+      });
+    } catch (_) {}
     unawaited(_loop());
+  }
+
+  /// Mode push : un push a bien été reçu ces dernières 48 h. Sinon, connexion permanente comme avant.
+  bool _pushMode(SharedPreferences p) {
+    if (_pokeServer == null) return false;
+    final at = p.getInt('pushOkAt') ?? 0;
+    return DateTime.now().millisecondsSinceEpoch - at < 48 * 3600 * 1000;
   }
 
   @override
@@ -383,6 +438,9 @@ class _BackgroundSync extends TaskHandler {
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _running = false;
     _http.close();
+    try {
+      await _pokeServer?.close();
+    } catch (_) {}
   }
 
   @override
@@ -401,6 +459,7 @@ class _BackgroundSync extends TaskHandler {
         continue;
       }
       final since = p.getString('bgSince');
+      final push = since != null && _pushMode(p);
       try {
         final filter = jsonEncode({
           'room': {
@@ -418,7 +477,7 @@ class _BackgroundSync extends TaskHandler {
           // le serveur garde la connexion ouverte et répond à l'instant où un message arrive ;
           // sans message, le téléphone se reconnecte toutes les 60 s (deux fois moins de réveils qu'avant) ;
           // une connexion coupée est détectée en 75 s au plus, comme avant
-          'timeout': since == null ? '0' : '60000',
+          'timeout': since == null || push ? '0' : '60000',
         });
         final res = await _http
             .get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 75));
@@ -433,6 +492,11 @@ class _BackgroundSync extends TaskHandler {
         if (since != null && !_appInForeground && !await Dnd.active()) await _notify(data, me);
         await p.setString('bgSince', data['next_batch'] as String);
         backoff = 5;
+        if (push) {
+          // en attente du prochain push ; synchro de secours toutes les 5 min au cas où un push se perdrait
+          _poke = Completer<void>();
+          await Future.any([_poke!.future, Future.delayed(const Duration(minutes: 5))]);
+        }
       } catch (_) {
         await Future.delayed(Duration(seconds: backoff));
         backoff = (backoff * 2).clamp(5, 120);

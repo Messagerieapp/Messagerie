@@ -479,6 +479,7 @@ class MatrixApi {
     required String gatewayUrl,
     required String deviceName,
     bool remove = false,
+    String? format,
   }) async {
     await _request('POST', '/_matrix/client/v3/pushers/set', body: {
       'kind': remove ? null : 'http',
@@ -487,7 +488,7 @@ class MatrixApi {
       'app_display_name': 'Messagerie',
       'device_display_name': deviceName,
       'lang': 'fr',
-      'data': {'url': gatewayUrl},
+      'data': {'url': gatewayUrl, if (format != null) 'format': format},
       'append': false,
     });
   }

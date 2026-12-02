@@ -74,4 +74,7 @@ dependencies {
     // reconnaissance vocale hors ligne pour « Ok Claude » (Apache 2.0)
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+    // push : le serveur réveille le téléphone à l'arrivée d'un message (configuration lue sur le serveur)
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
+    implementation("androidx.core:core-ktx:1.13.1")
 }

@@ -1,0 +1,17 @@
+# Passerelle de push (Sygnal) : Synapse lui transmet chaque nouveau message, elle réveille le téléphone via Firebase.
+# La clé de compte de service Firebase est montée dans /data/firebase-key.json (jamais dans le dépôt).
+http:
+  bind_addresses: ['0.0.0.0']
+  port: 5000
+log:
+  setup:
+    version: 1
+    root: {level: WARNING, handlers: [stderr]}
+    handlers:
+      stderr: {class: logging.StreamHandler, stream: ext://sys.stderr}
+apps:
+  fr.louis.messagerie:
+    type: gcm
+    api_version: v1
+    project_id: ${FIREBASE_PROJECT_ID}   # remplacé au déploiement par l'identifiant du projet Firebase
+    service_account_file: /data/firebase-key.json

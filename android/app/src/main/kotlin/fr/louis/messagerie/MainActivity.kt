@@ -135,6 +135,11 @@ class MainActivity : FlutterActivity() {
                     try { WakeWordService.start(this, call.argument<String>("server")); result.success(true) } catch (e: Exception) { result.success(false) }
                 }
                 "okClaudeStop" -> { WakeWordService.stop(this); result.success(true) }
+                "pushInit" -> {
+                    val cfg = call.argument<String>("config")
+                    if (cfg == null) result.success(null)
+                    else Push.configure(this, cfg) { t -> runOnUiThread { result.success(t) } }
+                }
                 "okClaudeSaver" -> { WakeWordService.setSaver(this, call.argument<Boolean>("on") == true); result.success(true) }
                 "okClaudePause" -> { WakeWordService.pause(call.argument<Boolean>("pause") ?: false); result.success(true) }
                 "openOverlay" -> {

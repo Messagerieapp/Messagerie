@@ -1,0 +1,25 @@
+# Push : Synapse → Sygnal → Firebase → téléphone. Route publique /_matrix/push/v1/notify (appelée par Synapse).
+# À côté : ./push/sygnal.yaml (project_id rempli) et ./push/firebase-key.json (clé du compte de service, chmod 600).
+# L'appli lit aussi https://<serveur>/app/push-config.json : {"apiKey","appId","projectId","messagingSenderId"}
+# (valeurs publiques tirées de google-services.json, à déposer dans le dossier de la version web).
+services:
+  sygnal:
+    image: matrixdotorg/sygnal:latest
+    restart: unless-stopped
+    environment:
+      SYGNAL_CONF: /data/sygnal.yaml
+    volumes:
+      - ./push:/data:ro
+    networks: [traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.mu-push.rule=Host(`${DOMAIN}`) && PathPrefix(`/_matrix/push/`)
+      - traefik.http.routers.mu-push.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-push.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.services.mu-push.loadbalancer.server.port=5000
+
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NET}

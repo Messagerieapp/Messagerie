@@ -1,0 +1,118 @@
+package fr.louis.messagerie
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.Socket
+
+/**
+ * Push (Firebase) : le serveur réveille le téléphone à l'arrivée d'un message, au lieu d'une connexion
+ * gardée ouverte en permanence. La configuration vient du serveur (rien dans le dépôt).
+ * Sans configuration, rien ne change : la connexion habituelle continue seule.
+ */
+object Push {
+    private const val PREFS = "push"
+
+    /** Initialise Firebase avec la configuration gardée (appelé au démarrage de l'appli et à chaque push). */
+    fun ensure(ctx: Context): Boolean {
+        if (FirebaseApp.getApps(ctx).isNotEmpty()) return true
+        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("config", null) ?: return false
+        return try {
+            val j = JSONObject(raw)
+            val opts = FirebaseOptions.Builder()
+                .setApiKey(j.getString("apiKey"))
+                .setApplicationId(j.getString("appId"))
+                .setProjectId(j.getString("projectId"))
+                .setGcmSenderId(j.getString("messagingSenderId"))
+                .build()
+            FirebaseApp.initializeApp(ctx, opts)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Nouvelle configuration reçue du serveur, puis jeton de l'appareil (null si impossible). */
+    fun configure(ctx: Context, config: String, done: (String?) -> Unit) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getString("config", null) != config) p.edit().putString("config", config).apply()
+        if (!ensure(ctx)) return done(null)
+        try {
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { done(it) }
+                .addOnFailureListener { done(null) }
+        } catch (_: Throwable) {
+            done(null)
+        }
+    }
+
+    /** Réveille le service de notifications de l'appli (il écoute sur le téléphone même, port local). */
+    fun poke(ctx: Context): Boolean {
+        val all = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).all
+        val port = (all["flutter.pokePort"] as? Number)?.toInt() ?: return false
+        return try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress("127.0.0.1", port), 2000)
+                s.getOutputStream().write(1)
+                s.getOutputStream().flush()
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+}
+
+class PushService : FirebaseMessagingService() {
+    override fun onCreate() {
+        Push.ensure(this)
+        super.onCreate()
+    }
+
+    override fun onMessageReceived(message: RemoteMessage) {
+        val unread = message.data["unread"]?.toIntOrNull()
+            ?: message.data["counts"]?.let { runCatching { JSONObject(it).optInt("unread", -1) }.getOrNull() }
+        // le service de l'appli fait la synchro et affiche la vraie notification (ou retire celles déjà lues)
+        if (Push.poke(this)) return
+        if (unread == 0) return
+        // service arrêté (rare) : notification simple, un appui ouvre Messagerie
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel("messages_popup", "Messages", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val open = PendingIntent.getActivity(this, 9, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(this, "messages_popup")
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Messagerie")
+            .setContentText("Nouveau message")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(7400, n)
+    }
+
+    override fun onNewToken(token: String) {
+        // l'appli renregistre le nouveau jeton auprès du serveur au prochain démarrage
+        getSharedPreferences("push", MODE_PRIVATE).edit().putString("newToken", token).apply()
+    }
+}
+
+class MessagerieApp : android.app.Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Push.ensure(this)
+    }
+}
