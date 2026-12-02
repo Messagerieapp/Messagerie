@@ -48,8 +48,9 @@ class WakeWordService : Service(), RecognitionListener {
         fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         fun enabled(ctx: Context) = prefs(ctx).getBoolean("on", false)
 
-        fun start(ctx: Context) {
+        fun start(ctx: Context, server: String? = null) {
             prefs(ctx).edit().putBoolean("on", true).apply()
+            if (!server.isNullOrBlank()) prefs(ctx).edit().putString("server", server.trimEnd('/')).apply()
             val i = Intent(ctx, WakeWordService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }
@@ -141,11 +142,28 @@ class WakeWordService : Service(), RecognitionListener {
         return sub ?: dir
     }
 
+    /** D'abord notre serveur, puis le site officiel de Vosk en secours. */
     private fun download(dir: File) {
+        val server = prefs(this).getString("server", null)
+        val urls = listOfNotNull(server?.let { "$it/app/vosk-fr.zip" }, MODEL_URL)
+        var last: Throwable? = null
+        for (u in urls) {
+            try {
+                downloadFrom(u, dir)
+                return
+            } catch (e: Throwable) {
+                last = e
+            }
+        }
+        throw last ?: IllegalStateException("téléchargement impossible")
+    }
+
+    private fun downloadFrom(url: String, dir: File) {
         val tmp = File(cacheDir, "vosk.zip")
-        val conn = URL(MODEL_URL).openConnection() as HttpURLConnection
+        val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 20000
         conn.readTimeout = 60000
+        if (conn.responseCode >= 400) throw IllegalStateException("HTTP ${conn.responseCode}")
         val total = conn.contentLengthLong
         conn.inputStream.use { input ->
             tmp.outputStream().use { out ->

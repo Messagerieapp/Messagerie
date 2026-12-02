@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:record/record.dart';
 
+import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
 
@@ -28,7 +29,7 @@ class OkClaude {
     final s = await status();
     if (s['enabled'] == true && s['state'] == 'off') {
       try {
-        await _ch.invokeMethod('okClaudeStart');
+        await _ch.invokeMethod('okClaudeStart', {'server': store.api?.homeserver});
       } catch (_) {}
     }
   }
@@ -63,7 +64,7 @@ class OkClaude {
       if (context.mounted) toast(context, 'Autorise le micro pour utiliser « Ok Claude »');
       return false;
     }
-    final started = await _ch.invokeMethod<bool>('okClaudeStart') ?? false;
+    final started = await _ch.invokeMethod<bool>('okClaudeStart', {'server': store.api?.homeserver}) ?? false;
     if (!started) {
       if (context.mounted) toast(context, 'Impossible de démarrer l\'écoute. Ouvre Messagerie et réessaie.');
       return false;

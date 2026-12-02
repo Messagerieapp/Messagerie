@@ -130,7 +130,7 @@ class MainActivity : FlutterActivity() {
                     "mic" to (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
                 ))
                 "okClaudeStart" -> {
-                    try { WakeWordService.start(this); result.success(true) } catch (e: Exception) { result.success(false) }
+                    try { WakeWordService.start(this, call.argument<String>("server")); result.success(true) } catch (e: Exception) { result.success(false) }
                 }
                 "okClaudeStop" -> { WakeWordService.stop(this); result.success(true) }
                 "okClaudePause" -> { WakeWordService.pause(call.argument<Boolean>("pause") ?: false); result.success(true) }
