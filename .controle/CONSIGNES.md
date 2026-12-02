@@ -13,6 +13,10 @@ gh api "repos/<dépôt>/actions/workflows/controle.yml/runs?per_page=1" --jq '.w
 - `failure` → lire le rapport (artefact `rapport`, ou la page du run : `gh api .../actions/runs/<id>/jobs` puis
   `gh api .../actions/jobs/<job_id>/logs`) et passer à l'étape 2.
 
+- Jobs échoués en 1-2 secondes sans étape (annotation « spending limit » / « payments have failed ») :
+  GitHub Actions est bloqué (facturation), ce n'est pas un bug de l'appli. Ne rien installer, ne rien corriger :
+  le dire en une phrase à l'utilisateur dans le fil et terminer.
+
 ## 2. Corriger
 - Installer Flutter 3.50.1 (archive `stable/linux/flutter_linux_3.50.1-stable.tar.xz` de storage.googleapis.com), `flutter pub get`.
 - Corriger **seulement** : erreurs/avertissements d'analyse, tests cassés, compilation cassée (lire le log de `build.yml`).
