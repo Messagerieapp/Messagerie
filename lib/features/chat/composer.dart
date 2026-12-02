@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
 import '../../core/settings.dart';
@@ -8,6 +9,7 @@ import '../emoji/emoji_panel.dart';
 import '../focus/focus.dart';
 import '../gifs/gif_panel.dart';
 import '../media/files.dart';
+import '../media/images.dart';
 import '../media/voice.dart';
 import '../settings/settings_page.dart';
 import '../snapchat/snap.dart';
@@ -249,8 +251,10 @@ class ComposerState extends State<Composer> {
           const SizedBox(height: 4),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             IconButton(
-              tooltip: 'Photo ou fichier',
-              onPressed: _recording ? null : () => showAttachMenu(context, widget.sendRoom, replyTo: _replyId).then((_) => widget.onCancelReply()),
+              tooltip: 'Photo, fichier, GIF, emojis',
+              onPressed: _recording ? null : () => showAttachMenu(context, widget.sendRoom,
+                      replyTo: _replyId, onGif: () => _toggle(_Panel.gif), onEmoji: () => _toggle(_Panel.emoji))
+                  .then((_) => widget.onCancelReply()),
               icon: const Icon(Icons.add_circle_outline),
               color: color,
             ),
@@ -286,20 +290,30 @@ class ComposerState extends State<Composer> {
                         focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(24), borderSide: BorderSide(color: color, width: 1.5)),
                         suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
-                            tooltip: 'GIF',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _toggle(_Panel.gif),
-                            icon: Icon(Icons.gif_box_outlined, color: _panel == _Panel.gif ? color : null),
-                          ),
-                          IconButton(
-                            tooltip: _panel == _Panel.emoji ? 'Clavier' : 'Emojis',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _toggle(_Panel.emoji),
-                            icon: Icon(
-                                _panel == _Panel.emoji ? Icons.keyboard_alt_outlined : Icons.emoji_emotions_outlined,
-                                color: _panel == _Panel.emoji ? color : null),
-                          ),
+                          if (_panel != _Panel.none)
+                            IconButton(
+                              tooltip: 'Clavier',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _toggle(_panel),
+                              icon: Icon(Icons.keyboard_alt_outlined, color: color),
+                            )
+                          else ...[
+                            if (hasCamera)
+                              IconButton(
+                                tooltip: 'Prendre une photo',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => pickAndSendImage(context, widget.sendRoom, replyTo: _replyId, source: ImageSource.camera)
+                                    .then((_) => widget.onCancelReply()),
+                                icon: const Icon(Icons.photo_camera_outlined),
+                              ),
+                            IconButton(
+                              tooltip: 'Envoyer une photo',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => pickAndSendImage(context, widget.sendRoom, replyTo: _replyId, source: ImageSource.gallery)
+                                  .then((_) => widget.onCancelReply()),
+                              icon: const Icon(Icons.photo_outlined),
+                            ),
+                          ],
                         ]),
                       ),
                       onSubmitted: (_) => _sendText(),

@@ -10,10 +10,11 @@ import '../common/widgets.dart';
 import 'save.dart';
 
 /// Choisir une photo (galerie ou appareil photo) et l'envoyer.
-Future<void> pickAndSendImage(BuildContext context, RoomInfo room, {String? replyTo}) async {
+Future<void> pickAndSendImage(BuildContext context, RoomInfo room, {String? replyTo, ImageSource? source}) async {
   final mobile = !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
-  ImageSource? source = ImageSource.gallery;
-  if (mobile) {
+  if (source == ImageSource.gallery) return pickAndSendFromGallery(context, room, replyTo: replyTo);
+  source ??= mobile ? null : ImageSource.gallery;
+  if (source == null) {
     source = await showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,
@@ -42,6 +43,23 @@ Future<void> pickAndSendImage(BuildContext context, RoomInfo room, {String? repl
   await store.sendImage(room, bytes, img.mimeType ?? _mimeFromName(name), name,
       width: size?.$1, height: size?.$2, replyTo: replyTo);
 }
+
+/// Photos déjà prises (plusieurs possibles : elles s'affichent en pile dans la conversation).
+Future<void> pickAndSendFromGallery(BuildContext context, RoomInfo room, {String? replyTo}) async {
+  final imgs = await ImagePicker().pickMultiImage(maxWidth: 2560, maxHeight: 2560, imageQuality: 88, limit: 30);
+  var first = true;
+  for (final img in imgs) {
+    final bytes = await img.readAsBytes();
+    final size = await imageSize(bytes);
+    final name = img.name.isNotEmpty ? img.name : 'photo.jpg';
+    await store.sendImage(room, bytes, img.mimeType ?? _mimeFromName(name), name,
+        width: size?.$1, height: size?.$2, replyTo: first ? replyTo : null);
+    first = false;
+  }
+}
+
+/// Vrai sur téléphone (appareil photo disponible).
+bool get hasCamera => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
 String _mimeFromName(String n) {
   final l = n.toLowerCase();

@@ -30,7 +30,8 @@ const _mimes = {
 
 /// Le « + » de la zone de saisie : photo, ou n'importe quel fichier.
 /// Le sélecteur du système montre Google Drive (Android), et Drive pour ordinateur apparaît comme un lecteur (Windows).
-Future<void> showAttachMenu(BuildContext context, RoomInfo room, {String? replyTo}) async {
+Future<void> showAttachMenu(BuildContext context, RoomInfo room,
+    {String? replyTo, VoidCallback? onGif, VoidCallback? onEmoji}) async {
   final choice = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -47,10 +48,24 @@ Future<void> showAttachMenu(BuildContext context, RoomInfo room, {String? replyT
           subtitle: const Text('Google Drive, téléphone, ordinateur'),
           onTap: () => Navigator.pop(ctx, 'file'),
         ),
+        if (onGif != null)
+          ListTile(
+            leading: const Icon(Icons.gif_box_outlined),
+            title: const Text('GIF'),
+            onTap: () => Navigator.pop(ctx, 'gif'),
+          ),
+        if (onEmoji != null)
+          ListTile(
+            leading: const Icon(Icons.emoji_emotions_outlined),
+            title: const Text('Emojis'),
+            onTap: () => Navigator.pop(ctx, 'emoji'),
+          ),
       ]),
     ),
   );
   if (!context.mounted || choice == null) return;
+  if (choice == 'gif') return onGif?.call();
+  if (choice == 'emoji') return onEmoji?.call();
   if (choice == 'photo') return pickAndSendImage(context, room, replyTo: replyTo);
   await pickAndSendFile(context, room, replyTo: replyTo);
 }

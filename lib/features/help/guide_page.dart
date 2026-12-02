@@ -20,7 +20,7 @@ class GuidePage extends StatelessWidget {
       'Un lien vidéo (YouTube, TikTok, Facebook…) s\'affiche en miniature : touche-la pour ouvrir la vidéo.',
       'Le « + » à gauche envoie une photo ou un fichier, y compris depuis Google Drive.',
       'Plusieurs photos envoyées d\'affilée forment une pile « +N » : touche-la pour les faire défiler en grand.',
-      'GIF : bouton GIF dans la zone de saisie, ou celui de ton clavier (Gboard, Samsung).',
+      'Dans la zone de saisie : l\'appareil photo pour prendre une photo, l\'image pour envoyer des photos déjà prises (plusieurs d\'un coup). GIF et emojis sont dans le « + » à gauche, ou sur ton clavier.',
       'Un message arrive : il s\'affiche en haut de l\'écran, par-dessus tes applis. « Répondre » pour répondre sans ouvrir l\'appli ; touche la notification pour aller direct dans la conversation.',
       'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',
       'Appui long sur le bouton Envoyer : « Programmer l\'envoi » (dans 1 heure, demain 8h00, ou jour et heure au choix). Le message part du serveur, même téléphone éteint. Touche-le au-dessus de la zone d\'écriture pour le modifier.',
