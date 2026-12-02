@@ -1,8 +1,9 @@
 """Serveur MCP de la Messagerie : donne à une IA (Claude, ChatGPT...) un accès à tes conversations unifiées.
 
-Adresse : https://<serveur>/mcp/<jeton>
-Le jeton est un accès Matrix dédié créé depuis l'appli (Réglages > Connexion IA) et révocable à tout moment.
-Le serveur ne stocke rien : il relaie les demandes de l'IA vers Synapse avec ce jeton.
+Deux façons de se connecter :
+- https://<serveur>/mcp  : connecteur personnalisé Claude, avec connexion OAuth (page « Autoriser », voir oauth.py) ;
+- https://<serveur>/mcp/<jeton> : ancien mode, jeton Matrix créé dans l'appli (Réglages > Connexion IA).
+Les accès sont des sessions Matrix dédiées, révocables depuis l'appli. Le serveur relaie les demandes vers Synapse.
 """
 
 from __future__ import annotations
@@ -23,7 +24,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 SYNAPSE = os.environ.get("SYNAPSE_URL", "http://synapse:8008").rstrip("/")
 CONTACTS_TYPE = "fr.louis.messagerie.contacts"
-BOTS = {"@whatsappbot", "@gmessagesbot", "@metabot", "@instagrambot", "@facebookbot"}
+BOTS = {"@whatsappbot", "@gmessagesbot", "@metabot", "@instagrambot", "@facebookbot", "@signalbot", "@slackbot",
+        "@twitterbot", "@blueskybot", "@linkedinbot"}
 
 _token: contextvars.ContextVar[str] = contextvars.ContextVar("token", default="")
 _cache: dict[str, tuple[float, dict]] = {}
@@ -33,11 +35,13 @@ _refs: dict[str, dict[int, tuple[str, str, str]]] = {}  # jeton -> n° de messag
 mcp = FastMCP(
     "Messagerie",
     instructions=(
-        "Accès aux conversations WhatsApp, Messenger, Instagram et SMS de l'utilisateur, regroupées par personne. "
+        "Accès aux conversations de l'utilisateur (WhatsApp, Messenger, Instagram, SMS, Signal, Slack, X, Bluesky, "
+        "LinkedIn, Snapchat), regroupées par personne, et à ses e-mails (boîtes ajoutées dans l'appli). "
         "Tu vois ce que l'utilisateur voit et tu peux faire ce qu'il fait dans l'appli : lire, chercher, résumer, "
-        "répondre, réagir, ranger (favoris, corbeille, blocage, regroupement). Réponds en français. "
-        "Tout ce qui part vers quelqu'un (message, réponse, réaction) ou qui est irréversible passe par prepare_* "
-        "puis confirm_send, seulement après le « oui » explicite de l'utilisateur."
+        "écrire, répondre, réagir, ranger (favoris, corbeille, blocage, regroupement). Réponds en français. "
+        "Tout ce qui part vers quelqu'un (message, e-mail, réponse, réaction) ou qui est irréversible passe par "
+        "prepare_* puis confirm_send, seulement après le « oui » explicite de l'utilisateur, donné après avoir vu "
+        "le texte exact. Ne confirme jamais à sa place."
     ),
     stateless_http=True,
     json_response=True,
@@ -107,12 +111,15 @@ def _apply_state(info: dict, ev: dict) -> None:
 def _network(info: dict) -> str | None:
     p = (info["protocol"] or "").lower()
     for key, label in (("whatsapp", "WhatsApp"), ("gmessages", "SMS"), ("instagram", "Instagram"),
-                       ("facebook", "Messenger"), ("messenger", "Messenger"), ("meta", "Messenger")):
+                       ("facebook", "Messenger"), ("messenger", "Messenger"), ("meta", "Messenger"),
+                       ("signal", "Signal"), ("slack", "Slack"), ("twitter", "X"), ("bluesky", "Bluesky"),
+                       ("linkedin", "LinkedIn"), ("snapchat", "Snapchat")):
         if key in p:
             return label
     locs = [u.split(":")[0] for u in set(info["heroes"]) | info["members"]]
     for prefix, label in (("@whatsapp_", "WhatsApp"), ("@gmessages_", "SMS"), ("@instagram_", "Instagram"),
-                          ("@meta_", "Messenger"), ("@facebook_", "Messenger")):
+                          ("@meta_", "Messenger"), ("@facebook_", "Messenger"), ("@signal_", "Signal"),
+                          ("@slack_", "Slack"), ("@twitter_", "X"), ("@bluesky_", "Bluesky"), ("@linkedin_", "LinkedIn")):
         if any(l.startswith(prefix) for l in locs):
             return label
     if any(l in BOTS for l in locs):
@@ -302,10 +309,14 @@ async def prepare_message(contact: str, text: str, network: str | None = None, r
 
 @mcp.tool()
 async def confirm_send(code: str) -> str:
-    """Envoie un message préparé avec prepare_message, UNIQUEMENT après le « oui » explicite de l'utilisateur."""
+    """Envoie ce qui a été préparé (message, e-mail, réaction, suppression), UNIQUEMENT après le « oui » explicite de l'utilisateur."""
     p = _pending.pop(code, None)
     if not p or p["tok"] != _token.get() or time.time() - p["ts"] > 900:
         return "Code inconnu ou expiré : prépare à nouveau le message."
+    if p.get("kind") == "email":
+        if not _mail_send:
+            return "Les e-mails sont indisponibles pour le moment : rien n'a été envoyé."
+        return await _mail_send(p)
     if p.get("kind") == "reaction":
         await _api("PUT", f"/_matrix/client/v3/rooms/{p['room']}/send/m.reaction/{uuid.uuid4().hex}",
                    json={"m.relates_to": {"rel_type": "m.annotation", "event_id": p["event"], "key": p["emoji"]}})
@@ -434,6 +445,23 @@ async def prepare_delete_forever(contact: str) -> str:
             f"Si l'utilisateur confirme clairement, appelle confirm_send avec le code {code}.")
 
 
+# ---------------------------------------------------------------- E-mails (module séparé, facultatif)
+
+try:
+    import mail_tools
+
+    _mail_send = mail_tools.register(mcp, _api, _token, _pending)
+except Exception as e:  # noqa: BLE001 — sans e-mails, la messagerie marche quand même
+    print("E-mails indisponibles :", e)
+    _mail_send = None
+
+try:
+    import oauth
+except Exception as e:  # noqa: BLE001 — sans OAuth, l'ancien mode /mcp/<jeton> marche quand même
+    print("OAuth indisponible :", e)
+    oauth = None
+
+
 # ---------------------------------------------------------------- Application HTTP
 
 
@@ -441,16 +469,40 @@ def build_app():
     inner = mcp.streamable_http_app()
 
     async def app(scope, receive, send):
-        # /mcp/<jeton>[/...]  ->  /mcp, le jeton est gardé pour les appels au serveur Matrix
-        if scope["type"] == "http":
-            m = re.match(r"^/mcp/([A-Za-z0-9_\-.~]+)/?$", scope["path"])
-            if not m:
-                body = b"Adresse MCP invalide. Cree un acces dans l'appli Messagerie (Reglages > Connexion IA)."
-                await send({"type": "http.response.start", "status": 404, "headers": [(b"content-type", b"text/plain")]})
-                await send({"type": "http.response.body", "body": body})
+        if scope["type"] != "http":
+            await inner(scope, receive, send)
+            return
+        path = scope["path"]
+        if oauth and await oauth.handle(scope, receive, send):
+            return
+        if path.rstrip("/") == "/mcp":
+            # Connecteur Claude : jeton OAuth dans l'en-tête Authorization
+            if scope.get("method") == "OPTIONS":
+                await inner(scope, receive, send)
                 return
-            _token.set(m.group(1))
+            hdrs = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+            auth = hdrs.get("authorization", "")
+            mtok = oauth.matrix_token_for(auth[7:].strip()) if (oauth and auth.lower().startswith("bearer ")) else None
+            if not mtok:
+                base = oauth.public_url(scope) if oauth else ""
+                extra = oauth.www_authenticate(base, bool(auth)) if oauth else []
+                await send({"type": "http.response.start", "status": 401,
+                            "headers": [(b"content-type", b"application/json")] + extra})
+                await send({"type": "http.response.body", "body": b'{"error":"invalid_token"}'})
+                return
+            _token.set(mtok)
             scope = dict(scope, path="/mcp", raw_path=b"/mcp")
+            await inner(scope, receive, send)
+            return
+        # Ancien mode : /mcp/<jeton Matrix>
+        m = re.match(r"^/mcp/([A-Za-z0-9_\-.~]+)/?$", path)
+        if not m:
+            body = b"Adresse MCP invalide."
+            await send({"type": "http.response.start", "status": 404, "headers": [(b"content-type", b"text/plain")]})
+            await send({"type": "http.response.body", "body": body})
+            return
+        _token.set(m.group(1))
+        scope = dict(scope, path="/mcp", raw_path=b"/mcp")
         await inner(scope, receive, send)
 
     return app

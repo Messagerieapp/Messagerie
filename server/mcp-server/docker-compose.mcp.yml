@@ -1,5 +1,7 @@
 # Serveur MCP (connexion IA) à côté de la messagerie, derrière le Traefik existant.
-# Adresse publique : https://${DOMAIN}/mcp/<jeton créé dans l'appli>
+# Adresse à coller dans Claude (Réglages > Connecteurs) : https://${DOMAIN}/mcp  (connexion OAuth)
+# Ancien mode toujours accepté : https://${DOMAIN}/mcp/<jeton créé dans l'appli>
+# Facultatif dans .env : MCP_ALLOWED_USERS=@moi:serveur (vide = tous les comptes du serveur, chacun ne voit que les siens)
 # À lancer avec les autres fichiers compose de la messagerie, par exemple :
 #   $(cat vps/.compose-cmd) -f /chemin/vers/docker-compose.mcp.yml up -d --build mcp
 services:
@@ -8,16 +10,25 @@ services:
     restart: unless-stopped
     environment:
       SYNAPSE_URL: http://synapse:8008
+      MCP_PUBLIC_URL: https://${DOMAIN}
+      MCP_ALLOWED_USERS: ${MCP_ALLOWED_USERS:-}
+      MCP_DATA: /data/oauth.json
+    volumes:
+      - mcp-data:/data
     networks: [default, traefik]
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NET}
-      - traefik.http.routers.mu-mcp.rule=Host(`${DOMAIN}`) && PathPrefix(`/mcp/`)
+      - traefik.http.routers.mu-mcp.rule=Host(`${DOMAIN}`) && (PathPrefix(`/mcp`) || PathPrefix(`/.well-known/oauth-`))
+      - traefik.http.routers.mu-mcp.priority=1000
       - traefik.http.routers.mu-mcp.entrypoints=${TRAEFIK_ENTRYPOINT}
       - traefik.http.routers.mu-mcp.tls=true
       - traefik.http.routers.mu-mcp.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.routers.mu-mcp.service=mu-mcp
       - traefik.http.services.mu-mcp.loadbalancer.server.port=8090
+
+volumes:
+  mcp-data:
 
 networks:
   traefik:
