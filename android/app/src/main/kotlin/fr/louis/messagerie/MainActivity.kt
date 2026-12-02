@@ -127,6 +127,7 @@ class MainActivity : FlutterActivity() {
                     "error" to WakeWordService.lastError,
                     "claude" to WakeWordService.claudeInstalled(this),
                     "assistant" to WakeWordService.claudeIsAssistant(this),
+                    "saver" to WakeWordService.saver(this),
                     "overlay" to (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)),
                     "mic" to (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
                 ))
@@ -134,6 +135,7 @@ class MainActivity : FlutterActivity() {
                     try { WakeWordService.start(this, call.argument<String>("server")); result.success(true) } catch (e: Exception) { result.success(false) }
                 }
                 "okClaudeStop" -> { WakeWordService.stop(this); result.success(true) }
+                "okClaudeSaver" -> { WakeWordService.setSaver(this, call.argument<Boolean>("on") == true); result.success(true) }
                 "okClaudePause" -> { WakeWordService.pause(call.argument<Boolean>("pause") ?: false); result.success(true) }
                 "openOverlay" -> {
                     try {

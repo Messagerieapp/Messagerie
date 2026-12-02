@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
+import 'disk_image.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
@@ -57,9 +58,8 @@ class MxcImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = store.api?.mediaUrl(mxc, thumbSize: thumbSize, scale: scaled);
     if (url == null) return fallback ?? const SizedBox.shrink();
-    return Image.network(
-      url,
-      headers: store.api!.authHeaders,
+    return Image(
+      image: cachedNetworkImage(url, store.api!.authHeaders),
       width: width,
       height: height,
       fit: fit,

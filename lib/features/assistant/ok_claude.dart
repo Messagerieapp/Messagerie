@@ -155,6 +155,16 @@ class _OkClaudeTileState extends State<OkClaudeTile> {
     final voice = _s['assistant'] == true;
     return Column(mainAxisSize: MainAxisSize.min, children: [
       tile,
+      SwitchListTile.adaptive(
+        secondary: const Icon(Icons.battery_saver_outlined),
+        title: const Text('Économie si batterie faible'),
+        subtitle: const Text('Sous 15 % (hors charge), « Ok Claude » se met en pause. Désactivé : toujours à l\'écoute.'),
+        value: _s['saver'] == true,
+        onChanged: (v) async {
+          await _ch.invokeMethod('okClaudeSaver', {'on': v}).catchError((_) => null);
+          _load();
+        },
+      ),
       ListTile(
         leading: Icon(voice ? Icons.mic : Icons.mic_none, color: voice ? Colors.green : null),
         title: const Text('Ouvrir Claude directement en mode vocal'),

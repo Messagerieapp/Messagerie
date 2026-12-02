@@ -416,11 +416,12 @@ class _BackgroundSync extends TaskHandler {
           'filter': filter,
           if (since != null) 'since': since,
           // le serveur garde la connexion ouverte et répond à l'instant où un message arrive ;
-          // sans message, le téléphone se reconnecte toutes les 90 s (moins de réveils = moins de batterie)
-          'timeout': since == null ? '0' : '90000',
+          // sans message, le téléphone se reconnecte toutes les 60 s (deux fois moins de réveils qu'avant) ;
+          // une connexion coupée est détectée en 75 s au plus, comme avant
+          'timeout': since == null ? '0' : '60000',
         });
         final res = await _http
-            .get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 130));
+            .get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 75));
         if (res.statusCode == 401) {
           await Future.delayed(const Duration(minutes: 5));
           continue;

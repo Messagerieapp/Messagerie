@@ -5,7 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
@@ -66,6 +69,13 @@ class WakeWordService : Service(), RecognitionListener {
             instance?.let { s -> s.handler.post { s.setPaused(p) } }
         }
 
+        /** Option : écoute en pause quand la batterie passe sous 15 % (hors charge). Désactivée par défaut. */
+        fun saver(ctx: Context) = prefs(ctx).getBoolean("saver", false)
+        fun setSaver(ctx: Context, on: Boolean) {
+            prefs(ctx).edit().putBoolean("saver", on).apply()
+            instance?.let { s -> s.handler.post { s.applyPause() } }
+        }
+
         fun claudeInstalled(ctx: Context) = ctx.packageManager.getLaunchIntentForPackage(CLAUDE) != null
 
         /** Claude est-il l'assistant numérique par défaut d'Android ? Alors on peut démarrer directement son mode vocal. */
@@ -79,12 +89,35 @@ class WakeWordService : Service(), RecognitionListener {
     private var model: Model? = null
     private var speech: SpeechService? = null
     private var userPaused = false
+    private var lowBattery = false
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            val level = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val status = i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+            val low = level >= 0 && scale > 0 && level * 100 / scale < 15 && !charging
+            if (low != lowBattery) {
+                lowBattery = low
+                handler.post { applyPause() }
+            }
+        }
+    }
+
+    /** Pause effective : demandée par Messagerie (message vocal) ou économie batterie (si l'option est active). */
+    internal fun applyPause() {
+        val p = userPaused || (lowBattery && saver(this))
+        speech?.setPause(p)
+        if (state == "listening" || state == "paused") state = if (p) "paused" else "listening"
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        try { registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) } catch (_: Throwable) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -208,8 +241,8 @@ class WakeWordService : Service(), RecognitionListener {
             val grammar = "[\"ok claude\", \"okay claude\", \"o k claude\", \"hé claude\", \"dis claude\", \"[unk]\"]"
             val rec = Recognizer(m, 16000f, grammar)
             speech = SpeechService(rec, 16000f).also { it.startListening(this) }
-            state = if (userPaused) "paused" else "listening"
-            if (userPaused) speech?.setPause(true)
+            state = "listening"
+            applyPause()
             try { startInForeground("À l'écoute : dis « Ok Claude »") } catch (_: Throwable) {}
         } catch (e: Throwable) {
             state = "error"
@@ -219,8 +252,7 @@ class WakeWordService : Service(), RecognitionListener {
 
     private fun setPaused(p: Boolean) {
         userPaused = p
-        speech?.setPause(p)
-        if (state == "listening" || state == "paused") state = if (p) "paused" else "listening"
+        applyPause()
     }
 
     private fun check(json: String) {
@@ -235,7 +267,7 @@ class WakeWordService : Service(), RecognitionListener {
         // on libère le micro le temps que Claude écoute, puis on reprend
         speech?.setPause(true)
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ if (!userPaused) speech?.setPause(false) }, 90_000)
+        handler.postDelayed({ applyPause() }, 90_000)
         openClaude()
     }
 
@@ -317,6 +349,7 @@ class WakeWordService : Service(), RecognitionListener {
 
     override fun onDestroy() {
         instance = null
+        try { unregisterReceiver(batteryReceiver) } catch (_: Throwable) {}
         handler.removeCallbacksAndMessages(null)
         try { speech?.shutdown() } catch (_: Throwable) {}
         try { model?.close() } catch (_: Throwable) {}
