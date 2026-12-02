@@ -234,7 +234,10 @@ class WakeWordService : Service(), RecognitionListener {
     }
 
     private fun openClaude() {
-        val launch = packageManager.getLaunchIntentForPackage(CLAUDE)
+        // nouvelle conversation : lien claude.ai/new ouvert directement dans l'appli Claude ; sinon l'appli telle quelle
+        val fresh = Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new")).setPackage(CLAUDE)
+        val launch = (if (fresh.resolveActivity(packageManager) != null) fresh else null)
+            ?: packageManager.getLaunchIntentForPackage(CLAUDE)
             ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$CLAUDE"))
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         // Android n'autorise l'ouverture directe depuis l'arrière-plan qu'avec « Afficher par-dessus les autres applis »

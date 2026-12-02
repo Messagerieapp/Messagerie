@@ -346,7 +346,7 @@ class _DeviceTile extends StatelessWidget {
 
 /// Démarrer une conversation avec un numéro : WhatsApp si possible, sinon SMS (via les passerelles du serveur).
 Future<void> startChat(BuildContext context, String name, String phone) async {
-  final number = phone.replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^0'), '+33');
+  final number = phone.replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^00'), '+').replaceFirst(RegExp(r'^0'), '+33');
   final choice = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,

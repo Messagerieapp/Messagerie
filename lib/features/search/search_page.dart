@@ -132,7 +132,9 @@ class GlobalSearchResults extends StatefulWidget {
   final Network? network; // puce de réseau choisie : filtre aussi les messages
   final ValueChanged<String> onOpen;
   final bool includeMail; // faux quand l'onglet E-mails a sa propre recherche
-  const GlobalSearchResults({super.key, required this.query, required this.onOpen, this.network, this.includeMail = true});
+  final bool proOnly; // « Pro » : seulement les conversations pro (avec ou sans exception)
+  const GlobalSearchResults(
+      {super.key, required this.query, required this.onOpen, this.network, this.includeMail = true, this.proOnly = false});
   @override
   State<GlobalSearchResults> createState() => _GlobalSearchResultsState();
 }
@@ -206,11 +208,12 @@ class _GlobalSearchResultsState extends State<GlobalSearchResults> {
     if (_term.isEmpty) return const SizedBox.shrink();
     final net = widget.network;
     final msgs = (_msgs ?? const <(Contact, Msg)>[]).where((r) {
-      if (net == null) return true;
       final room = store.rooms[r.$2.roomId];
+      if (widget.proOnly && (room == null || !store.isProRoom(room, contactKey: r.$1.key))) return false;
+      if (net == null) return true;
       return room != null && store.networkOf(room) == net;
     }).toList();
-    final mails = net == null ? (_mails ?? const <MailItem>[]) : const <MailItem>[];
+    final mails = net == null && !widget.proOnly ? (_mails ?? const <MailItem>[]) : const <MailItem>[];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _header(context, 'Messages', loading: _msgs == null),
       if (_msgs != null && msgs.isEmpty)

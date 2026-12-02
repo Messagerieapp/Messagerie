@@ -8,6 +8,7 @@ import '../../core/app.dart';
 import '../../core/settings.dart';
 import '../common/widgets.dart';
 import 'device_contacts.dart';
+import 'directory_page.dart' show startChat;
 import '../chat/conversation.dart';
 import 'reach.dart';
 
@@ -179,6 +180,13 @@ Future<void> showReceivedContact(BuildContext context, ReceivedContact rc) async
           ),
         ],
         if (phone != null)
+          ListTile(
+            leading: const Icon(Icons.chat_bubble_outline),
+            title: const Text('Envoyer un message'),
+            subtitle: const Text('WhatsApp ou SMS'),
+            onTap: () => Navigator.pop(ctx, 'message'),
+          ),
+        if (phone != null)
           ListTile(leading: const Icon(Icons.call_outlined), title: const Text('Appeler'), onTap: () => Navigator.pop(ctx, 'call')),
         if (phone != null)
           ListTile(leading: const Icon(Icons.copy), title: const Text('Copier le numéro'), onTap: () => Navigator.pop(ctx, 'copy')),
@@ -188,6 +196,8 @@ Future<void> showReceivedContact(BuildContext context, ReceivedContact rc) async
   );
   if (!context.mounted || v == null) return;
   switch (v) {
+    case 'message':
+      await startChat(context, rc.name ?? phone!, normalizePhone(phone!));
     case 'call':
       await openUrl(context, Uri.parse('tel:${normalizePhone(phone!)}'));
     case 'copy':

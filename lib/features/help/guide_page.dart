@@ -23,6 +23,7 @@ class GuidePage extends StatelessWidget {
       'Dans la zone de saisie : l\'appareil photo pour prendre une photo, l\'image pour envoyer des photos déjà prises (plusieurs d\'un coup). GIF et emojis sont dans le « + » à gauche, ou sur ton clavier.',
       'Sous ton dernier message : « Envoyé », puis « Lu · heure » quand la personne l\'a lu (WhatsApp, Messenger, Instagram, Signal, RCS ; pas pour les SMS classiques ni Snapchat).',
       '« Ok Claude » (Android, Réglages → Assistant vocal) : dis-le et l\'appli Claude s\'ouvre. L\'écoute reste sur ton téléphone.',
+      'Puce « Pro » en haut de la liste : seulement tes conversations pro (avec ou sans exception), et la recherche ne cherche que dedans.',
       'Un message arrive : il s\'affiche en haut de l\'écran, par-dessus tes applis. « Répondre » pour répondre sans ouvrir l\'appli ; touche la notification pour aller direct dans la conversation.',
       'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',
       'Appui long sur le bouton Envoyer : « Programmer l\'envoi » (dans 1 heure, demain 8h00, ou jour et heure au choix). Le message part du serveur, même téléphone éteint. Touche-le au-dessus de la zone d\'écriture pour le modifier.',

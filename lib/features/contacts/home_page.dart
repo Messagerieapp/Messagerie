@@ -37,6 +37,7 @@ class _HomePageState extends State<HomePage> {
   String? _selected;
   String _query = '';
   Network? _filter;
+  bool _proOnly = false; // « Pro » : seulement le travail (pro, et pro avec exception)
   bool _favTab = false;
   final Set<String> _picked = {};
   bool _picking = false;
@@ -272,11 +273,12 @@ class _HomePageState extends State<HomePage> {
     var contacts = store.contacts();
     if (favMode == 'tab' && _favTab) contacts = store.favorites;
     if (_filter != null) contacts = contacts.where((c) => store.networksOf(c).contains(_filter)).toList();
+    if (_proOnly) contacts = contacts.where((c) => c.rooms.any((r) => store.isProRoom(r, contactKey: c.key))).toList();
     if (_query.isNotEmpty) {
       final q = AppStore.normalize(_query);
       contacts = contacts.where((c) => AppStore.normalize(c.name).contains(q)).toList();
     }
-    final showExtras = !_picking && _query.isEmpty && _filter == null;
+    final showExtras = !_picking && _query.isEmpty && _filter == null && !_proOnly;
     final favs = favMode == 'bubbles' && showExtras ? store.favorites : const <Contact>[];
     final suggestion = showExtras ? store.suggestions.firstOrNull : null;
 
@@ -356,7 +358,16 @@ class _HomePageState extends State<HomePage> {
                   onTap: () => setState(() => _favTab = true)),
               const VerticalDivider(indent: 10, endIndent: 10),
             ] else
-              _chip(label: 'Tout', selected: _filter == null, onTap: () => setState(() => _filter = null)),
+              _chip(label: 'Tout', selected: _filter == null && !_proOnly, onTap: () => setState(() {
+                    _filter = null;
+                    _proOnly = false;
+                  })),
+            _chip(
+              label: 'Pro',
+              icon: Icons.work_outline,
+              selected: _proOnly,
+              onTap: () => setState(() => _proOnly = !_proOnly),
+            ),
             for (final n in store.usedNetworks)
               _chip(
                 label: n.label,
@@ -425,7 +436,7 @@ class _HomePageState extends State<HomePage> {
               if (_query.trim().length >= 2 && !_picking)
                 SliverToBoxAdapter(
                     child: GlobalSearchResults(
-                        query: _query, network: _filter, onOpen: _open, includeMail: widget.selector == null)),
+                        query: _query, network: _filter, onOpen: _open, includeMail: widget.selector == null, proOnly: _proOnly)),
             ]),
     );
   }
