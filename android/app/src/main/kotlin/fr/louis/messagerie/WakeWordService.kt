@@ -256,6 +256,25 @@ class WakeWordService : Service(), RecognitionListener {
             ?: packageManager.getLaunchIntentForPackage(CLAUDE)
             ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$CLAUDE"))
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        // écran éteint ou verrouillé : on passe par OkClaudeActivity, qui allume l'écran, demande le déverrouillage
+        // (empreinte, visage ou code) puis ouvre Claude
+        val km = getSystemService(android.app.KeyguardManager::class.java)
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        val locked = km?.isKeyguardLocked == true || pm?.isInteractive == false
+        if (locked) {
+            val tramp = Intent(this, OkClaudeActivity::class.java)
+                .putExtra("launch", launch)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
+                try {
+                    startActivity(tramp)
+                    return
+                } catch (_: Exception) {}
+            }
+            // sinon, l'alerte plein écran (comme un appel entrant) réveille l'écran
+            alert(tramp, wake = true)
+            return
+        }
         // Android n'autorise l'ouverture directe depuis l'arrière-plan qu'avec « Afficher par-dessus les autres applis »
         val canOverlay = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
         if (canOverlay) {
@@ -264,12 +283,16 @@ class WakeWordService : Service(), RecognitionListener {
                 return
             } catch (_: Exception) {}
         }
-        // sinon : notification en haut de l'écran, un appui ouvre Claude
+        alert(launch, wake = false)
+    }
+
+    /** Notification « Ok Claude » ; en plein écran, elle allume l'écran verrouillé comme un appel entrant. */
+    private fun alert(target: Intent, wake: Boolean) {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(NotificationChannel(ALERT_CHANNEL, "Ok Claude", NotificationManager.IMPORTANCE_HIGH))
         }
-        val pi = PendingIntent.getActivity(this, 2, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = PendingIntent.getActivity(this, if (wake) 3 else 2, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, ALERT_CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this))
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Ok Claude")

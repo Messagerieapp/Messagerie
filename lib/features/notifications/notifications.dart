@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app.dart';
 import '../chat/conversation.dart';
+import 'dnd.dart';
 
 /// Navigateur de l'appli : toucher une notification ouvre directement la bonne conversation.
 final appNavigatorKey = GlobalKey<NavigatorState>();
@@ -57,7 +58,10 @@ class Notifications with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     if (_foreground) _scheduleCleanup();
-    if (isAndroid) FlutterForegroundTask.sendDataToTask({'foreground': _foreground});
+    if (isAndroid) {
+      FlutterForegroundTask.sendDataToTask({'foreground': _foreground});
+      unawaited(_updateSyncPause(state));
+    }
   }
 
   /// Après la connexion : les autorisations sont demandées une fois, comme sur WhatsApp.
@@ -129,6 +133,21 @@ class Notifications with WidgetsBindingObserver {
     );
   }
 
+  /// Batterie : appli en arrière-plan et service de notifications actif → une seule connexion (celle du service).
+  Future<void> _updateSyncPause(AppLifecycleState state) async {
+    if (state == AppLifecycleState.resumed) {
+      store.setSyncPaused(false);
+      return;
+    }
+    if (state != AppLifecycleState.paused && state != AppLifecycleState.hidden) return;
+    try {
+      if (!await backgroundEnabled() || !await FlutterForegroundTask.isRunningService) return;
+    } catch (_) {
+      return;
+    }
+    if (!_foreground) store.setSyncPaused(true);
+  }
+
   Timer? _cleanupTimer;
 
   void _scheduleCleanup() {
@@ -191,6 +210,7 @@ class Notifications with WidgetsBindingObserver {
     if (isAndroid && !_foreground && await backgroundEnabled()) return;
     if (_foreground && store.visibleRooms.contains(room.id)) return;
     if (store.isRoomMuted(room, contactKey: c.key)) return; // pro coupé (mode Off travail)
+    if (await Dnd.active()) return; // « Ne pas déranger »
     final net = store.networkOf(room) ?? Network.matrix;
     await showMessageNotification(
       _plugin,
@@ -384,7 +404,7 @@ class _BackgroundSync extends TaskHandler {
       try {
         final filter = jsonEncode({
           'room': {
-            'timeline': {'limit': since == null ? 0 : 10, 'types': ['m.room.message', 'm.sticker']},
+            'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker']},
             'state': {'lazy_load_members': true, 'types': ['m.room.member', 'm.room.name', 'm.bridge']},
             'ephemeral': {'types': ['m.receipt']},
             'account_data': {'not_types': ['*']},
@@ -395,10 +415,12 @@ class _BackgroundSync extends TaskHandler {
         final uri = Uri.parse('$hs/_matrix/client/v3/sync').replace(queryParameters: {
           'filter': filter,
           if (since != null) 'since': since,
-          'timeout': since == null ? '0' : '30000',
+          // le serveur garde la connexion ouverte et répond à l'instant où un message arrive ;
+          // sans message, le téléphone se reconnecte toutes les 90 s (moins de réveils = moins de batterie)
+          'timeout': since == null ? '0' : '90000',
         });
         final res = await _http
-            .get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 70));
+            .get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 130));
         if (res.statusCode == 401) {
           await Future.delayed(const Duration(minutes: 5));
           continue;
@@ -407,7 +429,7 @@ class _BackgroundSync extends TaskHandler {
         final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
         blockedRooms = (p.getStringList('blockedRooms') ?? const []).toSet();
         if (since != null) await _clearRead(data);
-        if (since != null && !_appInForeground) await _notify(data, me);
+        if (since != null && !_appInForeground && !await Dnd.active()) await _notify(data, me);
         await p.setString('bgSince', data['next_batch'] as String);
         backoff = 5;
       } catch (_) {

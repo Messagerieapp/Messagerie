@@ -32,6 +32,11 @@ class AppStore extends ChangeNotifier {
   String? syncError;
   String? _since;
   bool _running = false;
+  // Android, appli en arrière-plan : le service de notifications prend le relais, la synchro de l'appli se met en pause
+  // (une seule connexion au lieu de deux = moins de batterie).
+  bool _syncPaused = false;
+  Completer<void>? _resume;
+  bool _quietNext = false;
   int _generation = 0;
   Timer? _saveTimer;
 
@@ -143,17 +148,36 @@ class AppStore extends ChangeNotifier {
 
   // ---------- Synchronisation ----------
 
+  void setSyncPaused(bool p) {
+    if (p == _syncPaused) return;
+    _syncPaused = p;
+    if (p) {
+      _resume = Completer<void>();
+    } else {
+      // au retour, le rattrapage ne refait pas les notifications déjà affichées par le service
+      _quietNext = true;
+      _resume?.complete();
+      _resume = null;
+    }
+  }
+
   void _startSync() {
     _running = true;
     final gen = ++_generation;
     () async {
       var backoff = 2;
       while (_running && gen == _generation) {
+        if (_syncPaused && _resume != null) {
+          await _resume!.future;
+          continue;
+        }
         try {
           final firstRun = !initialSyncDone;
+          final quiet = _quietNext;
+          _quietNext = false;
           final res = await api!.sync(since: _since);
           if (gen != _generation) return;
-          _processSync(res, notify: !firstRun);
+          _processSync(res, notify: !firstRun && !quiet);
           _since = res['next_batch'] as String?;
           initialSyncDone = true;
           syncError = null;

@@ -23,6 +23,7 @@ import '../media/save.dart';
 import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
+import '../notifications/dnd.dart';
 import '../onboarding/members_page.dart';
 import '../contacts/tags.dart';
 
@@ -384,9 +385,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
             ]),
 
+            if (!kIsWeb && !Notifications.isAndroid) ...[
+              const _Header('Notifications'),
+              const _Group(children: [DndTile(leading: _Icon(Icons.bedtime_outlined, Color(0xFF5E5CE6)))]),
+            ],
             if (Notifications.isAndroid) ...[
               const _Header('Notifications'),
               _Group(children: [
+                const DndTile(leading: _Icon(Icons.bedtime_outlined, Color(0xFF5E5CE6))),
                 SwitchListTile.adaptive(
                   secondary: const _Icon(Icons.notifications_active_outlined, Color(0xFFFF3B30)),
                   title: const Text('Messages appli fermée'),

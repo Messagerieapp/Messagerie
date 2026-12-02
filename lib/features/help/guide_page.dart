@@ -49,6 +49,7 @@ class GuidePage extends StatelessWidget {
         'Pour retirer une identité : touche le nom en haut de la conversation, puis la croix « Retirer cette identité ».',
         'Étiquettes Pro, Perso, Famille : appui long sur une conversation → Étiquette (ou plusieurs d\'un coup avec Sélectionner). Dans Contacts, touche un contact du téléphone pour le classer : l\'étiquette suit quand vous commencez à discuter. Les puces Pro et Famille en haut filtrent en un clic. Les étiquettes se cumulent (ex. Ami + Famille + Pro) : le contact apparaît sous chaque puce. Crée tes propres étiquettes (nom, couleur, icône) dans Réglages → Étiquettes, ou directement avec « Nouvelle étiquette… ».',
         'Le téléphone en haut d\'une conversation appelle le numéro SMS de la personne (sinon son numéro WhatsApp). Appui long dessus : tous les numéros et les appels WhatsApp, Messenger…',
+      'Ne pas déranger (Réglages → Notifications) : aucune notification entre les deux heures choisies, même si la plage passe minuit. Les messages arrivent quand même.',
       'Les notifications disparaissent toutes seules dès que la conversation est lue, ici, sur un autre appareil ou dans l\'appli d\'origine.',
         'Accueil : appui long sur une conversation → Supprimer, ou Sélectionner pour en supprimer plusieurs. Le menu de tri sélectionne d\'un coup les vieilles conversations ou celles dans une autre langue.',
       ],
