@@ -119,6 +119,29 @@ class MainActivity : FlutterActivity() {
                     if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     result.success(i != null)
                 }
+                // « Ok Claude »
+                "okClaudeStatus" -> result.success(mapOf(
+                    "enabled" to WakeWordService.enabled(this),
+                    "state" to WakeWordService.state,
+                    "progress" to WakeWordService.progress,
+                    "error" to WakeWordService.lastError,
+                    "claude" to WakeWordService.claudeInstalled(this),
+                    "overlay" to (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)),
+                    "mic" to (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                ))
+                "okClaudeStart" -> {
+                    try { WakeWordService.start(this); result.success(true) } catch (e: Exception) { result.success(false) }
+                }
+                "okClaudeStop" -> { WakeWordService.stop(this); result.success(true) }
+                "okClaudePause" -> { WakeWordService.pause(call.argument<Boolean>("pause") ?: false); result.success(true) }
+                "openOverlay" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }

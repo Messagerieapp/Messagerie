@@ -47,6 +47,14 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    // « Ok Claude » : moteur vocal seulement pour les téléphones (ARM), pas pour les émulateurs x86
+    packaging {
+        jniLibs {
+            excludes += setOf("lib/x86/libvosk.so", "lib/x86_64/libvosk.so")
         }
     }
 }
@@ -63,4 +71,7 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // reconnaissance vocale hors ligne pour « Ok Claude » (Apache 2.0)
+    implementation("com.alphacephei:vosk-android:0.3.75")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
 }

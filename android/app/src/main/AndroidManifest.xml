@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- « Ok Claude » (activé seulement dans les réglages) : écoute sur le téléphone, ouverture de Claude -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <application
         android:label="Messagerie"
         android:name="${applicationName}"
@@ -41,6 +45,10 @@
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
             android:foregroundServiceType="remoteMessaging"
             android:exported="false" />
+        <service
+            android:name=".WakeWordService"
+            android:foregroundServiceType="microphone"
+            android:exported="false" />
         <!-- Snapchat : lecture des notifications (activée seulement si l'utilisateur l'autorise dans Android) -->
         <service
             android:name=".SnapListener"
@@ -66,6 +74,7 @@
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
         <package android:name="com.snapchat.android"/>
+        <package android:name="com.anthropic.claude"/>
         <package android:name="com.google.android.apps.messaging"/>
         <package android:name="com.samsung.android.messaging"/>
         <package android:name="com.whatsapp"/>

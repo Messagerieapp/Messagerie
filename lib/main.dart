@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app.dart';
+import 'features/assistant/ok_claude.dart';
 import 'features/auth/login_page.dart';
 import 'features/contacts/home_shell.dart';
 import 'features/desktop/desktop.dart';
@@ -16,6 +17,8 @@ Future<void> main() async {
   await Notifications.instance.init();
   await Desktop.instance.init();
   runApp(const MessagerieApp());
+  // une fois l'écran affiché (Android n'autorise le micro en arrière-plan que lancé depuis l'appli visible)
+  Future.delayed(const Duration(seconds: 3), OkClaude.resumeIfEnabled);
 }
 
 class MessagerieApp extends StatefulWidget {

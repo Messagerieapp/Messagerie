@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../../core/app.dart';
+import '../assistant/ok_claude.dart';
 import '../common/widgets.dart';
 
 /// Enregistreur de vocal : toucher pour démarrer, toucher pour envoyer (ou la corbeille pour annuler).
@@ -24,6 +25,7 @@ class VoiceRecorder extends ChangeNotifier {
   Future<bool> start() async {
     if (kIsWeb || recording) return false;
     if (!await _rec.hasPermission()) return false;
+    await OkClaude.pause(true); // le micro est pour le message vocal
     final dir = await getTemporaryDirectory();
     _path = '${dir.path}/vocal-${DateTime.now().millisecondsSinceEpoch}.m4a';
     await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1),
@@ -38,6 +40,7 @@ class VoiceRecorder extends ChangeNotifier {
   /// Arrête et retourne l'audio (null si annulé ou trop court).
   Future<(Uint8List, int)?> stop({bool cancel = false}) async {
     if (!recording) return null;
+    unawaited(OkClaude.pause(false));
     _tick?.cancel();
     final ms = elapsedMs;
     final path = await _rec.stop();

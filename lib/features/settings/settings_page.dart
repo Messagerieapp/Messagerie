@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../auth/recovery.dart';
+import '../assistant/ok_claude.dart';
 import '../notifications/duplicates_page.dart';
 import 'permissions_page.dart';
 import 'my_apps_page.dart';
@@ -397,6 +398,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   title: 'Une seule notification',
                   onTap: () => _push(const DuplicatesPage()),
                 ),
+              ]),
+              const _Header('Assistant vocal'),
+              const _Group(children: [
+                OkClaudeTile(leading: _Icon(Icons.record_voice_over_outlined, Color(0xFFD97757))),
               ]),
             ],
 
