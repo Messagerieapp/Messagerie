@@ -427,44 +427,32 @@ class _HomePageState extends State<HomePage> {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           children: [
-            if (favMode == 'tab') ...[
-              _chip(label: 'Tous', selected: !_favTab, onTap: () => setState(() => _favTab = false)),
-              _chip(
-                  label: 'Favoris',
-                  icon: Icons.star_rounded,
-                  selected: _favTab,
-                  onTap: () => setState(() => _favTab = true)),
-              const VerticalDivider(indent: 10, endIndent: 10),
-            ] else
-              _chip(label: 'Tout', selected: _filter == null && _tag == null, onTap: () => setState(() {
-                    _filter = null;
-                    _tag = null;
-                  })),
-            _chip(
-              label: 'Pro',
-              icon: Icons.work_outline,
-              selected: _tag == 'pro',
-              onTap: () => setState(() => _tag = _tag == 'pro' ? null : 'pro'),
-            ),
-            _chip(
-              label: 'Perso',
-              icon: Icons.person_outline,
-              selected: _tag == 'perso',
-              onTap: () => setState(() => _tag = _tag == 'perso' ? null : 'perso'),
-            ),
-            _chip(
-              label: 'Famille',
-              icon: Icons.family_restroom,
-              selected: _tag == 'famille',
-              onTap: () => setState(() => _tag = _tag == 'famille' ? null : 'famille'),
-            ),
-            for (final t in store.data.customTags.map((x) => '${x['id']}'))
-              _chip(
-                label: tagName(t),
-                icon: tagIcon(t),
-                selected: _tag == t,
-                onTap: () => setState(() => _tag = _tag == t ? null : t),
-              ),
+            // ordre et puces visibles choisis dans Réglages → Étiquettes
+            for (final id in chipOrder())
+              if (!store.data.hiddenChips.contains(id))
+                if (id == 'all') ...[
+                  if (favMode == 'tab') ...[
+                    _chip(label: 'Tous', selected: !_favTab, onTap: () => setState(() => _favTab = false)),
+                    _chip(
+                        label: 'Favoris',
+                        icon: Icons.star_rounded,
+                        selected: _favTab,
+                        onTap: () => setState(() => _favTab = true)),
+                  ] else
+                    _chip(
+                        label: 'Tout',
+                        selected: _filter == null && _tag == null,
+                        onTap: () => setState(() {
+                              _filter = null;
+                              _tag = null;
+                            })),
+                ] else
+                  _chip(
+                    label: tagName(id),
+                    icon: tagIcon(id),
+                    selected: _tag == id,
+                    onTap: () => setState(() => _tag = _tag == id ? null : id),
+                  ),
             for (final n in store.usedNetworks)
               _chip(
                 label: n.label,

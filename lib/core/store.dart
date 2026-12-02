@@ -1395,6 +1395,50 @@ class AppStore extends ChangeNotifier {
     return tid;
   }
 
+  /// Ordre et visibilité des puces de l'accueil.
+  Future<void> setChipLayout({List<String>? order, List<String>? hidden}) async {
+    if (order != null) data.tagOrder = order;
+    if (hidden != null) data.hiddenChips = hidden;
+    await _saveContactsData();
+    notifyListeners();
+  }
+
+  /// Ajoute une étiquette à un contact (bouton +). Perso retire Pro.
+  Future<void> addTagTo(String key, String tag) async {
+    final c = contactByKey(key);
+    final set = {...tagsOf(key, rooms: c?.rooms), tag};
+    if (tag == 'perso') {
+      set.remove('pro');
+      _clearProFlags(key, c);
+    }
+    _setTagsLocal(key, set, c);
+    await _saveContactsData();
+    notifyListeners();
+  }
+
+  /// Retire une étiquette d'un contact (bouton −). Retirer Perso le passe en Pro.
+  Future<void> removeTagFrom(String key, String tag) async {
+    final c = contactByKey(key);
+    final set = {...tagsOf(key, rooms: c?.rooms)}..remove(tag);
+    if (tag == 'perso') set.add('pro');
+    if (tag == 'pro') _clearProFlags(key, c);
+    _setTagsLocal(key, set, c);
+    await _saveContactsData();
+    notifyListeners();
+  }
+
+  void _clearProFlags(String key, Contact? c) {
+    for (final r in c?.rooms ?? const <RoomInfo>[]) {
+      data.proRooms.remove(r.id);
+    }
+    final phones = data.cards[key]?['phones'];
+    if (phones is List) {
+      for (final p in phones) {
+        if (p is Map) p['pro'] = false;
+      }
+    }
+  }
+
   /// Supprime une étiquette personnalisée (les contacts la perdent, rien d'autre ne change).
   Future<void> deleteCustomTag(String id) async {
     data.customTags.removeWhere((x) => x['id'] == id);

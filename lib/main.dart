@@ -83,6 +83,12 @@ class _MessagerieAppState extends State<MessagerieApp> {
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
       themeMode: store.settings.flutterThemeMode,
+      // Android affiche l'appli sous la barre de navigation (retour, accueil, applis récentes) :
+      // on garde le contenu au-dessus pour que rien ne soit masqué
+      builder: (context, child) => ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
+        child: SafeArea(top: false, child: child ?? const SizedBox.shrink()),
+      ),
       home: ListenableBuilder(
         listenable: store,
         builder: (context, _) {

@@ -163,8 +163,13 @@ class ContactsData {
   Map<String, String> tags;
   /// Étiquettes personnalisées : [{id, name, color (ARGB), icon}]
   List<Map<String, dynamic>> customTags;
+  /// Ordre des puces de l'accueil (« all » = Tout, puis étiquettes) et puces masquées
+  List<String> tagOrder;
+  List<String> hiddenChips;
 
   ContactsData({
+    List<String>? tagOrder,
+    List<String>? hiddenChips,
     Map<String, String>? tags,
     List<Map<String, dynamic>>? customTags,
     Map<String, String>? links,
@@ -182,6 +187,8 @@ class ContactsData {
         exceptions = exceptions ?? [],
         tags = tags ?? {},
         customTags = customTags ?? [],
+        tagOrder = tagOrder ?? [],
+        hiddenChips = hiddenChips ?? [],
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -207,6 +214,8 @@ class ContactsData {
       proRooms: List<String>.from(j['proRooms'] ?? const []),
       exceptions: List<String>.from(j['exceptions'] ?? const []),
       tags: Map<String, String>.from(j['tags'] ?? const {}),
+      tagOrder: List<String>.from(j['tagOrder'] ?? const []),
+      hiddenChips: List<String>.from(j['hiddenChips'] ?? const []),
       customTags: [
         for (final t in (j['customTags'] as List?) ?? const [])
           if (t is Map) Map<String, dynamic>.from(t)
@@ -227,6 +236,8 @@ class ContactsData {
         'exceptions': exceptions,
         'tags': tags,
         'customTags': customTags,
+        'tagOrder': tagOrder,
+        'hiddenChips': hiddenChips,
       };
 
   /// Quand des contacts sont regroupés, leurs préférences suivent la nouvelle clé.

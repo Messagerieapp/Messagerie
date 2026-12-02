@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
+import '../common/widgets.dart';
 
 /// Étiquettes d'un contact : Pro, Perso, Famille, plus autant d'étiquettes personnalisées que tu veux.
 const builtinTags = ['pro', 'perso', 'famille'];
@@ -166,9 +167,32 @@ Future<String?> editTag(BuildContext context, {String? id}) async {
   return store.saveCustomTag(id: id, name: name.text.trim(), color: color, icon: icon);
 }
 
-/// Réglages → Étiquettes : voir, ajouter, modifier, supprimer.
+/// Ordre des puces de l'accueil : « all » (Tout) puis les étiquettes, dans l'ordre choisi.
+List<String> chipOrder() {
+  final all = ['all', ...allTags()];
+  final saved = store.data.tagOrder.where(all.contains).toList();
+  return [...saved, ...all.where((x) => !saved.contains(x))];
+}
+
+/// Réglages → Étiquettes : ordre (glisser), affichage sur l'accueil (œil), contacts (toucher), ajouter/modifier/supprimer.
 class TagsPage extends StatelessWidget {
   const TagsPage({super.key});
+
+  Future<void> _delete(BuildContext context, String t) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Supprimer « ${tagName(t)} » ?'),
+        content: const Text('Les contacts restent, ils perdent seulement cette étiquette.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Supprimer')),
+        ],
+      ),
+    );
+    if (ok == true) await store.deleteCustomTag(t);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -181,44 +205,151 @@ class TagsPage extends StatelessWidget {
       body: ListenableBuilder(
         listenable: store,
         builder: (context, _) {
-          int count(String t) => store.contacts(focus: false).where((c) => store.hasTag(c, t)).length;
-          return ListView(padding: const EdgeInsets.only(bottom: 90), children: [
+          final order = chipOrder();
+          final hidden = store.data.hiddenChips;
+          final contacts = store.contacts(focus: false);
+          int count(String t) => contacts.where((c) => store.hasTag(c, t)).length;
+          return Column(children: [
             const Padding(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Text(
-                  'Pour étiqueter : appui long sur une conversation → Étiquette. Chaque étiquette a sa puce en haut de la liste pour filtrer en un clic.'),
+                  'Glisse ≡ pour changer l\'ordre des puces de l\'accueil. L\'œil les affiche ou les masque. Touche une étiquette pour ajouter (+) ou retirer (−) des contacts.'),
             ),
-            for (final t in allTags())
-              ListTile(
-                leading: CircleAvatar(
-                    backgroundColor: tagColor(t).withValues(alpha: 0.18), child: Icon(tagIcon(t), color: tagColor(t))),
-                title: Text(tagName(t)),
-                subtitle: Text('${count(t)} contact(s)'),
-                trailing: builtinTags.contains(t)
-                    ? null
-                    : Row(mainAxisSize: MainAxisSize.min, children: [
+            Expanded(
+              child: ReorderableListView(
+                buildDefaultDragHandles: false,
+                padding: const EdgeInsets.only(bottom: 90),
+                onReorder: (from, to) {
+                  final list = [...order];
+                  if (to > from) to--;
+                  list.insert(to, list.removeAt(from));
+                  store.setChipLayout(order: list);
+                },
+                children: [
+                  for (var i = 0; i < order.length; i++)
+                    ListTile(
+                      key: ValueKey(order[i]),
+                      leading: order[i] == 'all'
+                          ? const CircleAvatar(child: Icon(Icons.all_inclusive))
+                          : CircleAvatar(
+                              backgroundColor: tagColor(order[i]).withValues(alpha: 0.18),
+                              child: Icon(tagIcon(order[i]), color: tagColor(order[i]))),
+                      title: Text(order[i] == 'all' ? 'Tout' : tagName(order[i])),
+                      subtitle: Text(order[i] == 'all'
+                          ? 'Toutes les conversations'
+                          : order[i] == 'perso'
+                              ? '${count(order[i])} contact(s), par défaut tous ceux qui ne sont pas Pro'
+                              : '${count(order[i])} contact(s)'),
+                      onTap: order[i] == 'all'
+                          ? null
+                          : () => Navigator.of(context)
+                              .push(MaterialPageRoute(builder: (_) => TagMembersPage(tag: order[i]))),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                         IconButton(
-                            tooltip: 'Modifier', icon: const Icon(Icons.edit_outlined), onPressed: () => editTag(context, id: t)),
-                        IconButton(
-                          tooltip: 'Supprimer',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            final ok = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: Text('Supprimer « ${tagName(t)} » ?'),
-                                content: const Text('Les contacts restent, ils perdent seulement cette étiquette.'),
-                                actions: [
-                                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-                                  TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Supprimer')),
-                                ],
-                              ),
-                            );
-                            if (ok == true) await store.deleteCustomTag(t);
-                          },
+                          tooltip: hidden.contains(order[i]) ? 'Afficher sur l\'accueil' : 'Masquer de l\'accueil',
+                          icon: Icon(hidden.contains(order[i]) ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                          onPressed: () => store.setChipLayout(
+                              hidden: hidden.contains(order[i])
+                                  ? (List<String>.from(hidden)..remove(order[i]))
+                                  : [...hidden, order[i]]),
+                        ),
+                        if (order[i] != 'all' && !builtinTags.contains(order[i]))
+                          PopupMenuButton<String>(
+                            onSelected: (v) => v == 'edit' ? editTag(context, id: order[i]) : _delete(context, order[i]),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'edit', child: Text('Modifier')),
+                              PopupMenuItem(value: 'delete', child: Text('Supprimer')),
+                            ],
+                          ),
+                        ReorderableDragStartListener(
+                          index: i,
+                          child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.drag_handle)),
                         ),
                       ]),
+                    ),
+                ],
               ),
+            ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+/// Les contacts d'une étiquette : − pour retirer, + pour en ajouter.
+class TagMembersPage extends StatefulWidget {
+  final String tag;
+  const TagMembersPage({super.key, required this.tag});
+  @override
+  State<TagMembersPage> createState() => _TagMembersPageState();
+}
+
+class _TagMembersPageState extends State<TagMembersPage> {
+  bool _adding = false;
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.tag;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_adding ? 'Ajouter à ${tagName(t)}' : tagName(t)),
+        actions: [
+          if (!_adding)
+            IconButton(tooltip: 'Ajouter des contacts', icon: const Icon(Icons.add), onPressed: () => setState(() => _adding = true))
+          else
+            TextButton(onPressed: () => setState(() => _adding = false), child: const Text('OK')),
+        ],
+      ),
+      body: ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          final q = AppStore.normalize(_q);
+          final list = store
+              .contacts(focus: false)
+              .where((c) => store.hasTag(c, t) != _adding)
+              .where((c) => q.isEmpty || AppStore.normalize(c.name).contains(q))
+              .toList()
+            ..sort((a, b) => AppStore.normalize(a.name).compareTo(AppStore.normalize(b.name)));
+          return Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: TextField(
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Rechercher un contact'),
+                onChanged: (v) => setState(() => _q = v),
+              ),
+            ),
+            if (t == 'perso')
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Text('Retirer un contact de Perso le passe en Pro.'),
+              ),
+            Expanded(
+              child: list.isEmpty
+                  ? Center(child: Text(_adding ? 'Tous tes contacts ont déjà cette étiquette' : 'Aucun contact. Touche + pour en ajouter.'))
+                  : ListView.builder(
+                      itemCount: list.length,
+                      itemBuilder: (_, i) {
+                        final c = list[i];
+                        return ListTile(
+                          leading: ContactAvatar(contact: c, radius: 20, showNetworks: false),
+                          title: Text(c.name),
+                          trailing: _adding
+                              ? IconButton(
+                                  tooltip: 'Ajouter',
+                                  icon: Icon(Icons.add_circle, color: tagColor(t)),
+                                  onPressed: () => store.addTagTo(c.key, t),
+                                )
+                              : IconButton(
+                                  tooltip: 'Retirer',
+                                  icon: const Icon(Icons.remove_circle, color: Colors.red),
+                                  onPressed: () => store.removeTagFrom(c.key, t),
+                                ),
+                        );
+                      },
+                    ),
+            ),
           ]);
         },
       ),
