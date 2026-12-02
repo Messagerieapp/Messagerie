@@ -6,6 +6,7 @@ import '../notifications/duplicates_page.dart';
 import '../help/guide_page.dart';
 import '../mail/mail_page.dart';
 import '../tidy/regroup_page.dart';
+import '../tidy/analysis.dart';
 import '../tidy/tidy_page.dart';
 import '../../core/app.dart';
 import '../chat/conversation.dart';
@@ -89,13 +90,21 @@ class _HomePageState extends State<HomePage> {
           ),
           ListTile(
             leading: const Icon(Icons.checklist_rounded),
-            title: const Text('Sélectionner (pour regrouper)'),
+            title: const Text('Sélectionner'),
+            subtitle: const Text('Pour en supprimer ou en regrouper plusieurs'),
             onTap: () => Navigator.pop(ctx, 'pick'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: Colors.red),
+            title: const Text('Supprimer', style: TextStyle(color: Colors.red)),
+            subtitle: const Text('Va dans la corbeille, récupérable'),
+            onTap: () => Navigator.pop(ctx, 'trash'),
           ),
         ]),
       ),
     );
     if (v == 'unread') await store.setMarkedUnread(c, !unread);
+    if (v == 'trash') await _trash([c.key]);
     if (v == 'pick' && mounted) {
       setState(() {
         _picking = true;
@@ -120,6 +129,31 @@ class _HomePageState extends State<HomePage> {
         _picking = false;
         _picked.clear();
       });
+
+  /// Corbeille (récupérable), avec « Annuler ».
+  Future<void> _trash(List<String> keys) async {
+    if (keys.isEmpty) return;
+    await store.trashAll(keys);
+    if (!mounted) return;
+    _stopPicking();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(keys.length == 1 ? 'Conversation mise à la corbeille' : '${keys.length} conversations mises à la corbeille'),
+      action: SnackBarAction(label: 'Annuler', onPressed: () => store.restoreAll(keys)),
+    ));
+  }
+
+  /// Tri rapide : coche d'un coup les conversations d'une catégorie (vieilles, pas en français…).
+  void _selectCategory(String cat) {
+    final r = analyseForTidy(oldMonths: 12);
+    final items = switch (cat) {
+      'old' => r.old,
+      'lang' => r.language,
+      'script' => r.script,
+      _ => r.weird,
+    };
+    setState(() => _picked.addAll(items.map((i) => i.contact.key)));
+    if (items.isEmpty) toast(context, 'Aucune conversation dans cette catégorie');
+  }
 
   Future<void> _merge(List<Contact> contacts) async {
     if (contacts.length < 2) return;
@@ -162,18 +196,32 @@ class _HomePageState extends State<HomePage> {
     if (_picking) {
       return AppBar(
         leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Annuler', onPressed: _stopPicking),
-        title: Text(_picked.length < 2 ? 'Coche au moins 2 contacts' : '${_picked.length} sélectionnés'),
+        title: Text(_picked.isEmpty ? 'Sélection' : '${_picked.length}'),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton.icon(
-              onPressed: _picked.length >= 2
-                  ? () => _merge(_picked.map(store.contactByKey).whereType<Contact>().toList())
-                  : null,
-              icon: const Icon(Icons.merge_type),
-              label: const Text('Regrouper'),
-            ),
+          PopupMenuButton<String>(
+            tooltip: 'Trier',
+            icon: const Icon(Icons.filter_list),
+            onSelected: _selectCategory,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'old', child: ListTile(leading: Icon(Icons.history), title: Text('Rien depuis 1 an'))),
+              PopupMenuItem(value: 'lang', child: ListTile(leading: Icon(Icons.language), title: Text('Pas en français'))),
+              PopupMenuItem(value: 'script', child: ListTile(leading: Icon(Icons.translate), title: Text('Autre alphabet'))),
+              PopupMenuItem(value: 'weird', child: ListTile(leading: Icon(Icons.dialpad), title: Text('Numéros seuls ou bizarres'))),
+            ],
           ),
+          IconButton(
+            tooltip: 'Mettre à la corbeille',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: _picked.isEmpty ? null : () => _trash(_picked.toList()),
+          ),
+          IconButton(
+            tooltip: 'Regrouper (même personne)',
+            icon: const Icon(Icons.merge_type),
+            onPressed: _picked.length >= 2
+                ? () => _merge(_picked.map(store.contactByKey).whereType<Contact>().toList())
+                : null,
+          ),
+          const SizedBox(width: 4),
         ],
       );
     }

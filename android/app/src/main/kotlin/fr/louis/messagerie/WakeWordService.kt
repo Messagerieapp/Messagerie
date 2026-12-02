@@ -67,6 +67,12 @@ class WakeWordService : Service(), RecognitionListener {
         }
 
         fun claudeInstalled(ctx: Context) = ctx.packageManager.getLaunchIntentForPackage(CLAUDE) != null
+
+        /** Claude est-il l'assistant numérique par défaut d'Android ? Alors on peut démarrer directement son mode vocal. */
+        fun claudeIsAssistant(ctx: Context): Boolean = try {
+            (Settings.Secure.getString(ctx.contentResolver, "assistant") ?: "").startsWith(CLAUDE) ||
+                (Settings.Secure.getString(ctx.contentResolver, "voice_interaction_service") ?: "").startsWith(CLAUDE)
+        } catch (_: Throwable) { false }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -233,10 +239,20 @@ class WakeWordService : Service(), RecognitionListener {
         openClaude()
     }
 
+    private fun voiceIntent(): Intent? {
+        if (!claudeIsAssistant(this)) return null
+        for (action in listOf(Intent.ACTION_VOICE_COMMAND, Intent.ACTION_ASSIST)) {
+            val i = Intent(action).setPackage(CLAUDE)
+            if (i.resolveActivity(packageManager) != null) return i
+        }
+        return null
+    }
+
     private fun openClaude() {
-        // nouvelle conversation : lien claude.ai/new ouvert directement dans l'appli Claude ; sinon l'appli telle quelle
+        // 1) Claude assistant par défaut : mode vocal direct ; 2) nouvelle conversation claude.ai/new ; 3) l'appli telle quelle
         val fresh = Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new")).setPackage(CLAUDE)
-        val launch = (if (fresh.resolveActivity(packageManager) != null) fresh else null)
+        val launch = voiceIntent()
+            ?: (if (fresh.resolveActivity(packageManager) != null) fresh else null)
             ?: packageManager.getLaunchIntentForPackage(CLAUDE)
             ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$CLAUDE"))
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)

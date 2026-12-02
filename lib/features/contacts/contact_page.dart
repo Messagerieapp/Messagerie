@@ -326,23 +326,26 @@ class _ContactPageState extends State<ContactPage> {
       subtitle: Text(net.label, style: TextStyle(color: net.color, fontWeight: FontWeight.w600)),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         _ProChip(pro: pro, onTap: () => store.setRoomPro(r.id, !data.proRooms.contains(r.id))),
-        if (_editing && c.rooms.length > 1)
+        if (url != null && !_editing)
+          IconButton(tooltip: 'Voir le profil', icon: const Icon(Icons.open_in_new, size: 20), onPressed: () => openUrl(context, url)),
+        // retirer une identité du contact : toujours visible dès qu'il y en a plusieurs
+        if (c.rooms.length > 1)
           IconButton(
-            tooltip: 'Séparer cette identité',
-            icon: const Icon(Icons.remove_circle, color: Colors.red),
+            tooltip: 'Retirer cette identité',
+            icon: Icon(_editing ? Icons.remove_circle : Icons.remove_circle_outline, color: Colors.red),
             onPressed: () async {
-              final ok = await confirm(context, 'Séparer ?',
-                  '« ${store.roomName(r)} » (${net.label}) redeviendra une conversation à part.', ok: 'Séparer');
+              final ok = await confirm(context, 'Retirer cette identité ?',
+                  '« ${store.roomName(r)} » (${net.label}) ne fera plus partie de ${c.name} et redeviendra une conversation à part.',
+                  ok: 'Retirer');
               if (!ok) return;
               await store.unlinkRoom(r.id);
               if (store.contactByKey(c.key) == null) {
                 final other = c.rooms.firstWhere((x) => x.id != r.id);
                 widget.onKeyChanged(store.contactKeyOf(other));
               }
+              if (context.mounted) toast(context, 'Identité retirée');
             },
-          )
-        else if (url != null && !_editing)
-          IconButton(tooltip: 'Voir le profil', icon: const Icon(Icons.open_in_new, size: 20), onPressed: () => openUrl(context, url)),
+          ),
       ]),
     );
   }

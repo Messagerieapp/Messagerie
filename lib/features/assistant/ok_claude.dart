@@ -110,6 +110,8 @@ class OkClaudeTile extends StatefulWidget {
   State<OkClaudeTile> createState() => _OkClaudeTileState();
 }
 
+const _ch = MethodChannel('fr.louis.messagerie/snap');
+
 class _OkClaudeTileState extends State<OkClaudeTile> {
   Map<String, dynamic> _s = const {};
   Timer? _t;
@@ -134,7 +136,8 @@ class _OkClaudeTileState extends State<OkClaudeTile> {
 
   @override
   Widget build(BuildContext context) {
-    return SwitchListTile.adaptive(
+    final on = _s['enabled'] == true;
+    final tile = SwitchListTile.adaptive(
       secondary: widget.leading,
       title: const Text('Ok Claude'),
       subtitle: Text(OkClaude.describe(_s)),
@@ -148,5 +151,19 @@ class _OkClaudeTileState extends State<OkClaudeTile> {
         _load();
       },
     );
+    if (!on || _s['claude'] != true) return tile;
+    final voice = _s['assistant'] == true;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      tile,
+      ListTile(
+        leading: Icon(voice ? Icons.mic : Icons.mic_none, color: voice ? Colors.green : null),
+        title: const Text('Ouvrir Claude directement en mode vocal'),
+        subtitle: Text(voice
+            ? 'Activé : Claude est ton assistant par défaut, « Ok Claude » lance le mode vocal.'
+            : 'Choisis Claude comme « Assistant numérique » dans les applis par défaut d\'Android. Sinon, « Ok Claude » ouvre une nouvelle conversation.'),
+        trailing: voice ? null : const Icon(Icons.chevron_right),
+        onTap: voice ? null : () => _ch.invokeMethod('openDefaultApps').catchError((_) => null),
+      ),
+    ]);
   }
 }

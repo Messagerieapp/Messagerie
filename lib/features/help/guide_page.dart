@@ -22,7 +22,7 @@ class GuidePage extends StatelessWidget {
       'Plusieurs photos envoyées d\'affilée forment une pile « +N » : touche-la pour les faire défiler en grand.',
       'Dans la zone de saisie : l\'appareil photo pour prendre une photo, l\'image pour envoyer des photos déjà prises (plusieurs d\'un coup). GIF et emojis sont dans le « + » à gauche, ou sur ton clavier.',
       'Sous ton dernier message : « Envoyé », puis « Lu · heure » quand la personne l\'a lu (WhatsApp, Messenger, Instagram, Signal, RCS ; pas pour les SMS classiques ni Snapchat).',
-      '« Ok Claude » (Android, Réglages → Assistant vocal) : dis-le et l\'appli Claude s\'ouvre. L\'écoute reste sur ton téléphone.',
+      '« Ok Claude » (Android, Réglages → Assistant vocal) : dis-le et l\'appli Claude s\'ouvre sur une nouvelle conversation (ou directement en mode vocal si Claude est ton assistant par défaut). L\'écoute reste sur ton téléphone.',
       'Puce « Pro » en haut de la liste : seulement tes conversations pro (avec ou sans exception), et la recherche ne cherche que dedans.',
       'Un message arrive : il s\'affiche en haut de l\'écran, par-dessus tes applis. « Répondre » pour répondre sans ouvrir l\'appli ; touche la notification pour aller direct dans la conversation.',
       'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',
@@ -32,7 +32,8 @@ class GuidePage extends StatelessWidget {
       'Menu ⋮ → Regrouper mes contacts : l\'appli retrouve les personnes présentes sur plusieurs messageries (même numéro, même nom). Vérifie, puis touche « Regrouper ».',
       'Un doublon pas détecté ? « Choisir moi-même dans la liste », puis coche les conversations à réunir.',
       'Dans une conversation, le bouton « Ajouter une identité » en haut (silhouette +) relie une autre conversation ou un numéro à la personne.',
-      'Pour séparer : ouvre la fiche, touche « Modifier », puis « Séparer » sur l\'identité.',
+      'Pour retirer une identité : touche le nom en haut de la conversation, puis la croix « Retirer cette identité ».',
+      'Accueil : appui long sur une conversation → Supprimer, ou Sélectionner pour en supprimer plusieurs. Le menu de tri sélectionne d\'un coup les vieilles conversations ou celles dans une autre langue.',
     ]),
     (Icons.badge_outlined, Color(0xFF5856D6), 'Fiches contact', [
       'Dans une conversation, touche le nom en haut pour ouvrir la fiche : numéros, e-mails, anniversaire, réseaux, lien vers le profil.',

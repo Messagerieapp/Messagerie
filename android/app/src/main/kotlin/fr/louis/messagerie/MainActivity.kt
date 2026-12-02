@@ -126,6 +126,7 @@ class MainActivity : FlutterActivity() {
                     "progress" to WakeWordService.progress,
                     "error" to WakeWordService.lastError,
                     "claude" to WakeWordService.claudeInstalled(this),
+                    "assistant" to WakeWordService.claudeIsAssistant(this),
                     "overlay" to (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)),
                     "mic" to (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
                 ))
