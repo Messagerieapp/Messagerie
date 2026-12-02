@@ -1,39 +1,216 @@
 import 'package:flutter/material.dart';
 
-/// Étiquettes simples d'un contact : Pro, Perso, Famille.
-const tagOrder = ['pro', 'perso', 'famille'];
-const tagNames = {'pro': 'Pro', 'perso': 'Perso', 'famille': 'Famille'};
-const tagIcons = {'pro': Icons.work_outline, 'perso': Icons.person_outline, 'famille': Icons.family_restroom};
-const tagColors = {'pro': Color(0xFF0A84FF), 'perso': Color(0xFF30D158), 'famille': Color(0xFFFF9F0A)};
+import '../../core/app.dart';
+
+/// Étiquettes d'un contact : Pro, Perso, Famille, plus autant d'étiquettes personnalisées que tu veux.
+const builtinTags = ['pro', 'perso', 'famille'];
+const _builtinNames = {'pro': 'Pro', 'perso': 'Perso', 'famille': 'Famille'};
+const _builtinIcons = {'pro': Icons.work_outline, 'perso': Icons.person_outline, 'famille': Icons.family_restroom};
+const _builtinColors = {'pro': Color(0xFF0A84FF), 'perso': Color(0xFF30D158), 'famille': Color(0xFFFF9F0A)};
+
+/// Icônes proposées pour une étiquette personnalisée.
+const tagIconChoices = <String, IconData>{
+  'label': Icons.label_outline,
+  'heart': Icons.favorite_border,
+  'friends': Icons.people_outline,
+  'home': Icons.home_outlined,
+  'school': Icons.school_outlined,
+  'sport': Icons.sports_soccer,
+  'music': Icons.music_note_outlined,
+  'travel': Icons.flight_outlined,
+  'shop': Icons.shopping_bag_outlined,
+  'health': Icons.local_hospital_outlined,
+  'car': Icons.directions_car_outlined,
+  'star': Icons.star_border,
+  'game': Icons.sports_esports_outlined,
+  'pet': Icons.pets,
+  'food': Icons.restaurant_outlined,
+  'money': Icons.euro,
+  'build': Icons.build_outlined,
+  'church': Icons.church_outlined,
+  'party': Icons.celebration_outlined,
+  'baby': Icons.child_care,
+};
+
+/// Couleurs proposées (style iOS).
+const tagColorChoices = <int>[
+  0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF453A, 0xFFBF5AF2, 0xFFFF375F,
+  0xFF64D2FF, 0xFFFFD60A, 0xFF5E5CE6, 0xFFAC8E68, 0xFF8E8E93, 0xFF32D74B,
+];
+
+Map<String, dynamic>? _custom(String id) => store.data.customTags.where((t) => t['id'] == id).firstOrNull;
+
+/// Toutes les étiquettes, dans l'ordre : Pro, Perso, Famille, puis les tiennes.
+List<String> allTags() => [...builtinTags, for (final t in store.data.customTags) '${t['id']}'];
+
+bool tagExists(String id) => builtinTags.contains(id) || _custom(id) != null;
+String tagName(String id) => _builtinNames[id] ?? '${_custom(id)?['name'] ?? 'Étiquette'}';
+Color tagColor(String id) => _builtinColors[id] ?? Color((_custom(id)?['color'] as num?)?.toInt() ?? 0xFF8E8E93);
+IconData tagIcon(String id) => _builtinIcons[id] ?? tagIconChoices[_custom(id)?['icon']] ?? Icons.label_outline;
 
 /// Résultat du choix : « none » = retirer l'étiquette, null = annulé.
-Future<String?> pickTag(BuildContext context, {String? current, String? title}) {
-  return showModalBottomSheet<String>(
+Future<String?> pickTag(BuildContext context, {String? current, String? title}) async {
+  final v = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (ctx) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Text(title ?? 'Étiquette', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-        ),
-        for (final t in tagOrder)
-          ListTile(
-            leading: Icon(tagIcons[t], color: tagColors[t]),
-            title: Text(tagNames[t]!),
-            trailing: current == t ? const Icon(Icons.check_rounded) : null,
-            onTap: () => Navigator.pop(ctx, t),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
+        child: ListView(shrinkWrap: true, children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(title ?? 'Étiquette',
+                textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
           ),
-        ListTile(
-          leading: const Icon(Icons.label_off_outlined),
-          title: const Text('Aucune étiquette'),
-          trailing: current == null ? const Icon(Icons.check_rounded) : null,
-          onTap: () => Navigator.pop(ctx, 'none'),
-        ),
-        const SizedBox(height: 8),
-      ]),
+          for (final t in allTags())
+            ListTile(
+              leading: Icon(tagIcon(t), color: tagColor(t)),
+              title: Text(tagName(t)),
+              trailing: current == t ? const Icon(Icons.check_rounded) : null,
+              onTap: () => Navigator.pop(ctx, t),
+            ),
+          ListTile(
+            leading: const Icon(Icons.add_circle_outline),
+            title: const Text('Nouvelle étiquette…'),
+            onTap: () => Navigator.pop(ctx, 'new'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.label_off_outlined),
+            title: const Text('Aucune étiquette'),
+            trailing: current == null ? const Icon(Icons.check_rounded) : null,
+            onTap: () => Navigator.pop(ctx, 'none'),
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
     ),
   );
+  if (v == 'new' && context.mounted) return editTag(context);
+  return v;
+}
+
+/// Création ou modification d'une étiquette personnalisée : nom, couleur, icône. Renvoie son id.
+Future<String?> editTag(BuildContext context, {String? id}) async {
+  final cur = id == null ? null : _custom(id);
+  final name = TextEditingController(text: '${cur?['name'] ?? ''}');
+  var color = (cur?['color'] as num?)?.toInt() ?? tagColorChoices[(store.data.customTags.length + 3) % tagColorChoices.length];
+  var icon = '${cur?['icon'] ?? 'label'}';
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: Text(id == null ? 'Nouvelle étiquette' : 'Modifier l\'étiquette'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(
+              controller: name,
+              autofocus: id == null,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Nom', hintText: 'Ex. Amis, Foot, École…'),
+              onChanged: (_) => set(() {}),
+            ),
+            const SizedBox(height: 16),
+            const Text('Couleur'),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final c in tagColorChoices)
+                GestureDetector(
+                  onTap: () => set(() => color = c),
+                  child: CircleAvatar(
+                    radius: 15,
+                    backgroundColor: Color(c),
+                    child: c == color ? const Icon(Icons.check, size: 18, color: Colors.white) : null,
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 16),
+            const Text('Icône'),
+            const SizedBox(height: 8),
+            Wrap(spacing: 4, runSpacing: 4, children: [
+              for (final e in tagIconChoices.entries)
+                IconButton(
+                  isSelected: e.key == icon,
+                  style: IconButton.styleFrom(
+                      backgroundColor: e.key == icon ? Color(color).withValues(alpha: 0.2) : null),
+                  icon: Icon(e.value, color: e.key == icon ? Color(color) : null),
+                  onPressed: () => set(() => icon = e.key),
+                ),
+            ]),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(
+            onPressed: name.text.trim().isEmpty ? null : () => Navigator.pop(ctx, true),
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (ok != true) return null;
+  return store.saveCustomTag(id: id, name: name.text.trim(), color: color, icon: icon);
+}
+
+/// Réglages → Étiquettes : voir, ajouter, modifier, supprimer.
+class TagsPage extends StatelessWidget {
+  const TagsPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Étiquettes')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => editTag(context),
+        icon: const Icon(Icons.add),
+        label: const Text('Ajouter'),
+      ),
+      body: ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          int count(String t) => store.contacts(focus: false).where((c) => store.hasTag(c, t)).length;
+          return ListView(padding: const EdgeInsets.only(bottom: 90), children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Text(
+                  'Pour étiqueter : appui long sur une conversation → Étiquette. Chaque étiquette a sa puce en haut de la liste pour filtrer en un clic.'),
+            ),
+            for (final t in allTags())
+              ListTile(
+                leading: CircleAvatar(
+                    backgroundColor: tagColor(t).withValues(alpha: 0.18), child: Icon(tagIcon(t), color: tagColor(t))),
+                title: Text(tagName(t)),
+                subtitle: Text('${count(t)} contact(s)'),
+                trailing: builtinTags.contains(t)
+                    ? null
+                    : Row(mainAxisSize: MainAxisSize.min, children: [
+                        IconButton(
+                            tooltip: 'Modifier', icon: const Icon(Icons.edit_outlined), onPressed: () => editTag(context, id: t)),
+                        IconButton(
+                          tooltip: 'Supprimer',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: Text('Supprimer « ${tagName(t)} » ?'),
+                                content: const Text('Les contacts restent, ils perdent seulement cette étiquette.'),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+                                  TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Supprimer')),
+                                ],
+                              ),
+                            );
+                            if (ok == true) await store.deleteCustomTag(t);
+                          },
+                        ),
+                      ]),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
 }
 
 /// Petite pastille colorée « Pro » / « Famille »…
@@ -42,11 +219,11 @@ class TagBadge extends StatelessWidget {
   const TagBadge(this.tag, {super.key});
   @override
   Widget build(BuildContext context) {
-    final c = tagColors[tag] ?? Colors.grey;
+    final c = tagColor(tag);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
       decoration: BoxDecoration(color: c.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(8)),
-      child: Text(tagNames[tag] ?? tag, style: TextStyle(fontSize: 11.5, color: c, fontWeight: FontWeight.w600)),
+      child: Text(tagName(tag), style: TextStyle(fontSize: 11.5, color: c, fontWeight: FontWeight.w600)),
     );
   }
 }

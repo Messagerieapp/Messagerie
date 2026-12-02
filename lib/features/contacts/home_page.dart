@@ -92,7 +92,7 @@ class _HomePageState extends State<HomePage> {
           ListTile(
             leading: const Icon(Icons.label_outline),
             title: const Text('Étiquette'),
-            subtitle: const Text('Pro, Perso ou Famille'),
+            subtitle: const Text('Pro, Perso, Famille ou personnalisée'),
             onTap: () => Navigator.pop(ctx, 'tag'),
           ),
           ListTile(
@@ -230,7 +230,7 @@ class _HomePageState extends State<HomePage> {
                     if (t == null) return;
                     await store.setTagMany(_picked.toList(), t == 'none' ? null : t);
                     if (mounted) {
-                      toast(context, t == 'none' ? 'Étiquettes retirées' : 'Étiquette « ${tagNames[t]} » ajoutée');
+                      toast(context, t == 'none' ? 'Étiquettes retirées' : 'Étiquette « ${tagName(t)} » ajoutée');
                       _stopPicking();
                     }
                   },
@@ -454,6 +454,13 @@ class _HomePageState extends State<HomePage> {
                 icon: Icons.person_outline,
                 selected: _tag == 'perso',
                 onTap: () => setState(() => _tag = _tag == 'perso' ? null : 'perso'),
+              ),
+            for (final t in store.data.customTags.map((x) => '${x['id']}'))
+              _chip(
+                label: tagName(t),
+                icon: tagIcon(t),
+                selected: _tag == t,
+                onTap: () => setState(() => _tag = _tag == t ? null : t),
               ),
             for (final n in store.usedNetworks)
               _chip(

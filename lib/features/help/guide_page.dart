@@ -5,76 +5,122 @@ class GuidePage extends StatelessWidget {
   const GuidePage({super.key});
 
   static const _topics = <(IconData, Color, String, List<String>)>[
-    (Icons.forum_outlined, Color(0xFF34C759), 'L\'essentiel', [
-      'Toutes tes messageries sont dans une seule liste. Les petits ronds de couleur sous la photo indiquent les réseaux de la personne (vert WhatsApp, bleu Messenger, gris SMS, rose Instagram).',
-      'Les filtres en haut (Tout, WhatsApp…) n\'affichent qu\'un réseau.',
-      'Une seule recherche en haut : sur Messages, tu vois les contacts puis les messages de tous les réseaux. Touche E-mails : le même texte cherche dans tes mails, sans retaper.',
-      'Touche une conversation pour l\'ouvrir. Tous les messages de la personne, tous réseaux confondus, sont au même endroit.',
-      'Une conversation non lue est surlignée. Appui long sur une conversation : « Marquer comme non lu » (ou lu), ou la sélectionner pour regrouper.',
-    ]),
-    (Icons.send_outlined, Color(0xFF007AFF), 'Écrire et répondre', [
-      'Sous la zone de saisie, choisis le réseau qui enverra ton message.',
-      'Glisse un message vers la droite ou la gauche pour y répondre.',
-      'Appui long sur un message : réagir, répondre, renvoyer via un autre réseau, copier ou supprimer. Double toucher : ❤️.',
-      'Un message qui n\'est pas parti (réseau déconnecté…) est marqué « Non envoyé » : touche « Réessayer » ou « Autre réseau ».',
-      'Un lien vidéo (YouTube, TikTok, Facebook…) s\'affiche en miniature : touche-la pour ouvrir la vidéo.',
-      'Le « + » à gauche envoie une photo ou un fichier, y compris depuis Google Drive.',
-      'Plusieurs photos envoyées d\'affilée forment une pile « +N » : touche-la pour les faire défiler en grand.',
-      'Dans la zone de saisie : l\'appareil photo pour prendre une photo, l\'image pour envoyer des photos déjà prises (plusieurs d\'un coup). GIF et emojis sont dans le « + » à gauche, ou sur ton clavier.',
-      'Sous ton dernier message : « Envoyé », puis « Lu · heure » quand la personne l\'a lu (WhatsApp, Messenger, Instagram, Signal, RCS ; pas pour les SMS classiques ni Snapchat).',
-      '« Ok Claude » (Android, Réglages → Assistant vocal) : dis-le et l\'appli Claude s\'ouvre sur une nouvelle conversation (ou directement en mode vocal si Claude est ton assistant par défaut). L\'écoute reste sur ton téléphone.',
-      'Puce « Pro » en haut de la liste : seulement tes conversations pro (avec ou sans exception), et la recherche ne cherche que dedans.',
-      'Un message arrive : il s\'affiche en haut de l\'écran, par-dessus tes applis. « Répondre » pour répondre sans ouvrir l\'appli ; touche la notification pour aller direct dans la conversation.',
-      'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',
-      'Appui long sur le bouton Envoyer : « Programmer l\'envoi » (dans 1 heure, demain 8h00, ou jour et heure au choix). Le message part du serveur, même téléphone éteint. Touche-le au-dessus de la zone d\'écriture pour le modifier.',
-    ]),
-    (Icons.merge_type, Color(0xFFAF52DE), 'Regrouper une personne', [
-      'Menu ⋮ → Regrouper mes contacts : l\'appli retrouve les personnes présentes sur plusieurs messageries (même numéro, même nom). Vérifie, puis touche « Regrouper ».',
-      'Un doublon pas détecté ? « Choisir moi-même dans la liste », puis coche les conversations à réunir.',
-      'Dans une conversation, le bouton « Ajouter une identité » en haut (silhouette +) relie une autre conversation ou un numéro à la personne.',
-      'Pour retirer une identité : touche le nom en haut de la conversation, puis la croix « Retirer cette identité ».',
-      'Étiquettes Pro, Perso, Famille : appui long sur une conversation → Étiquette (ou plusieurs d\'un coup avec Sélectionner). Dans Contacts, touche un contact du téléphone pour le classer : l\'étiquette suit quand vous commencez à discuter. Les puces Pro et Famille en haut filtrent en un clic.',
-      'Accueil : appui long sur une conversation → Supprimer, ou Sélectionner pour en supprimer plusieurs. Le menu de tri sélectionne d\'un coup les vieilles conversations ou celles dans une autre langue.',
-    ]),
-    (Icons.badge_outlined, Color(0xFF5856D6), 'Fiches contact', [
-      'Dans une conversation, touche le nom en haut pour ouvrir la fiche : numéros, e-mails, anniversaire, réseaux, lien vers le profil.',
-      'Pour changer quoi que ce soit, touche d\'abord « Modifier ». Rien ne s\'efface par erreur.',
-      'Un numéro ou un e-mail ne peut appartenir qu\'à une seule fiche.',
-      'Les fiches sont complétées avec les contacts de ton téléphone (Google, SIM).',
-      'Contacts : « Mon carnet » ne montre que les contacts de ton téléphone (et tes favoris). « Tous » ajoute ceux venus des messageries. Appui long sur un contact pour le masquer de la liste. Les filtres (numéros seuls, autre alphabet, numéro étranger, pas en français, entreprises, rien depuis 6 mois…) trient en un geste, puis « Tout masquer ». Tout se réaffiche depuis « Contacts masqués ».',
-    ]),
-    (Icons.work_outline, Color(0xFFFF9500), 'Pro / perso', [
-      'Sur une fiche, marque un numéro ou un réseau « Pro ».',
-      'La mallette en haut de la liste choisit le mode : Tout voir, Automatique (le pro se coupe hors de tes horaires), Off travail, Totalement off.',
-      '« Toujours me prévenir » sur une fiche : cette personne passe même en Off travail (ton directeur, par exemple).',
-      'Écrire à un contact pro hors horaires : l\'appli te propose de programmer pour 8h00, de mettre en attente ou d\'envoyer quand même.',
-    ]),
-    (Icons.mail_outline, Color(0xFFEA4335), 'E-mails', [
-      'Menu ⋮ → E-mails. La première fois, un assistant t\'aide à relier tes boîtes (Gmail, La Poste, Orange, Free, Yahoo, iCloud…). Outlook : transfert vers Gmail.',
-      'Sur une fiche contact, le bouton E-mail montre tous les e-mails échangés avec cette personne.',
-      'Écrire ou répondre se fait dans l\'appli, avec des pièces jointes depuis Google Drive ou ton téléphone.',
-      'Dans l\'appli Android et PC (pas dans le navigateur).',
-    ]),
-    (Icons.call_outlined, Color(0xFF34C759), 'Appeler', [
-      'Le combiné en haut d\'une conversation appelle le numéro de la fiche. S\'il y a plusieurs choix, un menu s\'ouvre.',
-    ]),
-    (Icons.cleaning_services_outlined, Color(0xFFFF3B30), 'Faire le tri', [
-      'Menu ⋮ → Faire le tri : vieilles conversations, numéros bizarres, autres alphabets, autres langues, contacts jamais utilisés.',
-      'Tout part dans la corbeille (menu ⋮ → Corbeille), d\'où tu peux tout récupérer.',
-      'Supprimer un contact du téléphone demande toujours une confirmation, car il disparaît aussi de Google.',
-    ]),
-    (Icons.settings_outlined, Color(0xFF8E8E93), 'Réglages', [
-      'Touche ta photo en haut à gauche : couleurs, réseaux, horaires pro, stockage, notifications.',
-      'Réglages → Mes applis : le lien de la version web et de l\'appli Android, avec QR code, à copier ou partager.',
-      'Réglages → Autorisations requises : chaque autorisation utile, son état, et un bouton qui ouvre le bon réglage.',
-      'Deux notifications pour un même message ? Réglages → Une seule notification : coupe celles de Messages (Google), WhatsApp… en un geste chacune.',
-      'Accueil : choisis ce qui s\'affiche au démarrage. Messages et E-mails avec un sélecteur en haut, seulement les Messages, ou seulement les E-mails.',
-      'Changer mon mot de passe : en bas des Réglages (l\'ancien est demandé, tes autres appareils restent connectés).',
-      'E-mail de secours (Réglages) : en cas d\'oubli, touche « Mot de passe oublié ? » sur l\'écran de connexion, un lien arrive par e-mail.',
-      'Mes réseaux : connecter ou reconnecter WhatsApp, Messenger, SMS, Instagram, Signal, Slack, X, Bluesky, LinkedIn.',
-      'Snapchat (Android) : Mes réseaux → Snapchat → Activer. Les messages texte reçus arrivent ici et tu réponds tant que la notification est là.',
-      'Si Android dit « accès refusé » : Réglages Android → Applis → Messagerie → ⋮ → Autoriser les paramètres restreints, puis réessaie.',
-    ]),
+    (
+      Icons.forum_outlined,
+      Color(0xFF34C759),
+      'L\'essentiel',
+      [
+        'Toutes tes messageries sont dans une seule liste. Les petits ronds de couleur sous la photo indiquent les réseaux de la personne (vert WhatsApp, bleu Messenger, gris SMS, rose Instagram).',
+        'Les filtres en haut (Tout, WhatsApp…) n\'affichent qu\'un réseau.',
+        'Une seule recherche en haut : sur Messages, tu vois les contacts puis les messages de tous les réseaux. Touche E-mails : le même texte cherche dans tes mails, sans retaper.',
+        'Touche une conversation pour l\'ouvrir. Tous les messages de la personne, tous réseaux confondus, sont au même endroit.',
+        'Une conversation non lue est surlignée. Appui long sur une conversation : « Marquer comme non lu » (ou lu), ou la sélectionner pour regrouper.',
+      ],
+    ),
+    (
+      Icons.send_outlined,
+      Color(0xFF007AFF),
+      'Écrire et répondre',
+      [
+        'Sous la zone de saisie, choisis le réseau qui enverra ton message.',
+        'Glisse un message vers la droite ou la gauche pour y répondre.',
+        'Appui long sur un message : réagir, répondre, renvoyer via un autre réseau, copier ou supprimer. Double toucher : ❤️.',
+        'Un message qui n\'est pas parti (réseau déconnecté…) est marqué « Non envoyé » : touche « Réessayer » ou « Autre réseau ».',
+        'Un lien vidéo (YouTube, TikTok, Facebook…) s\'affiche en miniature : touche-la pour ouvrir la vidéo.',
+        'Le « + » à gauche envoie une photo ou un fichier, y compris depuis Google Drive.',
+        'Plusieurs photos envoyées d\'affilée forment une pile « +N » : touche-la pour les faire défiler en grand.',
+        'Dans la zone de saisie : l\'appareil photo pour prendre une photo, l\'image pour envoyer des photos déjà prises (plusieurs d\'un coup). GIF et emojis sont dans le « + » à gauche, ou sur ton clavier.',
+        'Sous ton dernier message : « Envoyé », puis « Lu · heure » quand la personne l\'a lu (WhatsApp, Messenger, Instagram, Signal, RCS ; pas pour les SMS classiques ni Snapchat).',
+        '« Ok Claude » (Android, Réglages → Assistant vocal) : dis-le et l\'appli Claude s\'ouvre sur une nouvelle conversation (ou directement en mode vocal si Claude est ton assistant par défaut). L\'écoute reste sur ton téléphone.',
+        'Puce « Pro » en haut de la liste : seulement tes conversations pro (avec ou sans exception), et la recherche ne cherche que dedans.',
+        'Un message arrive : il s\'affiche en haut de l\'écran, par-dessus tes applis. « Répondre » pour répondre sans ouvrir l\'appli ; touche la notification pour aller direct dans la conversation.',
+        'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',
+        'Appui long sur le bouton Envoyer : « Programmer l\'envoi » (dans 1 heure, demain 8h00, ou jour et heure au choix). Le message part du serveur, même téléphone éteint. Touche-le au-dessus de la zone d\'écriture pour le modifier.',
+      ],
+    ),
+    (
+      Icons.merge_type,
+      Color(0xFFAF52DE),
+      'Regrouper une personne',
+      [
+        'Menu ⋮ → Regrouper mes contacts : l\'appli retrouve les personnes présentes sur plusieurs messageries (même numéro, même nom). Vérifie, puis touche « Regrouper ».',
+        'Un doublon pas détecté ? « Choisir moi-même dans la liste », puis coche les conversations à réunir.',
+        'Dans une conversation, le bouton « Ajouter une identité » en haut (silhouette +) relie une autre conversation ou un numéro à la personne.',
+        'Pour retirer une identité : touche le nom en haut de la conversation, puis la croix « Retirer cette identité ».',
+        'Étiquettes Pro, Perso, Famille : appui long sur une conversation → Étiquette (ou plusieurs d\'un coup avec Sélectionner). Dans Contacts, touche un contact du téléphone pour le classer : l\'étiquette suit quand vous commencez à discuter. Les puces Pro et Famille en haut filtrent en un clic. Crée tes propres étiquettes (nom, couleur, icône) dans Réglages → Étiquettes, ou directement avec « Nouvelle étiquette… ».',
+        'Les notifications disparaissent toutes seules dès que la conversation est lue, ici, sur un autre appareil ou dans l\'appli d\'origine.',
+        'Accueil : appui long sur une conversation → Supprimer, ou Sélectionner pour en supprimer plusieurs. Le menu de tri sélectionne d\'un coup les vieilles conversations ou celles dans une autre langue.',
+      ],
+    ),
+    (
+      Icons.badge_outlined,
+      Color(0xFF5856D6),
+      'Fiches contact',
+      [
+        'Dans une conversation, touche le nom en haut pour ouvrir la fiche : numéros, e-mails, anniversaire, réseaux, lien vers le profil.',
+        'Pour changer quoi que ce soit, touche d\'abord « Modifier ». Rien ne s\'efface par erreur.',
+        'Un numéro ou un e-mail ne peut appartenir qu\'à une seule fiche.',
+        'Les fiches sont complétées avec les contacts de ton téléphone (Google, SIM).',
+        'Contacts : « Mon carnet » ne montre que les contacts de ton téléphone (et tes favoris). « Tous » ajoute ceux venus des messageries. Appui long sur un contact pour le masquer de la liste. Les filtres (numéros seuls, autre alphabet, numéro étranger, pas en français, entreprises, rien depuis 6 mois…) trient en un geste, puis « Tout masquer ». Tout se réaffiche depuis « Contacts masqués ».',
+      ],
+    ),
+    (
+      Icons.work_outline,
+      Color(0xFFFF9500),
+      'Pro / perso',
+      [
+        'Sur une fiche, marque un numéro ou un réseau « Pro ».',
+        'La mallette en haut de la liste choisit le mode : Tout voir, Automatique (le pro se coupe hors de tes horaires), Off travail, Totalement off.',
+        '« Toujours me prévenir » sur une fiche : cette personne passe même en Off travail (ton directeur, par exemple).',
+        'Écrire à un contact pro hors horaires : l\'appli te propose de programmer pour 8h00, de mettre en attente ou d\'envoyer quand même.',
+      ],
+    ),
+    (
+      Icons.mail_outline,
+      Color(0xFFEA4335),
+      'E-mails',
+      [
+        'Menu ⋮ → E-mails. La première fois, un assistant t\'aide à relier tes boîtes (Gmail, La Poste, Orange, Free, Yahoo, iCloud…). Outlook : transfert vers Gmail.',
+        'Sur une fiche contact, le bouton E-mail montre tous les e-mails échangés avec cette personne.',
+        'Écrire ou répondre se fait dans l\'appli, avec des pièces jointes depuis Google Drive ou ton téléphone.',
+        'Dans l\'appli Android et PC (pas dans le navigateur).',
+      ],
+    ),
+    (
+      Icons.call_outlined,
+      Color(0xFF34C759),
+      'Appeler',
+      [
+        'Le combiné en haut d\'une conversation appelle le numéro de la fiche. S\'il y a plusieurs choix, un menu s\'ouvre.',
+      ],
+    ),
+    (
+      Icons.cleaning_services_outlined,
+      Color(0xFFFF3B30),
+      'Faire le tri',
+      [
+        'Menu ⋮ → Faire le tri : vieilles conversations, numéros bizarres, autres alphabets, autres langues, contacts jamais utilisés.',
+        'Tout part dans la corbeille (menu ⋮ → Corbeille), d\'où tu peux tout récupérer.',
+        'Supprimer un contact du téléphone demande toujours une confirmation, car il disparaît aussi de Google.',
+      ],
+    ),
+    (
+      Icons.settings_outlined,
+      Color(0xFF8E8E93),
+      'Réglages',
+      [
+        'Touche ta photo en haut à gauche : couleurs, réseaux, horaires pro, stockage, notifications.',
+        'Réglages → Mes applis : le lien de la version web et de l\'appli Android, avec QR code, à copier ou partager.',
+        'Réglages → Autorisations requises : chaque autorisation utile, son état, et un bouton qui ouvre le bon réglage.',
+        'Deux notifications pour un même message ? Réglages → Une seule notification : coupe celles de Messages (Google), WhatsApp… en un geste chacune.',
+        'Accueil : choisis ce qui s\'affiche au démarrage. Messages et E-mails avec un sélecteur en haut, seulement les Messages, ou seulement les E-mails.',
+        'Changer mon mot de passe : en bas des Réglages (l\'ancien est demandé, tes autres appareils restent connectés).',
+        'E-mail de secours (Réglages) : en cas d\'oubli, touche « Mot de passe oublié ? » sur l\'écran de connexion, un lien arrive par e-mail.',
+        'Mes réseaux : connecter ou reconnecter WhatsApp, Messenger, SMS, Instagram, Signal, Slack, X, Bluesky, LinkedIn.',
+        'Snapchat (Android) : Mes réseaux → Snapchat → Activer. Les messages texte reçus arrivent ici et tu réponds tant que la notification est là.',
+        'Si Android dit « accès refusé » : Réglages Android → Applis → Messagerie → ⋮ → Autoriser les paramètres restreints, puis réessaie.',
+      ],
+    ),
   ];
 
   @override
@@ -83,41 +129,51 @@ class GuidePage extends StatelessWidget {
     return Scaffold(
       backgroundColor: scheme.surfaceContainerLowest,
       appBar: AppBar(title: const Text('Guide'), backgroundColor: scheme.surfaceContainerLowest),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
-        for (final (icon, color, title, lines) in _topics)
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(14)),
-            clipBehavior: Clip.antiAlias,
-            child: Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                leading: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
-                  child: Icon(icon, color: Colors.white, size: 19),
-                ),
-                title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final l in lines)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 7, right: 10),
-                          child: Container(width: 5, height: 5, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        children: [
+          for (final (icon, color, title, lines) in _topics)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(14)),
+              clipBehavior: Clip.antiAlias,
+              child: Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  leading: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
+                    child: Icon(icon, color: Colors.white, size: 19),
+                  ),
+                  title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final l in lines)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 7, right: 10),
+                              child: Container(
+                                width: 5,
+                                height: 5,
+                                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                              ),
+                            ),
+                            Expanded(child: Text(l, style: const TextStyle(fontSize: 15, height: 1.35))),
+                          ],
                         ),
-                        Expanded(child: Text(l, style: const TextStyle(fontSize: 15, height: 1.35))),
-                      ]),
-                    ),
-                ],
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }

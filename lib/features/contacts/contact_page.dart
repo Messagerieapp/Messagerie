@@ -262,9 +262,9 @@ class _ContactPageState extends State<ContactPage> {
                 final t = store.tagOf(c.key, rooms: c.rooms) ??
                     (c.rooms.any((r) => store.isProRoom(r, contactKey: c.key)) ? 'pro' : null);
                 return ListTile(
-                  leading: Icon(t == null ? Icons.label_outline : tagIcons[t], color: t == null ? null : tagColors[t]),
-                  title: Text(t == null ? 'Aucune' : tagNames[t]!),
-                  subtitle: const Text('Pro, Perso ou Famille : pour filtrer en un clic'),
+                  leading: Icon(t == null ? Icons.label_outline : tagIcon(t), color: t == null ? null : tagColor(t)),
+                  title: Text(t == null ? 'Aucune' : tagName(t)),
+                  subtitle: const Text('Pro, Perso, Famille ou la tienne : pour filtrer en un clic'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
                     final v = await pickTag(context, current: t, title: c.name);

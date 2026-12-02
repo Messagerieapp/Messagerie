@@ -161,9 +161,12 @@ class ContactsData {
   List<String> exceptions; // contacts toujours visibles en mode « Off travail » (ex. le directeur)
   /// Étiquettes : clé de contact (ou « tel:<9 derniers chiffres> » pour un contact du téléphone) -> pro | perso | famille
   Map<String, String> tags;
+  /// Étiquettes personnalisées : [{id, name, color (ARGB), icon}]
+  List<Map<String, dynamic>> customTags;
 
   ContactsData({
     Map<String, String>? tags,
+    List<Map<String, dynamic>>? customTags,
     Map<String, String>? links,
     Map<String, String>? names,
     Map<String, String>? avatars,
@@ -178,6 +181,7 @@ class ContactsData {
         proRooms = proRooms ?? [],
         exceptions = exceptions ?? [],
         tags = tags ?? {},
+        customTags = customTags ?? [],
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -203,6 +207,10 @@ class ContactsData {
       proRooms: List<String>.from(j['proRooms'] ?? const []),
       exceptions: List<String>.from(j['exceptions'] ?? const []),
       tags: Map<String, String>.from(j['tags'] ?? const {}),
+      customTags: [
+        for (final t in (j['customTags'] as List?) ?? const [])
+          if (t is Map) Map<String, dynamic>.from(t)
+      ],
     );
   }
 
@@ -218,6 +226,7 @@ class ContactsData {
         'proRooms': proRooms,
         'exceptions': exceptions,
         'tags': tags,
+        'customTags': customTags,
       };
 
   /// Quand des contacts sont regroupés, leurs préférences suivent la nouvelle clé.

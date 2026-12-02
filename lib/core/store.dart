@@ -1356,7 +1356,28 @@ class AppStore extends ChangeNotifier {
 
   // ---------- Étiquettes (Pro, Perso, Famille) ----------
 
-  static const tagLabels = {'pro': 'Pro', 'perso': 'Perso', 'famille': 'Famille'};
+  /// Étiquette personnalisée : création / modification (id absent = nouvelle). Renvoie son id.
+  Future<String> saveCustomTag({String? id, required String name, required int color, required String icon}) async {
+    final tid = id ?? 'c${DateTime.now().millisecondsSinceEpoch}';
+    final t = {'id': tid, 'name': name, 'color': color, 'icon': icon};
+    final i = data.customTags.indexWhere((x) => x['id'] == tid);
+    if (i >= 0) {
+      data.customTags[i] = t;
+    } else {
+      data.customTags.add(t);
+    }
+    await _saveContactsData();
+    notifyListeners();
+    return tid;
+  }
+
+  /// Supprime une étiquette personnalisée (les contacts la perdent, rien d'autre ne change).
+  Future<void> deleteCustomTag(String id) async {
+    data.customTags.removeWhere((x) => x['id'] == id);
+    data.tags.removeWhere((_, v) => v == id);
+    await _saveContactsData();
+    notifyListeners();
+  }
 
   /// Étiquette d'un numéro (contact du téléphone sans conversation) : elle suit quand la conversation démarre.
   String? tagOfPhone(Object? phone) {

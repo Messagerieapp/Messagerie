@@ -24,6 +24,7 @@ import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
 import '../onboarding/members_page.dart';
+import '../contacts/tags.dart';
 
 /// Réglages, groupés comme sur iPhone. Ils sont enregistrés sur ton serveur :
 /// identiques sur le téléphone et le PC.
@@ -289,6 +290,12 @@ class _SettingsPageState extends State<SettingsPage> {
             // ---------- Pro / perso ----------
             const _Header('Pro / perso'),
             _Group(children: [
+              _Row(
+                leading: const _Icon(Icons.label_outline, Color(0xFFFF9F0A)),
+                title: 'Étiquettes',
+                value: '${3 + store.data.customTags.length}',
+                onTap: () => _push(const TagsPage()),
+              ),
               _Row(
                 leading: const _Icon(Icons.work_outline, Color(0xFF5856D6)),
                 title: 'Mode',

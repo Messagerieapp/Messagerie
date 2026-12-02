@@ -44,6 +44,8 @@ class Notifications with WidgetsBindingObserver {
       if (launch?.didNotificationLaunchApp == true && r != null) unawaited(_onResponse(r));
     } catch (_) {}
     store.incomingListeners.add(_onIncoming);
+    store.addListener(_scheduleCleanup);
+    _scheduleCleanup();
     if (isAndroid) {
       FlutterForegroundTask.initCommunicationPort();
       _initService();
@@ -54,6 +56,7 @@ class Notifications with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) _scheduleCleanup();
     if (isAndroid) FlutterForegroundTask.sendDataToTask({'foreground': _foreground});
   }
 
@@ -124,6 +127,38 @@ class Notifications with WidgetsBindingObserver {
       notificationText: 'Tes messages arrivent en direct',
       callback: backgroundStartCallback,
     );
+  }
+
+  Timer? _cleanupTimer;
+
+  void _scheduleCleanup() {
+    if (!_ready) return;
+    _cleanupTimer?.cancel();
+    _cleanupTimer = Timer(const Duration(milliseconds: 800), () => unawaited(_cleanup()));
+  }
+
+  /// Une conversation lue (ici, sur un autre appareil ou dans l'appli d'origine) : sa notification disparaît.
+  /// Plus aucun message non lu : toutes les notifications de messages disparaissent.
+  Future<void> _cleanup() async {
+    try {
+      final byId = {for (final r in store.rooms.values) r.id.hashCode: r};
+      final anyUnread = store.rooms.values.any((r) => r.unread > 0 || r.markedUnread);
+      if (isAndroid) {
+        final active = await _plugin.getActiveNotifications();
+        for (final n in active) {
+          final id = n.id;
+          if (id == null || (n.channelId != null && n.channelId != messagesChannelId)) continue;
+          final r = byId[id];
+          if (r == null ? !anyUnread : (r.unread == 0 && !r.markedUnread)) await _plugin.cancel(id: id);
+        }
+      } else if (!anyUnread) {
+        await _plugin.cancelAll();
+      } else {
+        for (final r in store.rooms.values) {
+          if (r.unread == 0 && !r.markedUnread) await _plugin.cancel(id: r.id.hashCode);
+        }
+      }
+    } catch (_) {}
   }
 
   /// Réponse à une notification, appli ouverte ou en arrière-plan : réponse rapide, lu, ou ouvrir la conversation.
@@ -351,7 +386,7 @@ class _BackgroundSync extends TaskHandler {
           'room': {
             'timeline': {'limit': since == null ? 0 : 10, 'types': ['m.room.message', 'm.sticker']},
             'state': {'lazy_load_members': true, 'types': ['m.room.member', 'm.room.name', 'm.bridge']},
-            'ephemeral': {'not_types': ['*']},
+            'ephemeral': {'types': ['m.receipt']},
             'account_data': {'not_types': ['*']},
           },
           'account_data': {'not_types': ['*']},
@@ -371,12 +406,29 @@ class _BackgroundSync extends TaskHandler {
         if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
         final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
         blockedRooms = (p.getStringList('blockedRooms') ?? const []).toSet();
+        if (since != null) await _clearRead(data);
         if (since != null && !_appInForeground) await _notify(data, me);
         await p.setString('bgSince', data['next_batch'] as String);
         backoff = 5;
       } catch (_) {
         await Future.delayed(Duration(seconds: backoff));
         backoff = (backoff * 2).clamp(5, 120);
+      }
+    }
+  }
+
+  /// Conversation lue ailleurs (appli, autre appareil, WhatsApp…) : on retire sa notification.
+  Future<void> _clearRead(Map<String, dynamic> data) async {
+    final join = data['rooms']?['join'];
+    if (join is! Map) return;
+    for (final entry in join.entries) {
+      final room = entry.value;
+      if (room is! Map) continue;
+      final n = room['unread_notifications']?['notification_count'];
+      if (n is num && n == 0) {
+        try {
+          await _plugin.cancel(id: (entry.key as String).hashCode);
+        } catch (_) {}
       }
     }
   }
