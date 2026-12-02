@@ -447,18 +447,17 @@ class _HomePageState extends State<HomePage> {
               onTap: () => setState(() => _tag = _tag == 'pro' ? null : 'pro'),
             ),
             _chip(
+              label: 'Perso',
+              icon: Icons.person_outline,
+              selected: _tag == 'perso',
+              onTap: () => setState(() => _tag = _tag == 'perso' ? null : 'perso'),
+            ),
+            _chip(
               label: 'Famille',
               icon: Icons.family_restroom,
               selected: _tag == 'famille',
               onTap: () => setState(() => _tag = _tag == 'famille' ? null : 'famille'),
             ),
-            if (store.data.tags.containsValue('perso'))
-              _chip(
-                label: 'Perso',
-                icon: Icons.person_outline,
-                selected: _tag == 'perso',
-                onTap: () => setState(() => _tag = _tag == 'perso' ? null : 'perso'),
-              ),
             for (final t in store.data.customTags.map((x) => '${x['id']}'))
               _chip(
                 label: tagName(t),

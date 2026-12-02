@@ -1431,6 +1431,10 @@ class AppStore extends ChangeNotifier {
 
   bool hasTag(Contact c, String tag) {
     if (tag == 'pro') return c.rooms.any((r) => isProRoom(r, contactKey: c.key));
+    // Perso par défaut : tout contact qui n'est pas pro (Famille, Amis… compris), ou marqué Perso à la main
+    if (tag == 'perso') {
+      return tagsOf(c.key, rooms: c.rooms).contains('perso') || !c.rooms.any((r) => isProRoom(r, contactKey: c.key));
+    }
     return tagsOf(c.key, rooms: c.rooms).contains(tag);
   }
 
