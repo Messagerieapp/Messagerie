@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
@@ -354,6 +356,75 @@ class _TagMembersPageState extends State<TagMembersPage> {
         },
       ),
     );
+  }
+}
+
+/// Accueil, appui long sur une puce : les puces gigotent (comme sur iPhone) et se déplacent du doigt.
+class ChipReorderBar extends StatefulWidget {
+  final VoidCallback onDone;
+  const ChipReorderBar({super.key, required this.onDone});
+  @override
+  State<ChipReorderBar> createState() => _ChipReorderBarState();
+}
+
+class _ChipReorderBarState extends State<ChipReorderBar> with SingleTickerProviderStateMixin {
+  late final AnimationController _wiggle =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 260))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _wiggle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hidden = store.data.hiddenChips;
+    final visible = chipOrder().where((x) => !hidden.contains(x)).toList();
+    return Row(children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 8, right: 4),
+        child: FilledButton(
+          style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+          onPressed: widget.onDone,
+          child: const Text('OK'),
+        ),
+      ),
+      Expanded(
+        child: ReorderableListView(
+          scrollDirection: Axis.horizontal,
+          buildDefaultDragHandles: false,
+          proxyDecorator: (child, _, _) => Material(color: Colors.transparent, child: child),
+          onReorder: (from, to) {
+            final list = [...visible];
+            if (to > from) to--;
+            list.insert(to, list.removeAt(from));
+            store.setChipLayout(order: [...list, ...hidden]);
+          },
+          children: [
+            for (var i = 0; i < visible.length; i++)
+              ReorderableDragStartListener(
+                key: ValueKey(visible[i]),
+                index: i,
+                child: AnimatedBuilder(
+                  animation: _wiggle,
+                  builder: (_, child) => Transform.rotate(
+                    angle: (i.isEven ? 1 : -1) * (_wiggle.value - 0.5) * 2 * math.pi / 90,
+                    child: child,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Chip(
+                      avatar: visible[i] == 'all' ? null : Icon(tagIcon(visible[i]), size: 18, color: Colors.amber),
+                      label: Text(visible[i] == 'all' ? 'Tout' : tagName(visible[i])),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ]);
   }
 }
 

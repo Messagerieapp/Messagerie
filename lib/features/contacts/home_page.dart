@@ -39,6 +39,7 @@ class _HomePageState extends State<HomePage> {
   String? _selected;
   String _query = '';
   Network? _filter;
+  bool _reorderChips = false;
   String? _tag; // « pro » (pro, et pro avec exception) ou « famille » : seulement ces conversations
   bool _favTab = false;
   final Set<String> _picked = {};
@@ -64,12 +65,16 @@ class _HomePageState extends State<HomePage> {
     if (p.getBool('dupSuggested') == true || !mounted) return;
     await p.setBool('dupSuggested', true);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      duration: const Duration(seconds: 12),
-      content: const Text('Deux notifications pour un même SMS ou message ? Garde seulement celle de Messagerie.'),
-      action: SnackBarAction(
-          label: 'Régler', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DuplicatesPage()))),
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 12),
+        content: const Text('Deux notifications pour un même SMS ou message ? Garde seulement celle de Messagerie.'),
+        action: SnackBarAction(
+          label: 'Régler',
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DuplicatesPage())),
+        ),
+      ),
+    );
   }
 
   /// Appui long sur une conversation : lu / non lu, ou sélection pour regrouper.
@@ -79,35 +84,38 @@ class _HomePageState extends State<HomePage> {
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(c.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-          ),
-          ListTile(
-            leading: Icon(unread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined),
-            title: Text(unread ? 'Marquer comme lu' : 'Marquer comme non lu'),
-            onTap: () => Navigator.pop(ctx, 'unread'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.label_outline),
-            title: const Text('Étiquette'),
-            subtitle: const Text('Pro, Perso, Famille ou personnalisée'),
-            onTap: () => Navigator.pop(ctx, 'tag'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.checklist_rounded),
-            title: const Text('Sélectionner'),
-            subtitle: const Text('Pour en supprimer ou en regrouper plusieurs'),
-            onTap: () => Navigator.pop(ctx, 'pick'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline, color: Colors.red),
-            title: const Text('Supprimer', style: TextStyle(color: Colors.red)),
-            subtitle: const Text('Va dans la corbeille, récupérable'),
-            onTap: () => Navigator.pop(ctx, 'trash'),
-          ),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(c.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            ),
+            ListTile(
+              leading: Icon(unread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined),
+              title: Text(unread ? 'Marquer comme lu' : 'Marquer comme non lu'),
+              onTap: () => Navigator.pop(ctx, 'unread'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.label_outline),
+              title: const Text('Étiquette'),
+              subtitle: const Text('Pro, Perso, Famille ou personnalisée'),
+              onTap: () => Navigator.pop(ctx, 'tag'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.checklist_rounded),
+              title: const Text('Sélectionner'),
+              subtitle: const Text('Pour en supprimer ou en regrouper plusieurs'),
+              onTap: () => Navigator.pop(ctx, 'pick'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: Colors.red),
+              title: const Text('Supprimer', style: TextStyle(color: Colors.red)),
+              subtitle: const Text('Va dans la corbeille, récupérable'),
+              onTap: () => Navigator.pop(ctx, 'trash'),
+            ),
+          ],
+        ),
       ),
     );
     if (v == 'unread') await store.setMarkedUnread(c, !unread);
@@ -137,13 +145,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _togglePick(String key) => setState(() {
-        if (!_picked.remove(key)) _picked.add(key);
-      });
+    if (!_picked.remove(key)) _picked.add(key);
+  });
 
   void _stopPicking() => setState(() {
-        _picking = false;
-        _picked.clear();
-      });
+    _picking = false;
+    _picked.clear();
+  });
 
   /// Corbeille (récupérable), avec « Annuler ».
   Future<void> _trash(List<String> keys) async {
@@ -151,10 +159,14 @@ class _HomePageState extends State<HomePage> {
     await store.trashAll(keys);
     if (!mounted) return;
     _stopPicking();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(keys.length == 1 ? 'Conversation mise à la corbeille' : '${keys.length} conversations mises à la corbeille'),
-      action: SnackBarAction(label: 'Annuler', onPressed: () => store.restoreAll(keys)),
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          keys.length == 1 ? 'Conversation mise à la corbeille' : '${keys.length} conversations mises à la corbeille',
+        ),
+        action: SnackBarAction(label: 'Annuler', onPressed: () => store.restoreAll(keys)),
+      ),
+    );
   }
 
   /// Tri rapide : coche d'un coup les conversations d'une catégorie (vieilles, pas en français…).
@@ -172,7 +184,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _merge(List<Contact> contacts) async {
     if (contacts.length < 2) return;
-    final key = await showDialog<String>(context: context, builder: (_) => MergeDialog(contacts: contacts));
+    final key = await showDialog<String>(
+      context: context,
+      builder: (_) => MergeDialog(contacts: contacts),
+    );
     if (key == null || !mounted) return;
     _stopPicking();
     final c = store.contactByKey(key);
@@ -189,19 +204,21 @@ class _HomePageState extends State<HomePage> {
         if (!_wide) return list;
         final sel = _selected == null ? null : store.contactByKey(_selected!);
         return Scaffold(
-          body: Row(children: [
-            SizedBox(width: 380, child: list),
-            const VerticalDivider(width: 1),
-            Expanded(
-              child: sel == null
-                  ? const _EmptyPane()
-                  : ConversationView(
-                      key: ValueKey(sel.key),
-                      contactKey: sel.key,
-                      onKeyChanged: (k) => setState(() => _selected = k),
-                    ),
-            ),
-          ]),
+          body: Row(
+            children: [
+              SizedBox(width: 380, child: list),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: sel == null
+                    ? const _EmptyPane()
+                    : ConversationView(
+                        key: ValueKey(sel.key),
+                        contactKey: sel.key,
+                        onKeyChanged: (k) => setState(() => _selected = k),
+                      ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -218,10 +235,22 @@ class _HomePageState extends State<HomePage> {
             icon: const Icon(Icons.filter_list),
             onSelected: _selectCategory,
             itemBuilder: (_) => const [
-              PopupMenuItem(value: 'old', child: ListTile(leading: Icon(Icons.history), title: Text('Rien depuis 1 an'))),
-              PopupMenuItem(value: 'lang', child: ListTile(leading: Icon(Icons.language), title: Text('Pas en français'))),
-              PopupMenuItem(value: 'script', child: ListTile(leading: Icon(Icons.translate), title: Text('Autre alphabet'))),
-              PopupMenuItem(value: 'weird', child: ListTile(leading: Icon(Icons.dialpad), title: Text('Numéros inconnus ou bizarres'))),
+              PopupMenuItem(
+                value: 'old',
+                child: ListTile(leading: Icon(Icons.history), title: Text('Rien depuis 1 an')),
+              ),
+              PopupMenuItem(
+                value: 'lang',
+                child: ListTile(leading: Icon(Icons.language), title: Text('Pas en français')),
+              ),
+              PopupMenuItem(
+                value: 'script',
+                child: ListTile(leading: Icon(Icons.translate), title: Text('Autre alphabet')),
+              ),
+              PopupMenuItem(
+                value: 'weird',
+                child: ListTile(leading: Icon(Icons.dialpad), title: Text('Numéros inconnus ou bizarres')),
+              ),
             ],
           ),
           IconButton(
@@ -230,7 +259,11 @@ class _HomePageState extends State<HomePage> {
             onPressed: _picked.isEmpty
                 ? null
                 : () async {
-                    final t = await pickTags(context, title: 'Ajouter à ${_picked.length} conversation(s)', done: 'Ajouter');
+                    final t = await pickTags(
+                      context,
+                      title: 'Ajouter à ${_picked.length} conversation(s)',
+                      done: 'Ajouter',
+                    );
                     if (t == null || t.isEmpty) return;
                     await store.addTagsMany(_picked.toList(), t);
                     if (mounted) {
@@ -274,25 +307,35 @@ class _HomePageState extends State<HomePage> {
         IconButton(
           tooltip: 'Contacts',
           icon: const Icon(Icons.contacts_outlined),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => DirectoryPage(onOpenCard: (k) {
-              if (k.startsWith('chat:')) return _open(k.substring(5));
-              Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => ContactPage(contactKey: k, onKeyChanged: (_) {}, onMessage: () {
-                    if (_wide) Navigator.of(context).popUntil((r) => r.isFirst); // PC : la conversation s'affiche à droite
-                    _open(k);
-                  })));
-            }),
-          )),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => DirectoryPage(
+                onOpenCard: (k) {
+                  if (k.startsWith('chat:')) return _open(k.substring(5));
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => ContactPage(
+                        contactKey: k,
+                        onKeyChanged: (_) {},
+                        onMessage: () {
+                          if (_wide)
+                            Navigator.of(context).popUntil((r) => r.isFirst); // PC : la conversation s'affiche à droite
+                          _open(k);
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
         ),
         PopupMenuButton<String>(
           tooltip: 'Plus',
           onSelected: (v) {
             switch (v) {
               case 'merge':
-                Navigator.of(context)
-                    .push<String>(MaterialPageRoute(builder: (_) => const RegroupPage()))
-                    .then((r) {
+                Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const RegroupPage())).then((r) {
                   if (r == 'manual' && mounted) setState(() => _picking = true);
                 });
               case 'mail':
@@ -311,34 +354,47 @@ class _HomePageState extends State<HomePage> {
             if (widget.selector == null)
               const PopupMenuItem(
                 value: 'mail',
-                child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.mail_outline), title: Text('E-mails')),
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.mail_outline),
+                  title: Text('E-mails'),
+                ),
               ),
             const PopupMenuItem(
               value: 'merge',
               child: ListTile(
-                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.group_add_outlined), title: Text('Regrouper mes contacts')),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.group_add_outlined),
+                title: Text('Regrouper mes contacts'),
+              ),
             ),
             const PopupMenuItem(
               value: 'tidy',
               child: ListTile(
-                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.cleaning_services_outlined), title: Text('Faire le tri')),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.cleaning_services_outlined),
+                title: Text('Faire le tri'),
+              ),
             ),
             PopupMenuItem(
               value: 'trash',
               child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.delete_outline),
-                  title: Text(trash > 0 ? 'Corbeille ($trash)' : 'Corbeille')),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.delete_outline),
+                title: Text(trash > 0 ? 'Corbeille ($trash)' : 'Corbeille'),
+              ),
             ),
             const PopupMenuItem(
               value: 'settings',
               child: ListTile(
-                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.settings_outlined), title: Text('Réglages')),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.settings_outlined),
+                title: Text('Réglages'),
+              ),
             ),
             const PopupMenuItem(
               value: 'guide',
-              child: ListTile(
-                  contentPadding: EdgeInsets.zero, leading: Icon(Icons.help_outline), title: Text('Guide')),
+              child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.help_outline), title: Text('Guide')),
             ),
           ],
         ),
@@ -361,12 +417,13 @@ class _HomePageState extends State<HomePage> {
     final suggestion = showExtras ? store.suggestions.firstOrNull : null;
 
     final now = DateTime.now();
-    final hiddenPro = store.settings.proMuted(now)
-        ? store.contacts(focus: false).length - store.contacts().length
-        : 0;
+    final hiddenPro = store.settings.proMuted(now) ? store.contacts(focus: false).length - store.contacts().length : 0;
     final birthdays = _picking
         ? const <Contact>[]
-        : store.contacts(focus: false).where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?)).toList();
+        : store
+              .contacts(focus: false)
+              .where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?))
+              .toList();
     final header = <Widget>[
       if (!_picking) const UpdateBanner(),
       if (store.settings.proMuted(now) && !_picking)
@@ -378,9 +435,15 @@ class _HomePageState extends State<HomePage> {
             child: ListTile(
               dense: true,
               leading: const Icon(Icons.work_off_rounded, color: Color(0xFF5856D6)),
-              title: Text(store.settings.focusMode == 'all_off' ? 'Totalement off' : 'Off travail',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(hiddenPro > 0 ? '$hiddenPro conversation${hiddenPro > 1 ? 's' : ''} pro masquée${hiddenPro > 1 ? 's' : ''}' : 'Le pro est en pause'),
+              title: Text(
+                store.settings.focusMode == 'all_off' ? 'Totalement off' : 'Off travail',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                hiddenPro > 0
+                    ? '$hiddenPro conversation${hiddenPro > 1 ? 's' : ''} pro masquée${hiddenPro > 1 ? 's' : ''}'
+                    : 'Le pro est en pause',
+              ),
               trailing: TextButton(onPressed: () => showFocusSheet(context), child: const Text('Changer')),
             ),
           ),
@@ -397,13 +460,18 @@ class _HomePageState extends State<HomePage> {
           width: double.infinity,
           color: Theme.of(context).colorScheme.errorContainer,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(children: [
-            Icon(Icons.cloud_off_rounded, size: 18, color: Theme.of(context).colorScheme.onErrorContainer),
-            const SizedBox(width: 8),
-            Expanded(
-                child: Text('Hors ligne : tu vois la copie enregistrée. Reconnexion automatique…',
-                    style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer))),
-          ]),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_off_rounded, size: 18, color: Theme.of(context).colorScheme.onErrorContainer),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Hors ligne : tu vois la copie enregistrée. Reconnexion automatique…',
+                  style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+                ),
+              ),
+            ],
+          ),
         ),
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
@@ -411,11 +479,16 @@ class _HomePageState extends State<HomePage> {
           controller: widget.searchController,
           focusNode: widget.searchFocus,
           decoration: InputDecoration(
-            hintText: widget.selector != null ? 'Rechercher (contacts, messages)' : 'Rechercher (contacts, messages, e-mails)',
+            hintText: widget.selector != null
+                ? 'Rechercher (contacts, messages)'
+                : 'Rechercher (contacts, messages, e-mails)',
             prefixIcon: const Icon(Icons.search),
             filled: true,
             fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
-            border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(24)), borderSide: BorderSide.none),
+            border: const OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(24)),
+              borderSide: BorderSide.none,
+            ),
             isDense: true,
           ),
           onChanged: (v) => setState(() => _query = v),
@@ -423,122 +496,157 @@ class _HomePageState extends State<HomePage> {
       ),
       SizedBox(
         height: 44,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          children: [
-            // ordre et puces visibles choisis dans Réglages → Étiquettes
-            for (final id in chipOrder())
-              if (!store.data.hiddenChips.contains(id))
-                if (id == 'all') ...[
-                  if (favMode == 'tab') ...[
-                    _chip(label: 'Tous', selected: !_favTab, onTap: () => setState(() => _favTab = false)),
-                    _chip(
-                        label: 'Favoris',
-                        icon: Icons.star_rounded,
-                        selected: _favTab,
-                        onTap: () => setState(() => _favTab = true)),
-                  ] else
-                    _chip(
-                        label: 'Tout',
-                        selected: _filter == null && _tag == null,
-                        onTap: () => setState(() {
+        child: _reorderChips
+            ? ChipReorderBar(onDone: () => setState(() => _reorderChips = false))
+            : ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                children: [
+                  // ordre et puces visibles : appui long sur une puce (ou Réglages → Étiquettes)
+                  for (final id in chipOrder())
+                    if (!store.data.hiddenChips.contains(id))
+                      if (id == 'all') ...[
+                        if (favMode == 'tab') ...[
+                          _chip(label: 'Tous', selected: !_favTab, onTap: () => setState(() => _favTab = false)),
+                          _chip(
+                            label: 'Favoris',
+                            icon: Icons.star_rounded,
+                            selected: _favTab,
+                            onTap: () => setState(() => _favTab = true),
+                          ),
+                        ] else
+                          _chip(
+                            label: 'Tout',
+                            selected: _filter == null && _tag == null,
+                            onTap: () => setState(() {
                               _filter = null;
                               _tag = null;
-                            })),
-                ] else
-                  _chip(
-                    label: tagName(id),
-                    icon: tagIcon(id),
-                    selected: _tag == id,
-                    onTap: () => setState(() => _tag = _tag == id ? null : id),
-                  ),
-            for (final n in store.usedNetworks)
-              _chip(
-                label: n.label,
-                dot: n.color,
-                selected: _filter == n,
-                onTap: () => setState(() => _filter = _filter == n ? null : n),
+                            }),
+                          ),
+                      ] else
+                        _chip(
+                          label: tagName(id),
+                          icon: tagIcon(id),
+                          selected: _tag == id,
+                          onTap: () => setState(() => _tag = _tag == id ? null : id),
+                        ),
+                  for (final n in store.usedNetworks)
+                    _chip(
+                      label: n.label,
+                      dot: n.color,
+                      selected: _filter == n,
+                      onTap: () => setState(() => _filter = _filter == n ? null : n),
+                    ),
+                ],
               ),
-          ],
-        ),
       ),
-      if (suggestion != null) _SuggestionCard(suggestion: suggestion, onMerge: () => _merge([suggestion.a, suggestion.b])),
+      if (suggestion != null)
+        _SuggestionCard(suggestion: suggestion, onMerge: () => _merge([suggestion.a, suggestion.b])),
       if (favs.isNotEmpty) _FavoritesRow(favorites: favs, onOpen: _open),
     ];
 
     return Scaffold(
       appBar: _appBar(context),
       body: !store.initialSyncDone
-          ? Column(children: [
-              ...header.take(1),
-              const Expanded(
-                child: Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 12),
-                    Text('Chargement de tes conversations…'),
-                  ]),
-                ),
-              ),
-            ])
-          : CustomScrollView(slivers: [
-              SliverList(delegate: SliverChildListDelegate(header)),
-              if (contacts.isEmpty && _query.trim().isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
+          ? Column(
+              children: [
+                ...header.take(1),
+                const Expanded(
                   child: Center(
-                    child: _favTab
-                        ? const Text('Pas encore de favoris.\nOuvre une conversation puis touche ☆.', textAlign: TextAlign.center)
-                        : Column(mainAxisSize: MainAxisSize.min, children: [
-                            const Text('Aucune conversation', textAlign: TextAlign.center),
-                            const SizedBox(height: 12),
-                            FilledButton.icon(
-                              onPressed: () => Navigator.of(context)
-                                  .push(MaterialPageRoute(builder: (_) => const NetworksPage(firstRun: true))),
-                              icon: const Icon(Icons.link),
-                              label: const Text('Connecter mes messageries'),
-                            ),
-                          ]),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(),
+                        SizedBox(height: 12),
+                        Text('Chargement de tes conversations…'),
+                      ],
+                    ),
                   ),
-                )
-              else
-                SliverList.builder(
-                  itemCount: contacts.length,
-                  itemBuilder: (context, i) {
-                    final c = contacts[i];
-                    return ContactTile(
-                      contact: c,
-                      selected: _wide && c.key == _selected,
-                      picking: _picking,
-                      picked: _picked.contains(c.key),
-                      onLongPress: _picking ? () => _togglePick(c.key) : () => _rowMenu(c),
-                      onTap: () => _picking ? _togglePick(c.key) : _open(c.key),
-                    );
-                  },
                 ),
-              // recherche unique : sous les contacts, les messages puis les e-mails
-              if (_query.trim().length >= 2 && !_picking)
-                SliverToBoxAdapter(
+              ],
+            )
+          : CustomScrollView(
+              slivers: [
+                SliverList(delegate: SliverChildListDelegate(header)),
+                if (contacts.isEmpty && _query.trim().isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: _favTab
+                          ? const Text(
+                              'Pas encore de favoris.\nOuvre une conversation puis touche ☆.',
+                              textAlign: TextAlign.center,
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text('Aucune conversation', textAlign: TextAlign.center),
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  onPressed: () =>
+                                      Navigator.of(context)
+                                          .push(MaterialPageRoute(builder: (_) => const NetworksPage(firstRun: true))),
+                                  icon: const Icon(Icons.link),
+                                  label: const Text('Connecter mes messageries'),
+                                ),
+                              ],
+                            ),
+                    ),
+                  )
+                else
+                  SliverList.builder(
+                    itemCount: contacts.length,
+                    itemBuilder: (context, i) {
+                      final c = contacts[i];
+                      return ContactTile(
+                        contact: c,
+                        selected: _wide && c.key == _selected,
+                        picking: _picking,
+                        picked: _picked.contains(c.key),
+                        onLongPress: _picking ? () => _togglePick(c.key) : () => _rowMenu(c),
+                        onTap: () => _picking ? _togglePick(c.key) : _open(c.key),
+                      );
+                    },
+                  ),
+                // recherche unique : sous les contacts, les messages puis les e-mails
+                if (_query.trim().length >= 2 && !_picking)
+                  SliverToBoxAdapter(
                     child: GlobalSearchResults(
-                        query: _query, network: _filter, onOpen: _open, includeMail: widget.selector == null, tag: _tag)),
-            ]),
+                      query: _query,
+                      network: _filter,
+                      onOpen: _open,
+                      includeMail: widget.selector == null,
+                      tag: _tag,
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 
-  Widget _chip({required String label, required bool selected, required VoidCallback onTap, Color? dot, IconData? icon}) {
+  Widget _chip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    Color? dot,
+    IconData? icon,
+  }) {
     return Padding(
       padding: const EdgeInsets.all(4),
-      child: ChoiceChip(
-        avatar: dot != null
-            ? CircleAvatar(backgroundColor: dot, radius: 6)
-            : icon != null
-                ? Icon(icon, size: 18, color: Colors.amber)
-                : null,
-        showCheckmark: false,
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onTap(),
+      child: GestureDetector(
+        // appui long : les puces gigotent et se déplacent du doigt
+        onLongPress: dot == null ? () => setState(() => _reorderChips = true) : null,
+        child: ChoiceChip(
+          avatar: dot != null
+              ? CircleAvatar(backgroundColor: dot, radius: 6)
+              : icon != null
+              ? Icon(icon, size: 18, color: Colors.amber)
+              : null,
+          showCheckmark: false,
+          label: Text(label),
+          selected: selected,
+          onSelected: (_) => onTap(),
+        ),
       ),
     );
   }
@@ -549,11 +657,14 @@ class _EmptyPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const NetworkDotsLogo(size: 36),
-        const SizedBox(height: 16),
-        Text('Choisis une conversation', style: Theme.of(context).textTheme.titleMedium),
-      ]),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const NetworkDotsLogo(size: 36),
+          const SizedBox(height: 16),
+          Text('Choisis une conversation', style: Theme.of(context).textTheme.titleMedium),
+        ],
+      ),
     );
   }
 }
@@ -577,17 +688,23 @@ class _FavoritesRow extends StatelessWidget {
               onTap: () => onOpen(c.key),
               child: SizedBox(
                 width: 76,
-                child: Column(children: [
-                  const SizedBox(height: 6),
-                  Badge(
-                    isLabelVisible: c.unread > 0,
-                    label: Text('${c.unread}'),
-                    child: ContactAvatar(contact: c, radius: 27),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(c.name.split(' ').first,
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelMedium),
-                ]),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 6),
+                    Badge(
+                      isLabelVisible: c.unread > 0,
+                      label: Text('${c.unread}'),
+                      child: ContactAvatar(contact: c, radius: 27),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      c.name.split(' ').first,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                  ],
+                ),
               ),
             ),
         ],
@@ -612,36 +729,45 @@ class _SuggestionCard extends StatelessWidget {
       elevation: 0,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 4, 4),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            ContactAvatar(contact: suggestion.a, radius: 16),
-            ContactAvatar(contact: suggestion.b, radius: 16),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text('Même personne ?', style: Theme.of(context).textTheme.titleSmall),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ContactAvatar(contact: suggestion.a, radius: 16),
+                ContactAvatar(contact: suggestion.b, radius: 16),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Même personne ?', style: Theme.of(context).textTheme.titleSmall)),
+                IconButton(
+                  tooltip: 'Ne plus proposer de regroupements',
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () async {
+                    final off = await confirm(
+                      context,
+                      'Suggestions de regroupement',
+                      'Ne plus proposer de regroupements automatiquement ? Tu peux les réactiver dans les Réglages.',
+                      ok: 'Désactiver',
+                    );
+                    if (off) {
+                      store.settings.suggestions = false;
+                      await store.saveSettings();
+                    }
+                  },
+                ),
+              ],
             ),
-            IconButton(
-              tooltip: 'Ne plus proposer de regroupements',
-              icon: const Icon(Icons.close, size: 18),
-              onPressed: () async {
-                final off = await confirm(context, 'Suggestions de regroupement',
-                    'Ne plus proposer de regroupements automatiquement ? Tu peux les réactiver dans les Réglages.',
-                    ok: 'Désactiver');
-                if (off) {
-                  store.settings.suggestions = false;
-                  await store.saveSettings();
-                }
-              },
+            const SizedBox(height: 4),
+            Text('${who(suggestion.a)} et ${who(suggestion.b)}'),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(onPressed: () => store.dismissSuggestion(suggestion), child: const Text('Non')),
+                FilledButton.tonal(onPressed: onMerge, child: const Text('Regrouper')),
+                const SizedBox(width: 8),
+              ],
             ),
-          ]),
-          const SizedBox(height: 4),
-          Text('${who(suggestion.a)} et ${who(suggestion.b)}'),
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            TextButton(onPressed: () => store.dismissSuggestion(suggestion), child: const Text('Non')),
-            FilledButton.tonal(onPressed: onMerge, child: const Text('Regrouper')),
-            const SizedBox(width: 8),
-          ]),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -655,15 +781,16 @@ class ContactTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final Widget? trailing;
-  const ContactTile(
-      {super.key,
-      required this.contact,
-      required this.onTap,
-      this.onLongPress,
-      this.selected = false,
-      this.picking = false,
-      this.picked = false,
-      this.trailing});
+  const ContactTile({
+    super.key,
+    required this.contact,
+    required this.onTap,
+    this.onLongPress,
+    this.selected = false,
+    this.picking = false,
+    this.picked = false,
+    this.trailing,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -677,38 +804,52 @@ class ContactTile extends StatelessWidget {
     return ListTile(
       selected: selected || picked,
       // non lu : toute la ligne ressort, teintée de la couleur du réseau
-      tileColor: isUnread ? accent.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.22 : 0.12) : null,
+      tileColor: isUnread
+          ? accent.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.22 : 0.12)
+          : null,
       onTap: onTap,
       onLongPress: onLongPress,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12),
       leading: picking
-          ? SizedBox(width: 52, child: Checkbox(value: picked, onChanged: (_) => onTap()))
+          ? SizedBox(
+              width: 52,
+              child: Checkbox(value: picked, onChanged: (_) => onTap()),
+            )
           : ContactAvatar(contact: contact),
-      title: Row(children: [
-        Flexible(
-          child: Text(contact.name,
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              contact.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: isUnread ? FontWeight.w700 : FontWeight.w500)),
-        ),
-        if (fav) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.star_rounded, size: 16, color: Colors.amber)),
-      ]),
+              style: TextStyle(fontWeight: isUnread ? FontWeight.w700 : FontWeight.w500),
+            ),
+          ),
+          if (fav)
+            const Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: Icon(Icons.star_rounded, size: 16, color: Colors.amber),
+            ),
+        ],
+      ),
       subtitle: last == null
           ? null
-          : Row(children: [
-              if (lastNet != null) ...[
-                Icon(Icons.circle, size: 8, color: lastNet.color),
-                const SizedBox(width: 6),
-              ],
-              Expanded(
-                child: Text(
+          : Row(
+              children: [
+                if (lastNet != null) ...[Icon(Icons.circle, size: 8, color: lastNet.color), const SizedBox(width: 6)],
+                Expanded(
+                  child: Text(
                     '${last.mine ? 'Toi : ' : (lastRoom != null && store.isGroup(lastRoom) ? '${store.senderName(lastRoom, last.sender)} : ' : '')}${last.body}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: isUnread ? FontWeight.w600 : FontWeight.normal)),
-              ),
-            ]),
-      trailing: trailing ??
+                    style: TextStyle(fontWeight: isUnread ? FontWeight.w600 : FontWeight.normal),
+                  ),
+                ),
+              ],
+            ),
+      trailing:
+          trailing ??
           Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.end,
