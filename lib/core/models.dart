@@ -63,8 +63,8 @@ class Msg {
   final int ts;
   String body;
   final String msgtype; // m.text, m.image, m.audio, m.video, m.file, m.notice...
-  final String? mxc;
-  final String? mimetype;
+  String? mxc;
+  String? mimetype;
   final int? durationMs;
   final bool voice;
   final String? replyTo;
@@ -77,8 +77,8 @@ class Msg {
   /// SMS écrit sur un autre appareil, que le téléphone doit encore envoyer.
   final bool smsToSend;
   /// Dimensions de la photo (info.w / info.h), pour réserver la place.
-  final int? width;
-  final int? height;
+  int? width;
+  int? height;
 
   Msg({
     required this.eventId,

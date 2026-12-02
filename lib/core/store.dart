@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -453,7 +454,15 @@ class AppStore extends ChangeNotifier {
     if (ev['unsigned'] is Map && ev['unsigned']['redacted_because'] != null) return null;
     final msg = _parseMessage(room, ev);
     if (msg == null) return null;
-    if (room.findMsg(msg.eventId) != null) return null;
+    final known = room.findMsg(msg.eventId);
+    if (known != null) {
+      // mon envoi déjà confirmé : on remplace l'écho local par la version du serveur (photo, dimensions…)
+      if (known.txnId != null && known.mxc == null && msg.mxc != null) {
+        final i = room.timeline.indexOf(known);
+        if (i >= 0) room.timeline[i] = msg;
+      }
+      return null;
+    }
     if (_remoteFailed[msg.eventId] == true) msg.failed = true;
     if (append) {
       if (msg.txnId != null) {
@@ -948,6 +957,17 @@ class AppStore extends ChangeNotifier {
   Future<void> _sendWithEcho(RoomInfo room, Msg local, Future<Map<String, dynamic>> Function() content) async {
     try {
       final c = await content();
+      // photo : elle s'affiche tout de suite en grand, sans attendre le retour du serveur
+      if (c['url'] is String) {
+        local.mxc = c['url'];
+        final info = c['info'];
+        if (info is Map) {
+          local.mimetype = info['mimetype'] as String?;
+          local.width = (info['w'] as num?)?.toInt();
+          local.height = (info['h'] as num?)?.toInt();
+        }
+        notifyListeners();
+      }
       final id = await api!.sendEvent(room.id, 'm.room.message', c, txnId: local.txnId);
       if (room.timeline.contains(local)) {
         local.eventId = id;
@@ -981,6 +1001,16 @@ class AppStore extends ChangeNotifier {
     final local = _localEcho(room, mime == 'image/gif' ? 'GIF' : '📷 Photo', 'm.image', txn, replyTo: replyTo);
     await _sendWithEcho(room, local, () async {
       final mxc = await api!.upload(bytes, mime, filename);
+      if (width == null || height == null) {
+        // dimensions lues dans l'image : la miniature garde ses proportions chez tout le monde
+        try {
+          final codec = await ui.instantiateImageCodec(bytes);
+          final f = await codec.getNextFrame();
+          width = f.image.width;
+          height = f.image.height;
+          f.image.dispose();
+        } catch (_) {}
+      }
       return _withReply({
         'msgtype': 'm.image',
         'body': filename,
