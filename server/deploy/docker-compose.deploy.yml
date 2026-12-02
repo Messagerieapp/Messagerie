@@ -1,0 +1,36 @@
+# Dépôt automatique des nouvelles versions + message « Nouvelle version » dans la messagerie.
+# Seule une compilation du dépôt GitHub (branche main, workflow build.yml) peut déposer :
+# le serveur vérifie la signature GitHub (OIDC), aucun mot de passe n'est stocké sur GitHub.
+# Lancement (depuis le dossier de la messagerie sur le serveur) :
+#   DEPLOY_SRC=../deployeur $(cat vps/.compose-cmd) -f ../deployeur/docker-compose.deploy.yml up -d --build --no-deps deployeur
+# Réglages dans ../deployeur/.env (jamais dans le dépôt) : voir README.md.
+services:
+  deployeur:
+    build: ${DEPLOY_SRC:-./deployeur}
+    restart: unless-stopped
+    env_file: ${DEPLOY_SRC:-./deployeur}/.env
+    environment:
+      MATRIX_URL: http://synapse:8008
+      APP_DIR: /web/app
+    volumes:
+      - ./app-web:/web
+      - ./app-web-anciennes:/anciennes
+      - deploy-data:/data
+    networks: [default, traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.mu-deploy.rule=Host(`${DOMAIN}`) && PathPrefix(`/_deploy/`)
+      - traefik.http.routers.mu-deploy.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-deploy.tls=true
+      - traefik.http.routers.mu-deploy.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.mu-deploy.service=mu-deploy
+      - traefik.http.services.mu-deploy.loadbalancer.server.port=8095
+
+volumes:
+  deploy-data:
+
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NET}

@@ -1,0 +1,92 @@
+name: Contrôle de la nuit
+
+# Contrôle gratuit chaque nuit (sans Claude) : analyse du code, tests, dernière compilation,
+# serveur en ligne et version publiée. Si tout est vert, rien d'autre ne se passe.
+# Si quelque chose cloche, la tâche Claude de la nuit lit ce rapport et corrige.
+on:
+  schedule:
+    - cron: '5 0 * * *'   # 1 h 05 (hiver) / 2 h 05 (été), heure de Paris
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get
+      - name: Analyse du code
+        id: analyse
+        continue-on-error: true
+        run: flutter analyze --no-fatal-infos 2>&1 | tee analyse.txt; exit ${PIPESTATUS[0]}
+      - name: Tests
+        id: tests
+        continue-on-error: true
+        run: flutter test 2>&1 | tail -60 | tee tests.txt; exit ${PIPESTATUS[0]}
+      - name: Dernière compilation et serveur
+        id: serveur
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HS: ${{ secrets.DEFAULT_HS }}
+        run: |
+          ok=0
+          {
+            run=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?branch=main&per_page=1" \
+                  --jq '.workflow_runs[0] | "\(.conclusion) \(.html_url) \(.id)"')
+            echo "Dernière compilation : $run"
+            case "$run" in success*) ;; *) ok=1;; esac
+            id=${run##* }
+            gh api "repos/${{ github.repository }}/actions/runs/$id/jobs" \
+              --jq '.jobs[] | "  \(.name) : \(.conclusion)"' || true
+            latest=$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name | sed 's/^v//')
+            echo "Dernière version publiée : $latest"
+            if [ -n "$HS" ]; then
+              HS=${HS%/}
+              for p in /_matrix/client/versions /app/ /app/Messagerie.apk /_deploy/v1/health; do
+                code=$(curl -s -o /dev/null -I -w '%{http_code}' --max-time 20 "$HS$p" || echo 000)
+                [ "$p" = /_deploy/v1/health ] && code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$HS$p" || echo 000)
+                echo "Serveur $p : $code"
+                [ "$code" = 200 ] || ok=1
+              done
+              online=$(curl -s --max-time 20 "$HS/app/version.json" | jq -r .version 2>/dev/null)
+              echo "Version en ligne sur le serveur : $online"
+              [ "$online" = "$latest" ] || { echo "→ le serveur n'a pas la dernière version"; ok=1; }
+            else
+              echo "Adresse du serveur inconnue : serveur non contrôlé"
+            fi
+          } 2>&1 | tee serveur.txt
+          exit $ok
+      - name: Rapport
+        if: always()
+        run: |
+          {
+            echo "# Contrôle du $(date -u +%F)"
+            echo "Analyse : ${{ steps.analyse.outcome }}"
+            echo "Tests : ${{ steps.tests.outcome }}"
+            echo "Compilation et serveur : ${{ steps.serveur.outcome }}"
+            echo; echo "## Analyse"; grep -E '(error|warning) •' analyse.txt | head -40 || true
+            echo; echo "## Tests"; grep -E 'FAILED|Expected|Actual|Some tests failed|All tests passed' tests.txt | head -40 || true
+            echo; echo "## Compilation et serveur"; cat serveur.txt 2>/dev/null
+          } > rapport.md
+          cat rapport.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapport
+          path: rapport.md
+          retention-days: 14
+      - name: Résultat
+        if: always()
+        run: |
+          [ "${{ steps.analyse.outcome }}" = success ] && [ "${{ steps.tests.outcome }}" = success ] \
+            && [ "${{ steps.serveur.outcome }}" = success ]

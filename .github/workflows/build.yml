@@ -166,3 +166,54 @@ jobs:
             Messagerie-Installation.exe
             Messagerie-Windows.zip
             Messagerie-Web.zip
+
+  # Met la nouvelle version en ligne sur le serveur (/app/ + lien APK) et envoie le message
+  # « Nouvelle version » dans la messagerie. Le serveur vérifie la signature GitHub de cette étape :
+  # aucun mot de passe stocké ici. Si le serveur ne répond pas, la version reste publiée sur GitHub.
+  publier:
+    needs: [release]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          merge-multiple: true
+      - name: Notes de version (commits depuis la version précédente)
+        shell: bash
+        run: |
+          v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "v$v" | head -1)
+          range=${prev:+$prev..}HEAD
+          git log --no-merges --format='%s' $range \
+            | grep -viE '^(merge|wip)' \
+            | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+[^:]*:[[:space:]]*//; s/^/- /' \
+            | head -15 > notes.txt || true
+          cat notes.txt
+      - name: Envoyer au serveur
+        shell: bash
+        env:
+          HS: ${{ secrets.DEFAULT_HS }}
+        run: |
+          if [ -z "$HS" ]; then echo "Adresse du serveur inconnue : rien envoyé"; exit 0; fi
+          args=(-F "version=$APP_VERSION" -F "notes=<notes.txt")
+          [ -f Messagerie.apk ] && args+=(-F "apk=@Messagerie.apk")
+          [ -f Messagerie-Web.zip ] && args+=(-F "web=@Messagerie-Web.zip")
+          for i in 1 2 3; do
+            # nouveau jeton à chaque essai (le serveur refuse un jeton déjà utilisé)
+            tok=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=messagerie-deploy" | jq -r .value)
+            echo "::add-mask::$tok"
+            if curl -sS --fail-with-body --max-time 600 -H "Authorization: Bearer $tok" "${args[@]}" \
+                 "${HS%/}/_deploy/v1/release"; then exit 0; fi
+            sleep $((i * 30))
+          done
+          echo "::warning::Le serveur n'a pas pris la version (elle reste disponible sur GitHub)."

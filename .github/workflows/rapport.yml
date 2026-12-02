@@ -1,0 +1,28 @@
+name: Message de la tâche de contrôle
+
+# La tâche de contrôle de la nuit écrit .controle/message.md sur sa branche quand elle trouve
+# un problème qu'elle ne corrige pas seule (correctif risqué). Ce message arrive dans la messagerie,
+# envoyé par le compte « Messagerie ». Le serveur vérifie la signature GitHub de cette étape.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.controle/message.md']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  envoyer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          HS: ${{ secrets.DEFAULT_HS }}
+        run: |
+          [ -n "$HS" ] && [ -s .controle/message.md ] || exit 0
+          tok=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=messagerie-deploy" | jq -r .value)
+          echo "::add-mask::$tok"
+          jq -Rs '{text: .}' .controle/message.md | curl -sS --fail-with-body --max-time 60 \
+            -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d @- "${HS%/}/_deploy/v1/notify"
