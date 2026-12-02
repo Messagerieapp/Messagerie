@@ -30,6 +30,12 @@ Future<void> addIdentity(BuildContext context, Contact c) async {
             onTap: () => Navigator.pop(ctx, 'book'),
           ),
         ListTile(
+          leading: const Icon(Icons.person_search_outlined),
+          title: const Text('Un compte Messenger ou Instagram'),
+          subtitle: const Text('Par son nom, le lien de son profil ou son e-mail'),
+          onTap: () => Navigator.pop(ctx, 'meta'),
+        ),
+        ListTile(
           leading: const Icon(Icons.dialpad),
           title: const Text('Un numéro de téléphone'),
           subtitle: const Text('Démarre la conversation sur WhatsApp ou par SMS'),
@@ -45,6 +51,10 @@ Future<void> addIdentity(BuildContext context, Contact c) async {
     if (room == null) return;
     await store.linkRoom(c.key, room.id);
     if (context.mounted) toast(context, '${store.roomName(room)} ajouté à ${c.name}');
+    return;
+  }
+  if (choice == 'meta') {
+    await showDialog<void>(context: context, builder: (_) => _MetaSearchDialog(contact: c));
     return;
   }
   String? prefill;
@@ -216,5 +226,159 @@ Future<void> _addPhone(BuildContext context, Contact c, {String? prefill}) async
     if (context.mounted) {
       toast(context, 'Numéro ajouté à la fiche. La conversation ${net == 'whatsapp' ? 'WhatsApp' : 'SMS'} n\'a pas pu être créée (réseau non connecté ?)');
     }
+  }
+}
+
+
+/// Trouver la personne sur Messenger / Instagram (via ta connexion) et relier la conversation au contact.
+class _MetaSearchDialog extends StatefulWidget {
+  final Contact contact;
+  const _MetaSearchDialog({required this.contact});
+  @override
+  State<_MetaSearchDialog> createState() => _MetaSearchDialogState();
+}
+
+class _MetaSearchDialogState extends State<_MetaSearchDialog> {
+  String _net = 'meta';
+  late final _q = TextEditingController(text: widget.contact.name);
+  bool _busy = false;
+  String? _info;
+  List<Map<String, dynamic>> _results = [];
+
+  /// Lien de profil -> identifiant (facebook.com/profile.php?id=123, instagram.com/pseudo).
+  String? _idFromLink(String t) {
+    final u = Uri.tryParse(t.trim());
+    if (u == null || !u.host.contains('.')) return null;
+    final id = u.queryParameters['id'];
+    if (id != null && RegExp(r'^\d+$').hasMatch(id)) return id;
+    final seg = u.pathSegments.where((x) => x.isNotEmpty).toList();
+    if (u.host.contains('instagram.com') && seg.isNotEmpty) return seg.first;
+    if (seg.isNotEmpty && RegExp(r'^\d{5,}$').hasMatch(seg.last)) return seg.last; // messenger.com/t/123
+    if (seg.isNotEmpty && u.host.contains('facebook.com')) return seg.first; // facebook.com/prenom.nom
+    return null;
+  }
+
+  Future<void> _search() async {
+    final t = _q.text.trim();
+    if (t.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _info = null;
+      _results = [];
+    });
+    final api = store.api!;
+    final out = <Map<String, dynamic>>[];
+    try {
+      final id = _idFromLink(t);
+      if (id != null) {
+        final r = await api.bridge(_net, 'GET', '/v3/resolve_identifier/${Uri.encodeComponent(id)}');
+        if (r['id'] != null) out.add(r);
+      } else {
+        Map<String, dynamic> r;
+        try {
+          r = await api.bridge(_net, 'POST', '/v3/search_users', body: {'query': t});
+        } catch (_) {
+          r = await api.bridge(_net, 'GET', '/v3/search_users?query=${Uri.encodeQueryComponent(t)}');
+        }
+        for (final x in (r['results'] as List? ?? const [])) {
+          if (x is Map) out.add(Map<String, dynamic>.from(x));
+        }
+      }
+      if (out.isEmpty) {
+        _info = t.contains('@')
+            ? 'Facebook ne permet plus de retrouver quelqu\'un par son e-mail. Essaie son prénom et son nom, ou colle le lien de son profil.'
+            : 'Personne n\'a été trouvé. Essaie un autre nom, ou colle le lien de son profil (Partager → Copier le lien).';
+      }
+    } catch (e) {
+      _info = '${_net == 'meta' ? 'Messenger' : 'Instagram'} n\'est pas connecté, ou la recherche est indisponible. Vérifie dans Réglages → Mes réseaux.';
+    }
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _results = out;
+      });
+    }
+  }
+
+  Future<void> _pick(Map<String, dynamic> r) async {
+    setState(() => _busy = true);
+    final c = widget.contact;
+    try {
+      var roomId = (r['dm_room_mxid'] ?? r['dm_room_id']) as String?;
+      if (roomId == null) {
+        final d = await store.api!.bridge(_net, 'POST', '/v3/create_dm/${Uri.encodeComponent('${r['id']}')}');
+        roomId = (d['dm_room_mxid'] ?? d['room_id']) as String?;
+      }
+      if (roomId == null) throw Exception('no room');
+      await store.linkRoom(c.key, roomId);
+      if (mounted) {
+        Navigator.pop(context);
+        toast(context, '${r['name'] ?? 'Compte'} ajouté à ${c.name}');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _info = 'La conversation n\'a pas pu être ouverte. Réessaie dans un instant.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Ajouter à ${widget.contact.name}'),
+      content: SizedBox(
+        width: 420,
+        height: 460,
+        child: Column(children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'meta', label: Text('Messenger')),
+              ButtonSegment(value: 'instagram', label: Text('Instagram')),
+            ],
+            selected: {_net},
+            onSelectionChanged: (v) => setState(() {
+              _net = v.first;
+              _results = [];
+              _info = null;
+            }),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _q,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _search(),
+            decoration: InputDecoration(
+              hintText: 'Nom, lien du profil ou e-mail',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(icon: const Icon(Icons.search), onPressed: _search),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (_busy) const LinearProgressIndicator(),
+          if (_info != null) Padding(padding: const EdgeInsets.all(8), child: Text(_info!)),
+          Expanded(
+            child: ListView(children: [
+              for (final r in _results)
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundImage: (r['avatar_url'] is String && (r['avatar_url'] as String).startsWith('mxc://'))
+                        ? NetworkImage(store.api!.mediaUrl(r['avatar_url'], thumbSize: 96)!, headers: store.api!.authHeaders)
+                        : null,
+                    child: const Icon(Icons.person),
+                  ),
+                  title: Text('${r['name'] ?? r['id']}'),
+                  subtitle: Text([for (final i in (r['identifiers'] as List? ?? const [])) '$i'].join(' · ')),
+                  onTap: _busy ? null : () => _pick(r),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer'))],
+    );
   }
 }
