@@ -349,6 +349,11 @@ class MatrixApi {
 
   static String txnId() => '${DateTime.now().millisecondsSinceEpoch}${Random().nextInt(1 << 30)}';
 
+  /// Nom du salon (les ponts le reportent sur le groupe d'origine quand le réseau l'accepte).
+  Future<void> setRoomName(String roomId, String name) async {
+    await _request('PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/state/m.room.name', body: {'name': name});
+  }
+
   Future<String> sendEvent(String roomId, String type, Map<String, dynamic> content, {String? txnId}) async {
     final res = await _request(
         'PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/send/${_enc(type)}/${txnId ?? MatrixApi.txnId()}',

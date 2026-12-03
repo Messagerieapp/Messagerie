@@ -154,7 +154,11 @@ class _ConversationViewState extends State<ConversationView> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    Text(c.rooms.map((r) => _roomLabel(c, r)).join(' · '),
+                    Text(
+                        [
+                          ...c.rooms.map((r) => _roomLabel(c, r)),
+                          if (groupChat && store.membersLabel(c).isNotEmpty) store.membersLabel(c),
+                        ].join(' · '),
                         style: Theme.of(context).textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
                   ]),
                 ),

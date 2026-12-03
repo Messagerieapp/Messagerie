@@ -117,6 +117,8 @@ class GuidePage extends StatelessWidget {
         'Réglages → Mes applis : le lien de la version web et de l\'appli Android, avec QR code, à copier ou partager.',
         'Réglages → Autorisations requises : chaque autorisation utile, son état, et un bouton qui ouvre le bon réglage.',
         'Deux notifications pour un même message ? Réglages → Une seule notification : coupe celles de Messages (Google), WhatsApp… en un geste chacune.',
+        'Groupes : les participants s\'affichent à côté du nom. Dans la fiche du groupe : la liste des participants et « Renommer le groupe ».',
+        'Mentions : dans un groupe, tape @ ou le début d\'un prénom, puis touche la personne proposée pour la taguer.',
         'Groupes : chaque personne a sa couleur de bulle, différente de la tienne. Appuie sur son nom au-dessus d\'une bulle pour en choisir une autre.',
         'La notification permanente « Messagerie connectée » t\'agace ? Réglages → Masquer « Messagerie connectée » : un interrupteur à couper, et tes messages arrivent toujours en direct.',
         'Accueil : choisis ce qui s\'affiche au démarrage. Messages et E-mails avec un sélecteur en haut, seulement les Messages, ou seulement les E-mails.',

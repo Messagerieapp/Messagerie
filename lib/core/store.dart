@@ -593,6 +593,54 @@ class AppStore extends ChangeNotifier {
 
   List<String> otherPeople(RoomInfo room) => _otherPeople(room);
 
+  /// Participants d'un groupe, sans moi ni mon propre double sur le réseau (même nom que moi).
+  List<String> groupMembers(RoomInfo room) {
+    final ids = {...room.heroes, ...room.knownMembers, ...room.displayNames.keys}
+        .where((u) => u != myUserId && !_isBot(u.split(':').first))
+        .toList();
+    final me = room.displayNames[myUserId ?? ''];
+    final mine = me == null ? null : AppStore.normalize(cleanName(me));
+    final out = <String>[];
+    final seenNames = <String>{};
+    for (final u in ids) {
+      final n = AppStore.normalize(senderName(room, u));
+      if (mine != null && n == mine) continue;
+      if (seenNames.add(n)) out.add(u);
+    }
+    out.sort((a, b) => AppStore.normalize(senderName(room, a)).compareTo(AppStore.normalize(senderName(room, b))));
+    return out;
+  }
+
+  /// La fiche (conversation seule à seul) d'un participant de groupe, s'il en a une.
+  Contact? contactOfUser(String userId) => contacts(focus: false)
+      .where((c) => c.rooms.any((r) => !isGroup(r) && _otherPeople(r).contains(userId)))
+      .firstOrNull;
+
+  /// « Jason, Donovan » : qui est dans le groupe.
+  String membersLabel(Contact c) {
+    final r = c.rooms.where(isGroup).firstOrNull;
+    if (r == null) return '';
+    return groupMembers(r).map((u) => senderName(r, u)).join(', ');
+  }
+
+  /// Renomme un groupe : tout de suite dans l'appli, et sur le réseau d'origine quand le pont le permet.
+  /// Renvoie les réseaux à qui le nouveau nom a été transmis (les SMS n'ont pas de nom de groupe).
+  Future<List<Network>> renameGroup(Contact c, String name) async {
+    await renameContact(c.key, name);
+    notifyListeners();
+    final sent = <Network>[];
+    if (name.trim().isEmpty) return sent;
+    for (final r in c.rooms.where(isGroup)) {
+      final net = networkOf(r);
+      if (net == null || net == Network.sms || net == Network.snapchat) continue;
+      try {
+        await api!.setRoomName(r.id, name.trim());
+        sent.add(net);
+      } catch (_) {}
+    }
+    return sent;
+  }
+
   bool isGroup(RoomInfo room) => _otherPeople(room).length > 1 || room.joinedCount > 3;
 
   String roomName(RoomInfo room) {
@@ -733,9 +781,11 @@ class AppStore extends ChangeNotifier {
     final seen = <String>{};
     for (final r in c.rooms) {
       final net = networkOf(r) ?? Network.matrix;
+      // un groupe n'a que sa propre photo : jamais celle d'un participant (sinon il passe pour une personne)
       final candidates = <String?>[
         r.avatarMxc,
-        for (final u in _otherPeople(r)) r.memberAvatars[u],
+        if (!isGroup(r))
+          for (final u in _otherPeople(r)) r.memberAvatars[u],
       ];
       for (final mxc in candidates) {
         if (mxc != null && seen.add(mxc)) out.add((net, mxc));
@@ -1038,10 +1088,35 @@ class AppStore extends ChangeNotifier {
     return c;
   }
 
-  Future<void> sendText(RoomInfo room, String text, {String? replyTo}) async {
+  /// [mentions] : « @Jason » -> identifiant. Envoyées comme de vraies mentions (lien matrix.to +
+  /// m.mentions) : WhatsApp et Messenger les reçoivent comme des tags, les SMS comme du texte « @Jason ».
+  Future<void> sendText(RoomInfo room, String text, {String? replyTo, Map<String, String>? mentions}) async {
     final txn = MatrixApi.txnId();
     final local = _localEcho(room, text, 'm.text', txn, replyTo: replyTo);
-    await _sendWithEcho(room, local, () async => _withReply({'msgtype': 'm.text', 'body': text}, replyTo));
+    final used = {
+      for (final e in (mentions ?? const <String, String>{}).entries)
+        if (text.contains(e.key)) e.key: e.value
+    };
+    final content = <String, dynamic>{'msgtype': 'm.text', 'body': text};
+    if (used.isNotEmpty) {
+      String esc(String s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+      // les plus longs d'abord, pour que « @Jean-Pierre » ne soit pas pris pour « @Jean »
+      final keys = used.keys.toList()..sort((a, b) => b.length.compareTo(a.length));
+      final pattern = RegExp(keys.map(RegExp.escape).join('|'));
+      final html = StringBuffer();
+      var i = 0;
+      for (final m in pattern.allMatches(text)) {
+        html.write(esc(text.substring(i, m.start)));
+        final k = m.group(0)!;
+        html.write('<a href="https://matrix.to/#/${used[k]}">${esc(k)}</a>');
+        i = m.end;
+      }
+      html.write(esc(text.substring(i)));
+      content['format'] = 'org.matrix.custom.html';
+      content['formatted_body'] = html.toString().replaceAll('\n', '<br>');
+      content['m.mentions'] = {'user_ids': used.values.toSet().toList()};
+    }
+    await _sendWithEcho(room, local, () async => _withReply(content, replyTo));
   }
 
   Future<void> sendImage(RoomInfo room, Uint8List bytes, String mime, String filename,

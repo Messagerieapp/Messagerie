@@ -92,7 +92,10 @@ class ContactAvatar extends StatelessWidget {
       width: radius * 2 + 4,
       height: radius * 2 + 4,
       child: Stack(clipBehavior: Clip.none, children: [
-        PlainAvatar(name: contact.name, mxc: mxc, radius: radius, group: contact.rooms.any(store.isGroup)),
+        if (mxc == null && contact.rooms.any(store.isGroup))
+          GroupAvatar(room: contact.rooms.firstWhere(store.isGroup), name: contact.name, radius: radius)
+        else
+          PlainAvatar(name: contact.name, mxc: mxc, radius: radius, group: contact.rooms.any(store.isGroup)),
         if (showNetworks)
           Positioned(
             right: -2,
@@ -111,6 +114,35 @@ class ContactAvatar extends StatelessWidget {
                 ),
             ]),
           ),
+      ]),
+    );
+  }
+}
+
+/// Groupe sans photo : les visages de deux participants, l'un sur l'autre (comme sur iPhone).
+class GroupAvatar extends StatelessWidget {
+  final RoomInfo room;
+  final String name;
+  final double radius;
+  const GroupAvatar({super.key, required this.room, required this.name, this.radius = 24});
+
+  @override
+  Widget build(BuildContext context) {
+    final members = store.groupMembers(room);
+    if (members.length < 2) return PlainAvatar(name: name, radius: radius, group: true);
+    final small = radius * 0.72;
+    final ring = Theme.of(context).colorScheme.surface;
+    Widget face(String u) => Container(
+          padding: const EdgeInsets.all(1.5),
+          decoration: BoxDecoration(color: ring, shape: BoxShape.circle),
+          child: PlainAvatar(name: store.senderName(room, u), mxc: room.memberAvatars[u], radius: small),
+        );
+    return SizedBox(
+      width: radius * 2,
+      height: radius * 2,
+      child: Stack(children: [
+        Positioned(right: 0, top: 0, child: face(members[1])),
+        Positioned(left: 0, bottom: 0, child: face(members[0])),
       ]),
     );
   }

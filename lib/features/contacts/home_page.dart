@@ -805,6 +805,9 @@ class ContactTile extends StatelessWidget {
     final isUnread = contact.isUnread;
     final fav = store.isFavorite(contact.key);
     final accent = lastNet?.color ?? Theme.of(context).colorScheme.primary;
+    // groupe : qui est dedans, à côté du nom (sauf si le nom est déjà la liste)
+    final members = store.membersLabel(contact);
+    final showMembers = members.isNotEmpty && AppStore.normalize(members) != AppStore.normalize(contact.name);
     return ListTile(
       selected: selected || picked,
       // non lu : toute la ligne ressort, teintée de la couleur du réseau
@@ -834,6 +837,16 @@ class ContactTile extends StatelessWidget {
             const Padding(
               padding: EdgeInsets.only(left: 4),
               child: Icon(Icons.star_rounded, size: 16, color: Colors.amber),
+            ),
+          if (showMembers)
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Text(members,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ),
             ),
         ],
       ),

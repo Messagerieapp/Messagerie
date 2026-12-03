@@ -224,6 +224,21 @@ class _ContactPageState extends State<ContactPage> {
               ]),
             ],
 
+            // ---------- Participants (groupes) ----------
+            if (c.rooms.any(store.isGroup) && !_editing) ...[
+              _Header('Participants (${store.groupMembers(c.rooms.firstWhere(store.isGroup)).length + 1})'),
+              _Group(children: [
+                for (final u in store.groupMembers(c.rooms.firstWhere(store.isGroup)))
+                  _member(context, c.rooms.firstWhere(store.isGroup), u),
+                const ListTile(leading: CircleAvatar(radius: 18, child: Icon(Icons.person_rounded, size: 18)), title: Text('Toi')),
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('Renommer le groupe'),
+                  onTap: () => _rename(context, c),
+                ),
+              ]),
+            ],
+
             // ---------- Identités (réseaux) ----------
             _Header('Messageries (${c.rooms.length})'),
             _Group(children: [
@@ -375,12 +390,29 @@ class _ContactPageState extends State<ContactPage> {
     );
   }
 
+  Widget _member(BuildContext context, RoomInfo room, String userId) {
+    final other = store.contactOfUser(userId);
+    final name = store.senderName(room, userId);
+    return ListTile(
+      leading: other != null
+          ? ContactAvatar(contact: other, radius: 18, showNetworks: false)
+          : PlainAvatar(name: name, mxc: room.memberAvatars[userId], radius: 18),
+      title: Text(other?.name ?? name),
+      trailing: other == null ? null : const Icon(Icons.chevron_right),
+      onTap: other == null
+          ? null
+          : () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => ContactPage(contactKey: other.key, onKeyChanged: (_) {}))),
+    );
+  }
+
   Future<void> _rename(BuildContext context, Contact c) async {
+    final group = c.rooms.any(store.isGroup);
     final ctrl = TextEditingController(text: c.name);
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Renommer'),
+        title: Text(group ? 'Renommer le groupe' : 'Renommer'),
         content: TextField(controller: ctrl, autofocus: true, onSubmitted: (v) => Navigator.pop(ctx, v)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
@@ -388,7 +420,17 @@ class _ContactPageState extends State<ContactPage> {
         ],
       ),
     );
-    if (name != null) await store.renameContact(c.key, name);
+    if (name == null) return;
+    if (!group) {
+      await store.renameContact(c.key, name);
+      return;
+    }
+    final sent = await store.renameGroup(c, name);
+    if (context.mounted && name.trim().isNotEmpty) {
+      toast(context, sent.isEmpty
+          ? 'Groupe renommé dans l\'appli'
+          : 'Groupe renommé, aussi sur ${sent.map((n) => n.label).toSet().join(' et ')}');
+    }
   }
 
   Future<void> _chooseAvatar(BuildContext context, Contact c) async {

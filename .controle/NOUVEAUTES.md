@@ -5,6 +5,11 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.35
+- Groupes : les participants sont affichés (photos, noms, liste dans la fiche du groupe)
+- Mentions : tape @ ou le début d'un prénom pour taguer quelqu'un (WhatsApp, Messenger, SMS)
+- Renommer un groupe, aussi sur WhatsApp et Messenger quand le réseau l'accepte
+
 ## 2.9.34
 - Montre connectée (Galaxy Watch, Garmin) : les messages s'affichent avec le nom, le réseau et les derniers messages
 - Sur la montre : Répondre avec des réponses toutes prêtes (modifiables) et Marquer comme lu

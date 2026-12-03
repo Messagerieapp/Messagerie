@@ -43,6 +43,8 @@ class Composer extends StatefulWidget {
 class ComposerState extends State<Composer> {
   final _text = TextEditingController();
   final focus = FocusNode();
+  /// mentions choisies dans ce message : « @Jason » -> identifiant
+  final Map<String, String> _mentions = {};
   _Panel _panel = _Panel.none;
   final _recorder = VoiceRecorder();
   bool get _recording => _recorder.recording;
@@ -124,7 +126,53 @@ class ComposerState extends State<Composer> {
       }
       return;
     }
-    await store.sendText(room, t, replyTo: reply);
+    final mentions = Map<String, String>.from(_mentions);
+    _mentions.clear();
+    await store.sendText(room, t, replyTo: reply, mentions: mentions);
+  }
+
+  // ---------- Mentions (groupes) ----------
+
+  static final _tokenRe = RegExp(r'(^|\s)(@?)([^\s@]*)$');
+
+  /// Participants proposés pendant la frappe : après « @ », ou dès 2 lettres d'un prénom.
+  List<String> get _suggestions {
+    final room = widget.sendRoom;
+    if (!store.isGroup(room) || _recording) return const [];
+    final sel = _text.selection;
+    if (!sel.isValid || !sel.isCollapsed) return const [];
+    final m = _tokenRe.firstMatch(_text.text.substring(0, sel.baseOffset));
+    if (m == null) return const [];
+    final at = m.group(2) == '@';
+    final token = AppStore.normalize(m.group(3)!);
+    if (!at && token.length < 2) return const [];
+    return store.groupMembers(room).where((u) {
+      final words = AppStore.normalize(store.senderName(room, u)).split(RegExp(r'[\s\-]+'));
+      return token.isEmpty || words.any((w) => w.startsWith(token));
+    }).take(6).toList();
+  }
+
+  String _mentionLabel(String userId) {
+    final room = widget.sendRoom;
+    final name = store.senderName(room, userId);
+    final first = name.split(' ').first;
+    final clash = store.groupMembers(room).where((u) => u != userId && store.senderName(room, u).split(' ').first == first);
+    return '@${clash.isEmpty ? first : name}';
+  }
+
+  void _pickMention(String userId) {
+    final sel = _text.selection;
+    final before = _text.text.substring(0, sel.baseOffset);
+    final after = _text.text.substring(sel.baseOffset);
+    final m = _tokenRe.firstMatch(before)!;
+    final start = m.start + m.group(1)!.length;
+    final label = _mentionLabel(userId);
+    _mentions[label] = userId;
+    final insert = '$label ';
+    _text.value = TextEditingValue(
+      text: before.substring(0, start) + insert + after,
+      selection: TextSelection.collapsed(offset: start + insert.length),
+    );
   }
 
   /// Appui long sur Envoyer : programmer l'envoi, ou changer de réseau.
@@ -244,6 +292,22 @@ class ComposerState extends State<Composer> {
                       selected: r.id == widget.sendRoom.id,
                       // une réponse part toujours sur le réseau du message d'origine
                       onTap: reply != null && reply.roomId != r.id ? null : () => widget.onSendRoomChanged(r),
+                    ),
+                  ),
+              ]),
+            ),
+          if (_suggestions.isNotEmpty)
+            SizedBox(
+              height: 44,
+              child: ListView(scrollDirection: Axis.horizontal, children: [
+                for (final u in _suggestions)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6, top: 4),
+                    child: ActionChip(
+                      avatar: PlainAvatar(
+                          name: store.senderName(widget.sendRoom, u), mxc: widget.sendRoom.memberAvatars[u], radius: 12),
+                      label: Text(store.senderName(widget.sendRoom, u)),
+                      onPressed: () => _pickMention(u),
                     ),
                   ),
               ]),
