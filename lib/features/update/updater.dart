@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app.dart';
+import '../../core/diag.dart';
 
 /// Mises à jour : au lancement, l'appli regarde s'il existe une version plus récente sur GitHub
 /// et propose de l'installer en un toucher. Silencieux s'il n'y a rien (ou pas d'Internet).
@@ -101,6 +103,8 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
   ({String version, String url})? _u;
   bool _hidden = false;
   bool? _auto; // Android : mises à jour automatiques autorisées ?
+  /// 0 = rien, 1 = installation en cours, 2 = rien ne s'est passé : repli sur l'installateur Android classique
+  int _stage = 0;
 
   @override
   void initState() {
@@ -134,6 +138,7 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
         auto = st['allowed'] == true;
         if (auto) await _ch.invokeMethod('autoUpdateNow');
       } catch (_) {}
+      unawaited(_journal());
     }
     if (mounted) {
       setState(() {
@@ -143,6 +148,19 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
     }
   }
 
+  /// Étapes de la mise à jour automatique, copiées dans le journal technique (sans contenu personnel).
+  Future<void> _journal() async {
+    try {
+      final lines = List<String>.from(await _ch.invokeMethod('autoUpdateLog') as List? ?? const []);
+      if (lines.isEmpty) return;
+      final p = await SharedPreferences.getInstance();
+      final last = lines.last;
+      if (p.getString('diagUpdLast') == last) return;
+      await p.setString('diagUpdLast', last);
+      Diag.anomaly('mise_a_jour', {'etapes': lines.skip(lines.length > 10 ? lines.length - 10 : 0).join(' | ')});
+    } catch (_) {}
+  }
+
   Future<void> _tap(({String version, String url}) u) async {
     if (_auto == false) {
       try {
@@ -150,7 +168,20 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
         return; // au retour dans l'appli, la vérification relance l'installation
       } catch (_) {}
     }
-    if (_auto == true) return;
+    if (_auto == true && _stage == 0) {
+      // « Installer maintenant » : téléchargement puis installation sans attendre ; l'appli se ferme un instant
+      setState(() => _stage = 1);
+      try {
+        await _ch.invokeMethod('autoUpdateInstallNow');
+      } catch (_) {}
+      // toujours là au bout de 2 minutes : on passe par l'installateur Android habituel
+      Future.delayed(const Duration(minutes: 2), () {
+        if (mounted && _stage == 1) setState(() => _stage = 2);
+        unawaited(_journal());
+      });
+      return;
+    }
+    if (_stage == 1) return;
     await Updater.install(u.url);
   }
 
@@ -160,7 +191,9 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
     if (u == null || _hidden) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     final (title, sub) = switch (_auto) {
-      true => ('Mise à jour ${u.version} en cours', 'Elle s\'installe toute seule dès que tu quittes l\'appli'),
+      true when _stage == 1 => ('Installation de la ${u.version}…', 'L\'appli va se fermer quelques secondes, rouvre-la ensuite'),
+      true when _stage == 2 => ('Nouvelle version ${u.version}', 'Touche pour l\'installer avec Android'),
+      true => ('Nouvelle version ${u.version}', 'Touche pour installer maintenant (sinon, elle s\'installe toute seule plus tard)'),
       false => ('Nouvelle version ${u.version}', 'Touche pour activer les mises à jour automatiques (une seule fois)'),
       null => ('Nouvelle version ${u.version}', 'Touche pour mettre à jour'),
     };

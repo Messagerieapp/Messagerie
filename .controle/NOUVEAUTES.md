@@ -5,6 +5,10 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.39
+- Mise à jour automatique corrigée : elle s'installe dès que tu quittes l'appli
+- Bouton « Installer maintenant » dans le bandeau de nouvelle version
+
 ## 2.9.38
 - Notifications : plus de notification pour un message déjà lu, et le mode pro « horaires » marche aussi appli fermée
 - « Ok Claude » se relance tout seul en revenant dans l'appli (et prévient s'il a été mis en pause)

@@ -12,6 +12,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    override fun onStop() {
+        super.onStop()
+        AutoUpdate.onAppHidden(this)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/snap").setMethodCallHandler { call, result ->
@@ -148,6 +153,11 @@ class MainActivity : FlutterActivity() {
                     } catch (_: Exception) { result.success(false) }
                 }
                 "autoUpdateNetwork" -> { AutoUpdate.reschedule(this); result.success(true) }
+                "autoUpdateInstallNow" -> {
+                    Thread { AutoUpdate.log(applicationContext, "« Installer maintenant »"); AutoUpdate.run(applicationContext, now = true) }.start()
+                    result.success(true)
+                }
+                "autoUpdateLog" -> result.success(AutoUpdate.journal(this))
                 "autoUpdateNow" -> { AutoUpdate.schedule(this, now = true); result.success(true) }
                 "quietChannels" -> {
                     // catégories des notifications permanentes : null = n'existe pas, true = masquée, false = visible
