@@ -7,9 +7,12 @@ class MailItem {
   final String fromEmail;
   final String subject;
   final DateTime date;
-  final bool seen;
+  bool seen;
   final String? messageId;
   final List<String> to;
+  final List<String> cc;
+  /// fil Gmail (X-GM-THRID), sinon null : le regroupement se fait alors par sujet
+  final int? thread;
   final bool inAll; // listé depuis « Tous les messages » (recherche)
   String account = ''; // adresse de la boîte d'où vient l'e-mail
   String? body; // chargé à l'ouverture
@@ -23,8 +26,54 @@ class MailItem {
     required this.seen,
     this.messageId,
     this.to = const [],
+    this.cc = const [],
+    this.thread,
     this.inAll = false,
   });
+}
+
+/// Sujet sans « Re: », « TR: », « Fwd: »… ni numéros changeants : clé de regroupement en conversation.
+String mailSubjectKey(String subject) {
+  var s = subject.trim().toLowerCase();
+  final prefix = RegExp(r'^((re|tr|fw|fwd|réf|ref|aw|wg)\s*(\[\d+\])?\s*:\s*)+');
+  s = s.replaceFirst(prefix, '');
+  // identifiants techniques (numéros de build, de commande…) : même conversation
+  s = s.replaceAll(RegExp(r'\(?#?\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b\)?'), '').replaceAll(RegExp(r'\d+'), '#');
+  return s.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// Une conversation : ses e-mails, le plus récent d'abord.
+class MailThread {
+  final List<MailItem> items;
+  MailThread(this.items);
+  MailItem get latest => items.first;
+  bool get unread => items.any((m) => !m.seen);
+  String get key => '${latest.account}|${latest.uid}|${latest.inAll}';
+}
+
+/// Regroupe les e-mails par conversation (fil Gmail, sinon même sujet), la plus récente en haut.
+List<MailThread> groupMailThreads(List<MailItem> items) {
+  final sorted = [...items]..sort((x, y) => y.date.compareTo(x.date));
+  final byThread = <String, MailThread>{};
+  final bySubject = <String, MailThread>{};
+  final out = <MailThread>[];
+  for (final m in sorted) {
+    final tk = m.thread == null ? null : '${m.account}|${m.thread}';
+    final sk = '${m.account}|${mailSubjectKey(m.subject)}';
+    final t = (tk == null ? null : byThread[tk]) ?? (mailSubjectKey(m.subject).isEmpty ? null : bySubject[sk]);
+    if (t != null) {
+      t.items.add(m);
+    } else {
+      final n = MailThread([m]);
+      out.add(n);
+      if (mailSubjectKey(m.subject).isNotEmpty) bySubject[sk] = n;
+      if (tk != null) byThread[tk] = n;
+      continue;
+    }
+    if (tk != null) byThread.putIfAbsent(tk, () => t);
+    bySubject.putIfAbsent(sk, () => t);
+  }
+  return out;
 }
 
 class MailAttachment {

@@ -88,8 +88,18 @@ class PushService : FirebaseMessagingService() {
             Watch.keepServiceOnPhone(this)
             return
         }
+        // appli à l'écran : elle reçoit déjà le message en direct
+        if (MainActivity.visible) return
+        val flutter = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+        if (flutter.getBoolean("flutter.bgEnabled", false) && flutter.getString("flutter.token", null) != null) {
+            flutter.edit().putLong("flutter.pushOkAt", System.currentTimeMillis()).apply()
+            val ok = PushWake.run(this)
+            val fails = if (ok) 0L else (flutter.all["flutter.pushWakeFail"] as? Number)?.toLong()?.plus(1) ?: 1L
+            flutter.edit().putLong("flutter.pushWakeFail", fails).apply()
+            if (ok) return
+        }
         if (unread == 0) return
-        // service arrêté (rare) : notification simple, un appui ouvre Messagerie
+        // réveil impossible : notification simple, un appui ouvre Messagerie
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(NotificationChannel("messages_popup", "Messages", NotificationManager.IMPORTANCE_HIGH))

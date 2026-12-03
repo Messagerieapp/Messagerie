@@ -54,7 +54,13 @@ class Notifications with WidgetsBindingObserver {
     if (isAndroid) {
       FlutterForegroundTask.initCommunicationPort();
       _initService();
-      if (store.loggedIn && await backgroundEnabled()) unawaited(_startService());
+      store.onOutboxNextChanged = () => unawaited(refreshService());
+      store.onReminderChanged = (key, at) => unawaited(_remind(key, at));
+      store.addListener(_scheduleWidget);
+      for (final e in store.data.reminders.entries) {
+        if (e.value > DateTime.now().millisecondsSinceEpoch) unawaited(_remind(e.key, e.value));
+      }
+      if (store.loggedIn) unawaited(refreshService());
       unawaited(WatchSupport.keepServiceOnPhone());
       if (store.loggedIn) unawaited(setupPush());
     }
@@ -68,7 +74,10 @@ class Notifications with WidgetsBindingObserver {
       _resumeCheckAfter = store.syncCount;
       _scheduleCleanup();
       unawaited(Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken));
-      if (isAndroid) unawaited(WatchSupport.keepServiceOnPhone());
+      if (isAndroid) {
+        unawaited(WatchSupport.keepServiceOnPhone());
+        unawaited(refreshService());
+      }
     }
     if (isAndroid) {
       FlutterForegroundTask.sendDataToTask({'foreground': _foreground});
@@ -81,7 +90,7 @@ class Notifications with WidgetsBindingObserver {
     if (!isAndroid) return;
     final p = await SharedPreferences.getInstance();
     if (p.getBool('bgAsked') == true) {
-      if (await backgroundEnabled()) await _startService();
+      await refreshService();
       return;
     }
     await p.setBool('bgAsked', true);
@@ -103,7 +112,7 @@ class Notifications with WidgetsBindingObserver {
     }
     final p = await SharedPreferences.getInstance();
     await p.setBool('bgEnabled', true);
-    await _startService();
+    await refreshService();
   }
 
   Future<void> disableBackground() async {
@@ -132,6 +141,45 @@ class Notifications with WidgetsBindingObserver {
         allowWifiLock: true,
       ),
     );
+  }
+
+  /// Le service permanent (et sa notification) ne tourne qu'en secours : push pas encore confirmé,
+  /// ou message programmé en attente d'envoi. Sinon le push suffit.
+  Future<void> refreshService() async {
+    if (!isAndroid || !store.loggedIn) return;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      if (!(p.getBool('bgEnabled') ?? false)) return;
+      final need = !pushOnlyMode(p) || p.getInt('outboxNext') != null;
+      if (need) {
+        await _startService();
+      } else if (await FlutterForegroundTask.isRunningService) {
+        await FlutterForegroundTask.stopService();
+      }
+    } catch (e, st) {
+      Diag.error('service_choix', e, st);
+    }
+  }
+
+  Timer? _widgetTimer;
+  void _scheduleWidget() {
+    _widgetTimer?.cancel();
+    _widgetTimer = Timer(const Duration(seconds: 2), () => unawaited(publishWidget()));
+  }
+
+  /// « Me le rappeler » : une alarme du téléphone (appli fermée aussi).
+  Future<void> _remind(String key, int? at) async {
+    const ch = MethodChannel('fr.louis.messagerie/snap');
+    final id = 60000 + (key.hashCode & 0xfffff);
+    try {
+      if (at == null) {
+        await ch.invokeMethod('remindCancel', {'id': id});
+      } else {
+        final name = store.contactByKey(key)?.name ?? 'une conversation';
+        await ch.invokeMethod('remind', {'id': id, 'at': at, 'title': 'Rappel : $name', 'body': 'Tu voulais y revenir'});
+      }
+    } catch (_) {}
   }
 
   Future<void> _startService() async {
@@ -184,7 +232,11 @@ class Notifications with WidgetsBindingObserver {
     }
     if (state != AppLifecycleState.paused && state != AppLifecycleState.hidden) return;
     try {
-      if (!await backgroundEnabled() || !await FlutterForegroundTask.isRunningService) return;
+      if (!await backgroundEnabled()) return;
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      // en arrière-plan, le service ou le push prend le relais : une seule connexion
+      if (!pushOnlyMode(p) && !await FlutterForegroundTask.isRunningService) return;
     } catch (_) {
       return;
     }
@@ -525,6 +577,69 @@ Set<String> mutedRoomsNow(SharedPreferences p, DateTime now) {
   return out;
 }
 
+/// Push confirmé (un push reçu ces 7 derniers jours, et le réveil par push fonctionne) : le service
+/// permanent et sa notification « Messagerie connectée » ne sont plus nécessaires.
+bool pushOnlyMode(SharedPreferences p) {
+  if (p.getString('pushToken') == null) return false;
+  if ((p.getInt('pushWakeFail') ?? 0) >= 3) return false;
+  final at = p.getInt('pushOkAt') ?? 0;
+  return DateTime.now().millisecondsSinceEpoch - at < 7 * 24 * 3600 * 1000;
+}
+
+/// Widget de l'écran d'accueil : conversations non lues, mises à jour après chaque synchro.
+Future<void> publishWidget({MethodChannel ch = const MethodChannel('fr.louis.messagerie/snap')}) async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android || !store.loggedIn) return;
+  try {
+    final unread = store.contacts().where((c) => c.isUnread && !store.hiddenInAll(c) && !store.tagMuted(c)).toList();
+    final items = [
+      for (final c in unread.take(3)) '${c.name} : ${(c.lastMsg?.body ?? '').replaceAll('\n', ' ')}',
+    ];
+    final json = jsonEncode({'unread': unread.length, 'items': items});
+    final p = await SharedPreferences.getInstance();
+    if (p.getString('widgetData') == json) return;
+    await p.setString('widgetData', json);
+    await ch.invokeMethod('widgetUpdate');
+  } catch (_) {}
+}
+
+/// Réveil par push, appli fermée et sans service : une synchro, les notifications, puis tout s'arrête.
+/// Lancé par Android (PushWake.kt) à chaque push.
+Future<void> pushWake() async {
+  Diag.source = 'push';
+  const ch = MethodChannel('fr.louis.messagerie/pushwake');
+  final s = _BackgroundSync();
+  var again = true;
+  try {
+    await initLocalNotifications(s._plugin);
+  } catch (_) {}
+  while (again) {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      await s.syncOnce(p, longPoll: false);
+      Diag.count('push_reveil_ok');
+    } catch (e, st) {
+      Diag.error('push_reveil', e, st);
+    }
+    // notifications faites : Android n'attend plus (pas de notification de secours)
+    try {
+      await ch.invokeMethod('synced');
+    } catch (_) {}
+    // puis les conversations, préparées pour une ouverture instantanée
+    try {
+      await store.warmUp().timeout(const Duration(seconds: 40));
+      await publishWidget(ch: ch);
+    } catch (e, st) {
+      Diag.error('prechargement', e, st);
+    }
+    try {
+      again = await ch.invokeMethod<bool>('done') ?? false;
+    } catch (_) {
+      again = false;
+    }
+  }
+}
+
 @pragma('vm:entry-point')
 void backgroundStartCallback() {
   FlutterForegroundTask.setTaskHandler(_BackgroundSync());
@@ -596,58 +711,124 @@ class _BackgroundSync extends TaskHandler {
     while (_running) {
       final p = await SharedPreferences.getInstance();
       await p.reload();
-      final token = p.getString('token');
-      final hs = p.getString('hs') ?? kDefaultHomeserver;
-      final me = p.getString('userId');
-      if (token == null) {
+      if (p.getString('token') == null) {
         await Future.delayed(const Duration(minutes: 1));
         continue;
       }
-      final since = p.getString('bgSince');
-      final push = since != null && _pushMode(p);
+      final push = p.getString('bgSince') != null && _pushMode(p);
       try {
-        final filter = jsonEncode({
-          'room': {
-            'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker']},
-            'state': {'lazy_load_members': true, 'types': ['m.room.member', 'm.room.name', 'm.bridge']},
-            'ephemeral': {'types': ['m.receipt']},
-            'account_data': {'not_types': ['*']},
-          },
-          'account_data': {'not_types': ['*']},
-          'presence': {'not_types': ['*']},
-        });
-        final uri = Uri.parse('$hs/_matrix/client/v3/sync').replace(queryParameters: {
-          'filter': filter,
-          if (since != null) 'since': since,
-          // le serveur garde la connexion ouverte et répond à l'instant où un message arrive ;
-          // sans message, le téléphone se reconnecte toutes les 60 s (deux fois moins de réveils qu'avant) ;
-          // une connexion coupée est détectée en 75 s au plus, comme avant
-          'timeout': since == null || push ? '0' : '60000',
-        });
-        final res = await _http
-            .get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 75));
-        if (res.statusCode == 401) {
-          Diag.anomaly('fond_session_refusee');
+        if (!await syncOnce(p, longPoll: !push)) {
           await Future.delayed(const Duration(minutes: 5));
           continue;
         }
-        if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
-        final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        blockedRooms = mutedRoomsNow(p, DateTime.now());
-        if (since != null) await _clearRead(data);
-        if (since != null && !_appInForeground && !await Dnd.active()) await _notify(data, me);
-        await p.setString('bgSince', data['next_batch'] as String);
         backoff = 5;
+        if (push && pushOnlyMode(p) && p.getInt('outboxNext') == null) {
+          // le push marche : plus besoin de rester connecté, ni de la notification permanente.
+          // Chaque push réveille désormais l'appli le temps d'afficher le message (voir pushWake).
+          Diag.count('service_arrete_push');
+          _running = false;
+          await FlutterForegroundTask.stopService();
+          return;
+        }
         if (push) {
           // en attente du prochain push ; synchro de secours toutes les 5 min au cas où un push se perdrait
           _poke = Completer<void>();
-          await Future.any([_poke!.future, Future.delayed(const Duration(minutes: 5))]);
+          var wait = const Duration(minutes: 5);
+          final next = p.getInt('outboxNext');
+          if (next != null) {
+            // un message programmé : réveil pile à son heure
+            final d = Duration(milliseconds: next - DateTime.now().millisecondsSinceEpoch + 1000);
+            if (d < wait) wait = d.isNegative ? Duration.zero : d;
+          }
+          await Future.any([_poke!.future, Future.delayed(wait)]);
         }
       } catch (e) {
         Diag.count('fond_sync_erreur');
         await Future.delayed(Duration(seconds: backoff));
         backoff = (backoff * 2).clamp(5, 120);
       }
+    }
+  }
+
+  /// Une synchro : messages programmés dus, nouveaux messages → notifications, notifications lues → retirées.
+  /// false si le serveur refuse la session.
+  Future<bool> syncOnce(SharedPreferences p, {required bool longPoll}) async {
+    final token = p.getString('token');
+    final hs = p.getString('hs') ?? kDefaultHomeserver;
+    final me = p.getString('userId');
+    if (token == null) return true;
+    await _sendDueOutbox(p, hs, token, me);
+    final since = p.getString('bgSince');
+    final filter = jsonEncode({
+      'room': {
+        'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker']},
+        'state': {'lazy_load_members': true, 'types': ['m.room.member', 'm.room.name', 'm.bridge']},
+        'ephemeral': {'types': ['m.receipt']},
+        'account_data': {'not_types': ['*']},
+      },
+      'account_data': {'not_types': ['*']},
+      'presence': {'not_types': ['*']},
+    });
+    final uri = Uri.parse('$hs/_matrix/client/v3/sync').replace(queryParameters: {
+      'filter': filter,
+      if (since != null) 'since': since,
+      // le serveur garde la connexion ouverte et répond à l'instant où un message arrive ;
+      // sans message, le téléphone se reconnecte toutes les 60 s ; coupure détectée en 75 s au plus
+      'timeout': since == null || !longPoll ? '0' : '60000',
+    });
+    final res =
+        await _http.get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 75));
+    if (res.statusCode == 401) {
+      Diag.anomaly('fond_session_refusee');
+      return false;
+    }
+    if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    blockedRooms = mutedRoomsNow(p, DateTime.now());
+    if (since != null) await _clearRead(data);
+    if (since != null && !_appInForeground && !await Dnd.active()) await _notify(data, me);
+    await p.setString('bgSince', data['next_batch'] as String);
+    return true;
+  }
+
+  /// Messages programmés arrivés à l'heure : envoyés d'ici, même appli fermée. La liste est partagée
+  /// (compte Matrix) : on retire d'abord les messages de la liste, puis on envoie, pour qu'un seul
+  /// appareil les envoie. Le numéro de transaction fixe évite tout doublon avec l'appli.
+  Future<void> _sendDueOutbox(SharedPreferences p, String hs, String token, String? me) async {
+    final next = p.getInt('outboxNext');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (next == null || next > now || me == null) return;
+    final h = {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
+    final url = Uri.parse('$hs/_matrix/client/v3/user/${Uri.encodeComponent(me)}/account_data/${Outbox.type}');
+    try {
+      final r = await _http.get(url, headers: h).timeout(const Duration(seconds: 20));
+      if (r.statusCode == 404) {
+        await p.remove('outboxNext');
+        return;
+      }
+      if (r.statusCode != 200) return;
+      final box = Outbox.fromJson(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+      final due = box.items.where((x) => x.at != null && x.at! <= now).toList();
+      box.items.removeWhere((x) => due.any((d) => d.id == x.id));
+      final rest = box.items.map((x) => x.at).whereType<int>().toList()..sort();
+      rest.isEmpty ? await p.remove('outboxNext') : await p.setInt('outboxNext', rest.first);
+      if (due.isEmpty) return;
+      final put = await _http.put(url, headers: h, body: jsonEncode(box.toJson())).timeout(const Duration(seconds: 20));
+      if (put.statusCode != 200) return;
+      for (final d in due) {
+        final content = <String, dynamic>{'msgtype': 'm.text', 'body': d.text};
+        if (d.replyTo != null) {
+          content['m.relates_to'] = {
+            'm.in_reply_to': {'event_id': d.replyTo}
+          };
+        }
+        final send = Uri.parse(
+            '$hs/_matrix/client/v3/rooms/${Uri.encodeComponent(d.roomId)}/send/m.room.message/sched-${Uri.encodeComponent(d.id)}');
+        final s = await _http.put(send, headers: h, body: jsonEncode(content)).timeout(const Duration(seconds: 30));
+        Diag.count(s.statusCode == 200 ? 'programme_envoye_fond' : 'programme_echec_fond');
+      }
+    } catch (e, st) {
+      Diag.error('programme_fond', e, st);
     }
   }
 

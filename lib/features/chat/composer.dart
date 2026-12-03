@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
@@ -13,6 +14,7 @@ import '../media/images.dart';
 import '../media/voice.dart';
 import '../settings/settings_page.dart';
 import '../snapchat/snap.dart';
+import 'quick_replies.dart';
 import 'schedule.dart';
 
 enum _Panel { none, emoji, gif }
@@ -52,8 +54,17 @@ class ComposerState extends State<Composer> {
   @override
   void initState() {
     super.initState();
-    _text.addListener(() => setState(() {}));
+    // brouillon laissé dans cette conversation
+    _text.text = store.draftFor(widget.contact.key);
+    _text.addListener(() {
+      setState(() {});
+      if (_text.text != store.draftFor(widget.contact.key)) store.setDraft(widget.contact.key, _text.text);
+    });
+    focus.addListener(() => setState(() {}));
     _recorder.addListener(() => setState(() {}));
+    QuickReplies.load().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   Future<void> _startVoice() async {
@@ -312,6 +323,35 @@ class ComposerState extends State<Composer> {
                   ),
               ]),
             ),
+          // réponses rapides : champ vide, en un toucher (modifiables avec « Modifier »)
+          if (focus.hasFocus && !hasText && !_recording && _suggestions.isEmpty && reply == null)
+            SizedBox(
+              height: 44,
+              child: ListView(scrollDirection: Axis.horizontal, children: [
+                for (final q in QuickReplies.cache)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6, top: 4),
+                    child: ActionChip(
+                      label: Text(q),
+                      onPressed: () {
+                        _text.text = q;
+                        _text.selection = TextSelection.collapsed(offset: q.length);
+                      },
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6, top: 4),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.edit_outlined, size: 16),
+                    label: const Text('Modifier'),
+                    onPressed: () async {
+                      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QuickRepliesPage()));
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                ),
+              ]),
+            ),
           const SizedBox(height: 4),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             IconButton(
@@ -392,14 +432,26 @@ class ComposerState extends State<Composer> {
                 tooltip: 'Envoyer le vocal',
               )
             else if (hasText || !canVoice)
-              GestureDetector(
-                onLongPress: _sendOptions,
-                onSecondaryTap: _sendOptions,
-                child: IconButton.filled(
-                  style: IconButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
-                  onPressed: _sendText,
-                  icon: const Icon(Icons.send_rounded),
-                  tooltip: 'Envoyer par ${sendNet.label} (appui long : programmer${widget.contact.rooms.length > 1 ? ', changer de réseau' : ''})',
+              // pas d'infobulle ici : sur Android elle « mangeait » l'appui long (programmer) et cachait « Lu »
+              Semantics(
+                button: true,
+                label: 'Envoyer par ${sendNet.label}. Appui long : programmer',
+                child: Material(
+                  color: color,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: _sendText,
+                    onLongPress: () {
+                      HapticFeedback.mediumImpact();
+                      _sendOptions();
+                    },
+                    onSecondaryTap: _sendOptions,
+                    child: const Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Icon(Icons.send_rounded, color: Colors.white, size: 22),
+                    ),
+                  ),
                 ),
               )
             else

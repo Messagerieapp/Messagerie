@@ -1,5 +1,6 @@
 package fr.louis.messagerie
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -12,7 +13,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import java.io.File
@@ -22,7 +26,8 @@ import java.net.URL
 /**
  * Mises à jour automatiques, sans rien toucher : quelques fois par jour (Wi-Fi), le téléphone regarde
  * la version déposée sur le serveur, télécharge l'APK et l'installe en silence (Android 12 et plus,
- * l'appli se met à jour elle-même). Android 14+ attend que l'appli ne soit pas à l'écran.
+ * l'appli se met à jour elle-même), et chaque nuit vers 4 h. Jamais pendant qu'on s'en sert : quand
+ * l'appli est quittée depuis 3 minutes, ou écran éteint ; au retour, la conversation ouverte est rouverte.
  * Seule condition, une fois pour toutes : l'autorisation « Installer des applis inconnues » pour Messagerie.
  * Si Android exige quand même une confirmation, une notification « touche pour installer » la remplace.
  */
@@ -61,6 +66,7 @@ object AutoUpdate {
                     .build()
             )
         }
+        try { scheduleNight(ctx) } catch (_: Throwable) {}
         if (now) {
             js.schedule(
                 JobInfo.Builder(JOB_NOW, cn)
@@ -68,6 +74,35 @@ object AutoUpdate {
                     .build()
             )
         }
+    }
+
+    /** Chaque nuit vers 4 h (minute propre à chaque téléphone) : vérification et installation. */
+    fun scheduleNight(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val minute = p.getInt("nightMinute", -1).takeIf { it >= 0 } ?: (0..29).random().also { p.edit().putInt("nightMinute", it).apply() }
+        val c = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 4)
+            set(java.util.Calendar.MINUTE, minute)
+            set(java.util.Calendar.SECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis() + 60_000) add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        val pi = PendingIntent.getBroadcast(
+            ctx, 4714, Intent(ctx, UpdateNight::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, c.timeInMillis, pi)
+    }
+
+    /** La nuit : la vérification part tout de suite (dès que le réseau est là). */
+    fun nightCheck(ctx: Context) {
+        log(ctx, "vérification de la nuit")
+        val js = ctx.getSystemService(JobScheduler::class.java) ?: return
+        js.schedule(
+            JobInfo.Builder(JOB_NOW, ComponentName(ctx, UpdateJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .build()
+        )
     }
 
     private fun homeserver(ctx: Context): String? =
@@ -107,6 +142,15 @@ object AutoUpdate {
     }
 
     @Volatile private var busy = false
+
+    private const val HIDE_DELAY = 3 * 60_000L
+    @Volatile private var hiddenAt = 0L
+    private val main = Handler(Looper.getMainLooper())
+    private var screenReceiver: BroadcastReceiver? = null
+
+    /** En cours d'utilisation : à l'écran, ou quittée il y a moins de 3 minutes (juste un passage dans une autre appli). */
+    private fun inUse(): Boolean =
+        appInForeground() || MainActivity.visible || System.currentTimeMillis() - hiddenAt < HIDE_DELAY
 
     private fun appInForeground(): Boolean {
         val st = android.app.ActivityManager.RunningAppProcessInfo()
@@ -153,7 +197,7 @@ object AutoUpdate {
         // une installation déjà prête (en attente qu'on quitte l'appli) : on la reprend
         val pending = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("pending", -1)
         if (pending >= 0 && installer.getSessionInfo(pending) != null) {
-            if (now || !appInForeground()) return commitPending(ctx)
+            if (now || !inUse()) return commitPending(ctx)
             log(ctx, "prête, attend qu'on quitte l'appli")
             return true
         }
@@ -184,19 +228,9 @@ object AutoUpdate {
         apk.delete()
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("pending", id).apply()
         log(ctx, "APK ${archived.versionName} prêt (session $id)")
-        if (now || !appInForeground()) return commitPending(ctx)
-        if (Build.VERSION.SDK_INT >= 34) {
-            try {
-                val constraints = PackageInstaller.InstallConstraints.Builder().setAppNotForegroundRequired().build()
-                installer.commitSessionAfterInstallConstraintsAreMet(id, resultIntent(ctx, id).intentSender, constraints, 24 * 60 * 60 * 1000L)
-                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("pending").apply()
-                log(ctx, "installation programmée à la sortie de l'appli")
-                return true
-            } catch (e: Throwable) {
-                // Android refuse l'attente automatique (appli installée au départ par le navigateur) : on installera à la sortie
-                log(ctx, "attente Android refusée (${e.javaClass.simpleName}), installation à la sortie de l'appli")
-            }
-        }
+        if (now || !inUse()) return commitPending(ctx)
+        log(ctx, "installation dès que l'appli est quittée depuis 3 min (ou écran éteint)")
+        if (!MainActivity.visible) onAppHidden(ctx)
         return true
     }
 
@@ -216,10 +250,39 @@ object AutoUpdate {
         }
     }
 
-    /** L'appli passe en arrière-plan : si une mise à jour est prête, on l'installe maintenant. */
+    private val hiddenCommit = Runnable {
+        val app = appCtx ?: return@Runnable
+        if (!MainActivity.visible) Thread { try { commitPending(app) } catch (_: Throwable) {} }.start()
+    }
+    private var appCtx: Context? = null
+
+    /** L'appli passe en arrière-plan : une mise à jour prête s'installe 3 minutes après, ou à l'extinction de l'écran. */
     fun onAppHidden(ctx: Context) {
-        if (ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("pending", -1) < 0) return
-        Thread { try { commitPending(ctx.applicationContext) } catch (_: Throwable) {} }.start()
+        hiddenAt = System.currentTimeMillis()
+        val app = ctx.applicationContext
+        appCtx = app
+        if (app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("pending", -1) < 0) return
+        main.removeCallbacks(hiddenCommit)
+        main.postDelayed(hiddenCommit, HIDE_DELAY)
+        if (screenReceiver == null) {
+            val r = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    if (!MainActivity.visible) {
+                        main.removeCallbacks(hiddenCommit)
+                        Thread { try { commitPending(app) } catch (_: Throwable) {} }.start()
+                    }
+                }
+            }
+            try {
+                app.registerReceiver(r, IntentFilter(Intent.ACTION_SCREEN_OFF))
+                screenReceiver = r
+            } catch (_: Throwable) {}
+        }
+    }
+
+    /** Retour dans l'appli : on n'installe pas sous les yeux. */
+    fun onAppShown() {
+        main.removeCallbacks(hiddenCommit)
     }
 
     /** Android demande une confirmation : une notification discrète pour finir en un toucher. */
@@ -237,6 +300,13 @@ object AutoUpdate {
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build())
+    }
+}
+
+class UpdateNight : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        try { AutoUpdate.scheduleNight(ctx) } catch (_: Throwable) {}
+        AutoUpdate.nightCheck(ctx)
     }
 }
 

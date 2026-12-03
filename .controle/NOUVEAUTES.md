@@ -5,6 +5,11 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.44
+- Plus de notification « Messagerie connectée » : les messages arrivent par push, mises à jour la nuit et sans bandeau
+- Nouveau : réponses rapides perso, épingler, « Me le rappeler », brouillons, widget, transcription des vocaux, résumé de groupe par Claude
+- E-mails rangés par conversation (supprimer, archiver, transférer, répondre à tous) et recherche dans les Réglages
+
 ## 2.9.43
 - Réglages : en y revenant dans les 5 minutes, tu retrouves la page à la même hauteur (sous-pages comprises)
 

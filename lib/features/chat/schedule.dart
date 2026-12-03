@@ -101,3 +101,15 @@ Future<void> editOutbox(BuildContext context, OutboxItem item) async {
   final text = ctrl.text.trim();
   if (ok == true && text.isNotEmpty) await store.updateOutbox(item, text: text, at: at);
 }
+
+/// « aujourd'hui à 18h00 », « demain à 9h00 », « vendredi 5/12 à 9h00 ».
+String whenLabel(DateTime at) {
+  final now = DateTime.now();
+  final days = DateTime(at.year, at.month, at.day).difference(DateTime(now.year, now.month, now.day)).inDays;
+  final day = switch (days) {
+    0 => 'aujourd\'hui',
+    1 => 'demain',
+    _ => '${_days[at.weekday - 1]} ${at.day}/${at.month}',
+  };
+  return '$day à ${_hm(at)}';
+}

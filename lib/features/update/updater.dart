@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app.dart';
 import '../../core/diag.dart';
+import '../chat/conversation.dart';
 
 /// Mises à jour : au lancement, l'appli regarde s'il existe une version plus récente sur GitHub
 /// et propose de l'installer en un toucher. Silencieux s'il n'y a rien (ou pas d'Internet).
@@ -105,12 +106,35 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
   bool? _auto; // Android : mises à jour automatiques autorisées ?
   /// 0 = rien, 1 = installation en cours, 2 = rien ne s'est passé : repli sur l'installateur Android classique
   int _stage = 0;
+  /// mise à jour automatique en retard (plus de 12 h) : le bandeau réapparaît, en secours
+  bool _late = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _check();
+    if (!kIsWeb) _restoreAfterUpdate();
+  }
+
+  /// Juste après une mise à jour automatique (l'appli a redémarré) : on rouvre la conversation qui était
+  /// à l'écran, pour que la mise à jour passe inaperçue.
+  Future<void> _restoreAfterUpdate() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final last = p.getString('lastRunVersion');
+      await p.setString('lastRunVersion', Updater.current);
+      if (last == null || Updater.current.isEmpty || last == Updater.current) return;
+      final parts = (p.getString('resumeConv') ?? '').split('|');
+      if (parts.length != 2 || parts[0].isEmpty) return;
+      final at = int.tryParse(parts[1]) ?? 0;
+      if (DateTime.now().millisecondsSinceEpoch - at > 12 * 3600 * 1000) return;
+      final key = parts[0];
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || store.contactByKey(key) == null || ConversationView.openKey != null) return;
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: key)));
+      });
+    } catch (_) {}
   }
 
   @override
@@ -122,6 +146,11 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) _check();
+    if (s == AppLifecycleState.paused && !kIsWeb) {
+      // ce qui est à l'écran, au cas où une mise à jour s'installe pendant l'absence
+      unawaited(SharedPreferences.getInstance().then((p) =>
+          p.setString('resumeConv', '${ConversationView.openKey ?? ''}|${DateTime.now().millisecondsSinceEpoch}')));
+    }
   }
 
   Future<void> _check() async {
@@ -137,6 +166,13 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
         final st = Map<String, dynamic>.from(await _ch.invokeMethod('autoUpdateStatus') as Map);
         auto = st['allowed'] == true;
         if (auto) await _ch.invokeMethod('autoUpdateNow');
+        // pas de bandeau : la mise à jour s'installe seule (appli quittée, ou la nuit vers 4 h).
+        // Il ne revient qu'en secours, si elle n'est toujours pas installée 12 h plus tard.
+        final p = await SharedPreferences.getInstance();
+        final k = 'updSeen_${u.version}';
+        final seen = p.getInt(k) ?? DateTime.now().millisecondsSinceEpoch;
+        await p.setInt(k, seen);
+        _late = DateTime.now().millisecondsSinceEpoch - seen > 12 * 3600 * 1000;
       } catch (_) {}
       unawaited(_journal());
     }
@@ -189,6 +225,7 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
   Widget build(BuildContext context) {
     final u = _u;
     if (u == null || _hidden) return const SizedBox.shrink();
+    if (_auto == true && _stage == 0 && !_late) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     final (title, sub) = switch (_auto) {
       true when _stage == 1 => ('Installation de la ${u.version}…', 'L\'appli va se fermer quelques secondes, rouvre-la ensuite'),

@@ -63,7 +63,8 @@ class MailService {
           if (ids.isEmpty) return <MailItem>[];
           seq = MessageSequence.fromIds(ids.reversed.take(count).toList());
         }
-        final res = await c.fetchMessages(seq, '(UID FLAGS ENVELOPE)');
+        final gmail = a.imapHost.contains('gmail');
+        final res = await c.fetchMessages(seq, gmail ? '(UID FLAGS ENVELOPE X-GM-THRID)' : '(UID FLAGS ENVELOPE)');
         final out = <MailItem>[];
         for (final m in res.messages) {
           final e = m.envelope;
@@ -78,7 +79,9 @@ class MailService {
             messageId: e?.messageId,
             inAll: !(query == null || query.trim().isEmpty),
             to: [for (final t in e?.to ?? const <MailAddress>[]) t.email],
-          ));
+            cc: [for (final t in e?.cc ?? const <MailAddress>[]) t.email],
+            thread: m.xGmThrid,
+          )..account = a.email);
         }
         out.sort((x, y) => y.date.compareTo(x.date));
         return out;
@@ -143,8 +146,47 @@ class MailService {
         return m;
       });
 
+  /// Actions sur des e-mails d'une même boîte : « trash » (corbeille), « archive », « read », « unread ».
+  static Future<void> act(MailAccount a, List<MailItem> items, String action) => _imap(a, (c) async {
+        for (final inAll in {for (final m in items) m.inAll}) {
+          final uids = [for (final m in items) if (m.inAll == inAll) m.uid];
+          if (uids.isEmpty) continue;
+          if (inAll) {
+            await _selectAllMail(c);
+          } else {
+            await c.selectInbox();
+          }
+          final seq = MessageSequence.fromIds(uids, isUid: true);
+          switch (action) {
+            case 'read':
+              await c.uidMarkSeen(seq);
+            case 'unread':
+              await c.uidMarkUnseen(seq);
+            case 'trash':
+            case 'archive':
+              final boxes = await c.listMailboxes(recursive: true);
+              final target = boxes
+                  .where((b) => action == 'trash' ? b.isTrash : (b.hasFlag(MailboxFlag.archive) || b.hasFlag(MailboxFlag.all)))
+                  .firstOrNull;
+              if (target != null && !(action == 'archive' && inAll)) {
+                await c.uidMove(seq, targetMailbox: target);
+              } else if (action == 'trash') {
+                await c.uidMarkDeleted(seq);
+                await c.uidExpunge(seq);
+              } else if (target == null) {
+                throw UnsupportedError('archive');
+              }
+          }
+        }
+        for (final m in items) {
+          if (action == 'read') m.seen = true;
+          if (action == 'unread') m.seen = false;
+        }
+      });
+
   static Future<void> send(MailAccount a,
       {required List<String> to,
+      List<String> cc = const [],
       required String subject,
       required String body,
       List<MailAttachment> files = const [],
@@ -152,6 +194,7 @@ class MailService {
     final b = MessageBuilder()
       ..from = [MailAddress(null, a.email)]
       ..to = [for (final t in to) MailAddress(null, t.trim())]
+      ..cc = cc.isEmpty ? null : [for (final t in cc) MailAddress(null, t.trim())]
       ..subject = subject
       ..text = body;
     if (replyTo?.messageId != null) {

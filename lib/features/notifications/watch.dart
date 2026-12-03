@@ -63,11 +63,11 @@ class WatchSupport {
   static const defaults = ['OK 👍', 'J\'arrive', 'Je te rappelle', 'Merci !', 'Je te réponds dès que possible'];
 
   /// Réponses toutes prêtes proposées sous « Répondre » (montre et téléphone).
-  static Future<List<String>> quickReplies() async {
+  static Future<List<String>> quickReplies({bool all = false}) async {
     try {
       final p = await SharedPreferences.getInstance();
-      final l = p.getStringList(prefKey);
-      return (l ?? defaults).where((s) => s.trim().isNotEmpty).take(8).toList();
+      final l = (p.getStringList(prefKey) ?? defaults).where((s) => s.trim().isNotEmpty);
+      return (all ? l : l.take(8)).toList();
     } catch (_) {
       return defaults;
     }

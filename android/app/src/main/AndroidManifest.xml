@@ -85,6 +85,19 @@
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
         <receiver android:name=".UpdateResult" android:exported="false" />
+        <receiver android:name=".UpdateNight" android:exported="false" />
+        <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <receiver android:name=".HomeWidget" android:label="Messagerie" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/home_widget_info" />
+        </receiver>
+        <receiver android:name=".UpdateDone" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- Réponse rapide et « lu » depuis la notification, même appli fermée -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
         <!-- Don't delete the meta-data below.

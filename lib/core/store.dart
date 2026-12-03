@@ -28,6 +28,9 @@ typedef IncomingListener = void Function(Contact contact, RoomInfo room, Msg msg
 
 /// Cœur de l'appli : synchronisation avec le serveur, salons, contacts unifiés, envoi.
 class AppStore extends ChangeNotifier {
+  /// Prévenu quand l'heure du prochain message programmé change (le service de fond s'allume au besoin).
+  void Function()? onOutboxNextChanged;
+
   MatrixApi? api;
   bool restoring = true;
   bool initialSyncDone = false;
@@ -60,6 +63,9 @@ class AppStore extends ChangeNotifier {
 
   Future<void> restore() async {
     final p = await SharedPreferences.getInstance();
+    try {
+      drafts.addAll(Map<String, String>.from(jsonDecode(p.getString('drafts') ?? '{}') as Map));
+    } catch (_) {}
     final token = p.getString('token');
     if (token != null) {
       api = MatrixApi(p.getString('hs') ?? kDefaultHomeserver,
@@ -141,14 +147,33 @@ class AppStore extends ChangeNotifier {
         LocalCache.save({'user': myUserId, 'settings': settings.toJson(), 'rooms': const []});
         return;
       }
-      LocalCache.save({
+      LocalCache.save(_cacheSnapshot());
+    });
+  }
+
+  Map<String, dynamic> _cacheSnapshot() => {
         'user': myUserId,
         'since': _since,
         'contacts': data.toJson(),
         'settings': settings.toJson(),
         'rooms': [for (final r in rooms.values) r.toJson()],
-      });
-    });
+      };
+
+  /// Sans écran (réveil par push, ou juste après une mise à jour) : une synchro enregistrée tout de suite
+  /// dans la copie locale, pour que l'appli s'ouvre déjà à jour, sans actualisation visible.
+  Future<void> warmUp() async {
+    final p = await SharedPreferences.getInstance();
+    final token = p.getString('token');
+    if (token == null) return;
+    api ??= MatrixApi(p.getString('hs') ?? kDefaultHomeserver,
+        accessToken: token, userId: p.getString('userId'), deviceId: p.getString('deviceId'));
+    if (rooms.isEmpty) await _loadCache();
+    if (!settings.localCopy) return;
+    final res = await api!.sync(since: _since, timeoutMs: 0);
+    _processSync(res, notify: false);
+    _since = res['next_batch'] as String?;
+    initialSyncDone = true;
+    if (_since != null) await LocalCache.save(_cacheSnapshot());
   }
 
   // ---------- Synchronisation ----------
@@ -215,7 +240,10 @@ class AppStore extends ChangeNotifier {
     for (final ev in _list(res['account_data']?['events'])) {
       if (ev['type'] == ContactsData.type) data = ContactsData.fromJson(ev['content']);
       if (ev['type'] == AppSettings.type) settings = AppSettings.fromJson(ev['content']);
-      if (ev['type'] == Outbox.type) outbox = Outbox.fromJson(ev['content']);
+      if (ev['type'] == Outbox.type) {
+        outbox = Outbox.fromJson(ev['content']);
+        unawaited(_publishOutboxNext());
+      }
       if (ev['type'] == mailType && ev['content'] is Map) {
         mailConfig = _mailNormalize(Map<String, dynamic>.from(ev['content'] as Map));
       }
@@ -948,6 +976,74 @@ class AppStore extends ChangeNotifier {
   }
 
   bool isFavorite(String key) => data.favorites.contains(key);
+
+  // ---------- Épingler, « Me le rappeler », brouillons ----------
+
+  bool isPinned(String key) => data.pinned.contains(key);
+
+  Future<void> togglePin(String key) async {
+    if (!data.pinned.remove(key)) data.pinned.insert(0, key);
+    await _saveContactsData();
+  }
+
+  int? reminderOf(String key) => data.reminders[key];
+  bool reminderDue(String key) {
+    final at = data.reminders[key];
+    return at != null && at <= DateTime.now().millisecondsSinceEpoch;
+  }
+
+  /// Prévenu à chaque rappel posé ou retiré (l'alarme du téléphone suit).
+  void Function(String key, int? at)? onReminderChanged;
+
+  Future<void> setReminder(String key, int? at) async {
+    if (at == null) {
+      if (data.reminders.remove(key) == null) return;
+    } else {
+      data.reminders[key] = at;
+    }
+    onReminderChanged?.call(key, at);
+    await _saveContactsData();
+  }
+
+  /// Accueil : épinglées d'abord, puis les rappels arrivés à l'heure, puis le reste (ordre inchangé).
+  List<Contact> pinnedFirst(List<Contact> l) {
+    final pinned = <Contact>[], due = <Contact>[], rest = <Contact>[];
+    for (final c in l) {
+      if (isPinned(c.key)) {
+        pinned.add(c);
+      } else if (reminderDue(c.key)) {
+        due.add(c);
+      } else {
+        rest.add(c);
+      }
+    }
+    if (pinned.isEmpty && due.isEmpty) return l;
+    pinned.sort((a, b) => data.pinned.indexOf(a.key).compareTo(data.pinned.indexOf(b.key)));
+    return [...pinned, ...due, ...rest];
+  }
+
+  /// Texte commencé et pas envoyé, par conversation (gardé sur ce téléphone).
+  final Map<String, String> drafts = {};
+  Timer? _draftTimer;
+  String draftFor(String key) => drafts[key] ?? '';
+
+  void setDraft(String key, String text) {
+    final had = (drafts[key] ?? '').isNotEmpty;
+    final has = text.trim().isNotEmpty;
+    if (has) {
+      drafts[key] = text;
+    } else {
+      drafts.remove(key);
+    }
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 600), () async {
+      try {
+        final p = await SharedPreferences.getInstance();
+        await p.setString('drafts', jsonEncode(drafts));
+      } catch (_) {}
+    });
+    if (had != has) notifyListeners();
+  }
 
   Future<void> toggleFavorite(String key) async {
     if (!data.favorites.remove(key)) data.favorites.add(key);
@@ -1755,7 +1851,23 @@ class AppStore extends ChangeNotifier {
 
   Future<void> _saveOutbox() async {
     notifyListeners();
+    await _publishOutboxNext();
     await api!.setAccountData(Outbox.type, outbox.toJson());
+  }
+
+  /// Heure du prochain message programmé, lue par le service d'arrière-plan : il l'envoie à l'heure
+  /// même appli fermée (et le serveur le fait aussi, téléphone éteint).
+  Future<void> _publishOutboxNext() async {
+    try {
+      final times = outbox.items.map((x) => x.at).whereType<int>().toList()..sort();
+      final p = await SharedPreferences.getInstance();
+      if (times.isEmpty) {
+        await p.remove('outboxNext');
+      } else {
+        await p.setInt('outboxNext', times.first);
+      }
+      onOutboxNextChanged?.call();
+    } catch (_) {}
   }
 
   Future<void> scheduleText(RoomInfo room, String text, {DateTime? at, String? replyTo}) async {

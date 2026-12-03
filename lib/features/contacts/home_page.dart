@@ -20,9 +20,11 @@ import 'directory_page.dart';
 import '../update/updater.dart';
 import '../search/search_page.dart';
 import '../settings/settings_page.dart';
+import '../settings/settings_search.dart';
 import 'merge.dart';
 import 'tags.dart';
 import 'pub.dart';
+import '../chat/schedule.dart';
 import 'trash_page.dart';
 
 /// Écran principal : la liste des conversations unifiées.
@@ -103,6 +105,19 @@ class _HomePageState extends State<HomePage> {
               onTap: () => Navigator.pop(ctx, 'unread'),
             ),
             ListTile(
+              leading: Icon(store.isPinned(c.key) ? Icons.push_pin : Icons.push_pin_outlined),
+              title: Text(store.isPinned(c.key) ? 'Ne plus épingler' : 'Épingler en haut'),
+              onTap: () => Navigator.pop(ctx, 'pin'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.notifications_active_outlined),
+              title: Text(store.reminderOf(c.key) != null ? 'Retirer le rappel' : 'Me le rappeler'),
+              subtitle: store.reminderOf(c.key) != null
+                  ? Text('Prévu ${whenLabel(DateTime.fromMillisecondsSinceEpoch(store.reminderOf(c.key)!))}')
+                  : const Text('Pour ne pas oublier de répondre'),
+              onTap: () => Navigator.pop(ctx, 'remind'),
+            ),
+            ListTile(
               leading: const Icon(Icons.label_outline),
               title: const Text('Étiquette'),
               subtitle: const Text('Pro, Perso, Famille ou personnalisée'),
@@ -125,6 +140,18 @@ class _HomePageState extends State<HomePage> {
       ),
     );
     if (v == 'unread') await store.setMarkedUnread(c, !unread);
+    if (v == 'pin') await store.togglePin(c.key);
+    if (v == 'remind' && mounted) {
+      if (store.reminderOf(c.key) != null) {
+        await store.setReminder(c.key, null);
+      } else {
+        final at = await pickScheduleTime(context);
+        if (at != null) {
+          await store.setReminder(c.key, at.millisecondsSinceEpoch);
+          if (mounted) toast(context, 'Je te le rappelle ${whenLabel(at)}');
+        }
+      }
+    }
     if (v == 'trash') await _trash([c.key]);
     if (v == 'tag' && mounted) {
       final cur = {
@@ -433,6 +460,7 @@ class _HomePageState extends State<HomePage> {
       final q = AppStore.normalize(_query);
       contacts = contacts.where((c) => AppStore.normalize(c.name).contains(q)).toList();
     }
+    if (_query.isEmpty) contacts = store.pinnedFirst(contacts);
     final showExtras = !_picking && _query.isEmpty && _filter == null && _tag == null;
     final favs = favMode == 'bubbles' && showExtras ? store.favorites : const <Contact>[];
     final suggestion = showExtras ? store.suggestions.firstOrNull : null;
@@ -642,6 +670,9 @@ class _HomePageState extends State<HomePage> {
                       tag: _tag,
                     ),
                   ),
+                // en bas, discrètement : les réglages qui correspondent (« pub » → Étiquettes)
+                if (_query.trim().length >= 2 && !_picking)
+                  SliverToBoxAdapter(child: SettingsSearchResults(query: _query)),
               ],
             ),
     );
@@ -823,6 +854,7 @@ class ContactTile extends StatelessWidget {
     final unread = contact.unread;
     final isUnread = contact.isUnread;
     final fav = store.isFavorite(contact.key);
+    final draft = store.draftFor(contact.key);
     final accent = lastNet?.color ?? Theme.of(context).colorScheme.primary;
     // groupe : qui est dedans, à côté du nom (sauf si le nom est déjà la liste)
     final members = store.membersLabel(contact);
@@ -857,6 +889,20 @@ class ContactTile extends StatelessWidget {
               padding: EdgeInsets.only(left: 4),
               child: Icon(Icons.star_rounded, size: 16, color: Colors.amber),
             ),
+          if (store.isPinned(contact.key))
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Icon(Icons.push_pin, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+          if (store.reminderOf(contact.key) != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Icon(Icons.notifications_active,
+                  size: 15,
+                  color: store.reminderDue(contact.key)
+                      ? Colors.orange
+                      : Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
           if (showMembers)
             Flexible(
               child: Padding(
@@ -869,7 +915,16 @@ class ContactTile extends StatelessWidget {
             ),
         ],
       ),
-      subtitle: last == null
+      subtitle: draft.isNotEmpty
+          ? Text.rich(
+              TextSpan(children: [
+                const TextSpan(text: 'Brouillon : ', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600)),
+                TextSpan(text: draft.replaceAll('\n', ' ')),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            )
+          : last == null
           ? null
           : Row(
               children: [

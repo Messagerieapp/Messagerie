@@ -79,6 +79,63 @@ class MailPage extends StatefulWidget {
 class _MailPageState extends State<MailPage> {
   List<MailItem>? _items;
   String? _error;
+  /// conversations choisies (appui long) : supprimer, archiver, lu / non lu en une fois
+  final Set<String> _picked = {};
+
+  Widget _threadTile(MailThread t, ColorScheme scheme) {
+    final m = t.latest;
+    final n = t.items.length;
+    final names = <String>[];
+    for (final x in t.items.reversed) {
+      final who = _accounts().any((a) => a.email == x.fromEmail) ? 'Moi' : x.fromName.split(' ').first;
+      if (!names.contains(who)) names.add(who);
+    }
+    final picked = _picked.contains(t.key);
+    return ListTile(
+      selected: picked,
+      leading: _picked.isNotEmpty
+          ? SizedBox(width: 40, child: Checkbox(value: picked, onChanged: (_) => _togglePick(t)))
+          : PlainAvatar(name: m.fromName, radius: 20),
+      title: Row(children: [
+        Expanded(
+          child: Text(n > 1 && names.length > 1 ? names.join(', ') : m.fromName,
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: t.unread ? FontWeight.w700 : FontWeight.normal)),
+        ),
+        if (n > 1)
+          Padding(
+            padding: const EdgeInsets.only(left: 6, right: 8),
+            child: Text('$n', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
+          ),
+        Text(_date(m.date), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+      ]),
+      subtitle: Text(_accounts().length > 1 ? '${m.subject} · ${_account(m.account)?.label ?? ''}' : m.subject,
+          maxLines: 1, overflow: TextOverflow.ellipsis),
+      onLongPress: () => _togglePick(t),
+      onTap: () {
+        if (_picked.isNotEmpty) return _togglePick(t);
+        Navigator.of(context)
+            .push(MaterialPageRoute(
+                builder: (_) => n == 1 ? MailReadPage(item: m) : MailThreadPage(thread: t)))
+            .then((_) {
+          if (mounted) setState(() {});
+        });
+      },
+    );
+  }
+
+  void _togglePick(MailThread t) => setState(() => _picked.contains(t.key) ? _picked.remove(t.key) : _picked.add(t.key));
+
+  Future<void> _actOnPicked(String action) async {
+    final threads = groupMailThreads(_items ?? const []).where((t) => _picked.contains(t.key)).toList();
+    final mails = [for (final t in threads) ...t.items];
+    setState(_picked.clear);
+    final ok = await mailAct(context, mails, action);
+    if (ok && (action == 'trash' || action == 'archive') && mounted) {
+      setState(() => _items?.removeWhere(mails.contains));
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
   bool _ready = false;
   late final TextEditingController _search = widget.searchController ?? TextEditingController();
   Timer? _debounce;
@@ -196,26 +253,27 @@ class _MailPageState extends State<MailPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                 child: Text(_error!, style: TextStyle(color: scheme.error, fontSize: 13)),
               ),
-            for (final m in _items!)
-              ListTile(
-                leading: PlainAvatar(name: m.fromName, radius: 20),
-                title: Row(children: [
-                  Expanded(
-                    child: Text(m.fromName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: m.seen ? FontWeight.normal : FontWeight.w700)),
-                  ),
-                  Text(_date(m.date), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-                ]),
-                subtitle: Text(
-                    _accounts().length > 1 ? '${m.subject} · ${_account(m.account)?.label ?? ''}' : m.subject,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MailReadPage(item: m))),
-              ),
+            for (final t in groupMailThreads(_items!)) _threadTile(t, scheme),
           ],
         ]),
+      );
+    }
+    if (_picked.isNotEmpty) {
+      final allRead = groupMailThreads(_items ?? const []).where((t) => _picked.contains(t.key)).every((t) => !t.unread);
+      return Scaffold(
+        appBar: AppBar(
+          leading: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(_picked.clear)),
+          title: Text('${_picked.length}'),
+          actions: [
+            IconButton(
+                tooltip: allRead ? 'Marquer non lu' : 'Marquer lu',
+                icon: Icon(allRead ? Icons.mark_email_unread_outlined : Icons.mark_email_read_outlined),
+                onPressed: () => _actOnPicked(allRead ? 'unread' : 'read')),
+            IconButton(tooltip: 'Archiver', icon: const Icon(Icons.archive_outlined), onPressed: () => _actOnPicked('archive')),
+            IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: () => _actOnPicked('trash')),
+          ],
+        ),
+        body: body,
       );
     }
     return Scaffold(
@@ -469,6 +527,121 @@ class _MailAccountsPageState extends State<MailAccountsPage> {
   }
 }
 
+/// Supprimer (corbeille), archiver, lu / non lu : chaque e-mail dans sa propre boîte.
+Future<bool> mailAct(BuildContext context, List<MailItem> mails, String action) async {
+  final byAccount = <String, List<MailItem>>{};
+  for (final m in mails) {
+    byAccount.putIfAbsent(m.account, () => []).add(m);
+  }
+  try {
+    for (final e in byAccount.entries) {
+      final a = _account(e.key);
+      if (a != null) await MailService.act(a, e.value, action);
+    }
+    if (context.mounted) {
+      final n = mails.length;
+      final what = n > 1 ? '$n e-mails' : 'E-mail';
+      switch (action) {
+        case 'trash':
+          toast(context, '$what dans la corbeille');
+        case 'archive':
+          toast(context, '$what archivé${n > 1 ? 's' : ''}');
+      }
+    }
+    return true;
+  } catch (_) {
+    if (context.mounted) {
+      toast(context, action == 'archive' ? 'Cette boîte ne permet pas d\'archiver' : 'Action impossible pour l\'instant, réessaie');
+    }
+    return false;
+  }
+}
+
+String _quote(MailItem r) =>
+    '\n\nLe ${_date(r.date)}, ${r.fromName} a écrit :\n${(r.body ?? '').split('\n').map((l) => '> $l').join('\n')}';
+
+/// Répondre, répondre à tous, transférer : la page d'écriture pré-remplie, envoi depuis la bonne boîte.
+void composeFrom(BuildContext context, MailItem m, String kind) {
+  final mine = {for (final a in _accounts()) a.email.toLowerCase()};
+  final subject = m.subject;
+  String pre(String p) => subject.toLowerCase().startsWith('${p.toLowerCase()}:') ? subject : '$p: $subject';
+  Widget page;
+  if (kind == 'forward') {
+    final header = '\n\n---------- E-mail transféré ----------\nDe : ${m.fromName} <${m.fromEmail}>\n'
+        'Date : ${_date(m.date)}\nObjet : ${m.subject}\n\n${m.body ?? ''}';
+    page = ComposeMailPage(subject: pre('TR'), body: header, from: m.account, title: 'Transférer');
+  } else {
+    final cc = kind == 'all'
+        ? {...m.to, ...m.cc}.where((e) => !mine.contains(e.toLowerCase()) && e.toLowerCase() != m.fromEmail.toLowerCase()).toList()
+        : const <String>[];
+    page = ComposeMailPage(to: m.fromEmail, cc: cc, subject: pre('Re'), replyTo: m, title: kind == 'all' ? 'Répondre à tous' : null);
+  }
+  Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+}
+
+/// Une conversation de plusieurs e-mails, du plus ancien au plus récent.
+class MailThreadPage extends StatefulWidget {
+  final MailThread thread;
+  const MailThreadPage({super.key, required this.thread});
+  @override
+  State<MailThreadPage> createState() => _MailThreadPageState();
+}
+
+class _MailThreadPageState extends State<MailThreadPage> {
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.thread;
+    final scheme = Theme.of(context).colorScheme;
+    final list = t.items.reversed.toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(t.latest.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            tooltip: t.unread ? 'Marquer lu' : 'Marquer non lu',
+            icon: Icon(t.unread ? Icons.mark_email_read_outlined : Icons.mark_email_unread_outlined),
+            onPressed: () async {
+              await mailAct(context, t.items, t.unread ? 'read' : 'unread');
+              if (mounted) setState(() {});
+            },
+          ),
+          IconButton(
+            tooltip: 'Archiver la conversation',
+            icon: const Icon(Icons.archive_outlined),
+            onPressed: () async {
+              if (await mailAct(context, t.items, 'archive') && context.mounted) Navigator.pop(context);
+            },
+          ),
+          IconButton(
+            tooltip: 'Supprimer la conversation',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () async {
+              if (await mailAct(context, t.items, 'trash') && context.mounted) Navigator.pop(context);
+            },
+          ),
+        ],
+      ),
+      body: ListView(children: [
+        for (final m in list)
+          ListTile(
+            leading: PlainAvatar(name: m.fromName, radius: 18),
+            title: Row(children: [
+              Expanded(
+                child: Text(m.fromName,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: m.seen ? FontWeight.normal : FontWeight.w700)),
+              ),
+              Text(_date(m.date), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            ]),
+            subtitle: Text(m.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => MailReadPage(item: m)))
+                .then((_) => mounted ? setState(() {}) : null),
+          ),
+      ]),
+    );
+  }
+}
+
 class MailReadPage extends StatefulWidget {
   final MailItem item;
   const MailReadPage({super.key, required this.item});
@@ -483,6 +656,10 @@ class _MailReadPageState extends State<MailReadPage> {
   void initState() {
     super.initState();
     final a = _account(widget.item.account);
+    if (a != null && !widget.item.seen) {
+      // ouvert = lu (comme dans Gmail)
+      MailService.act(a, [widget.item], 'read').catchError((_) {});
+    }
     if (a != null && widget.item.body == null) {
       MailService.open(a, widget.item).then((_) {
         if (mounted) setState(() {});
@@ -498,6 +675,34 @@ class _MailReadPageState extends State<MailReadPage> {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return Scaffold(
       appBar: AppBar(actions: [
+        IconButton(
+          tooltip: 'Supprimer',
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () async {
+            if (await mailAct(context, [m], 'trash') && context.mounted) Navigator.pop(context);
+          },
+        ),
+        IconButton(
+          tooltip: 'Archiver',
+          icon: const Icon(Icons.archive_outlined),
+          onPressed: () async {
+            if (await mailAct(context, [m], 'archive') && context.mounted) Navigator.pop(context);
+          },
+        ),
+        PopupMenuButton<String>(
+          onSelected: (v) async {
+            if (v == 'unread') {
+              if (await mailAct(context, [m], 'unread') && context.mounted) Navigator.pop(context);
+            } else {
+              composeFrom(context, m, v);
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'all', child: ListTile(leading: Icon(Icons.reply_all), title: Text('Répondre à tous'))),
+            PopupMenuItem(value: 'forward', child: ListTile(leading: Icon(Icons.forward_outlined), title: Text('Transférer'))),
+            PopupMenuItem(value: 'unread', child: ListTile(leading: Icon(Icons.mark_email_unread_outlined), title: Text('Marquer non lu'))),
+          ],
+        ),
         IconButton(
           tooltip: 'Ouvrir dans Gmail',
           icon: const Icon(Icons.open_in_new),
@@ -537,12 +742,7 @@ class _MailReadPageState extends State<MailReadPage> {
         ],
       ]),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => ComposeMailPage(
-                  to: m.fromEmail,
-                  subject: m.subject.toLowerCase().startsWith('re:') ? m.subject : 'Re: ${m.subject}',
-                  replyTo: m,
-                ))),
+        onPressed: () => composeFrom(context, m, 'reply'),
         icon: const Icon(Icons.reply),
         label: const Text('Répondre'),
       ),
@@ -552,9 +752,14 @@ class _MailReadPageState extends State<MailReadPage> {
 
 class ComposeMailPage extends StatefulWidget {
   final String? to;
+  final List<String> cc;
   final String? subject;
+  final String? body;
+  final String? from;
+  final String? title;
   final MailItem? replyTo;
-  const ComposeMailPage({super.key, this.to, this.subject, this.replyTo});
+  const ComposeMailPage(
+      {super.key, this.to, this.cc = const [], this.subject, this.body, this.from, this.title, this.replyTo});
   @override
   State<ComposeMailPage> createState() => _ComposeMailPageState();
 }
@@ -562,10 +767,11 @@ class ComposeMailPage extends StatefulWidget {
 class _ComposeMailPageState extends State<ComposeMailPage> {
   late final _to = TextEditingController(text: widget.to ?? '');
   late final _subject = TextEditingController(text: widget.subject ?? '');
-  final _body = TextEditingController();
+  late final _cc = TextEditingController(text: widget.cc.join(', '));
+  late final _body = TextEditingController(text: widget.body ?? '');
   final List<MailAttachment> _files = [];
   bool _sending = false;
-  late String? _from = _account(widget.replyTo?.account)?.email;
+  late String? _from = _account(widget.from ?? widget.replyTo?.account)?.email;
 
   Future<void> _attach() async {
     try {
@@ -588,10 +794,9 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
     try {
       var body = _body.text;
       final r = widget.replyTo;
-      if (r?.body != null) {
-        body += '\n\nLe ${_date(r!.date)}, ${r.fromName} a écrit :\n${r.body!.split('\n').map((l) => '> $l').join('\n')}';
-      }
-      await MailService.send(a, to: to, subject: _subject.text, body: body, files: _files, replyTo: widget.replyTo);
+      if (r?.body != null) body += _quote(r!);
+      final cc = _cc.text.split(RegExp(r'[,;\s]+')).where((s) => s.contains('@')).toList();
+      await MailService.send(a, to: to, cc: cc, subject: _subject.text, body: body, files: _files, replyTo: widget.replyTo);
       if (!mounted) return;
       toast(context, 'E-mail envoyé');
       Navigator.pop(context);
@@ -607,7 +812,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.replyTo != null ? 'Répondre' : 'Nouvel e-mail'),
+        title: Text(widget.title ?? (widget.replyTo != null ? 'Répondre' : 'Nouvel e-mail')),
         actions: [
           IconButton(tooltip: 'Joindre (Drive, téléphone…)', onPressed: _attach, icon: const Icon(Icons.attach_file)),
           Padding(
@@ -630,6 +835,8 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
             onChanged: (v) => setState(() => _from = v),
           ),
         TextField(controller: _to, decoration: const InputDecoration(labelText: 'À'), keyboardType: TextInputType.emailAddress),
+        if (widget.cc.isNotEmpty)
+          TextField(controller: _cc, decoration: const InputDecoration(labelText: 'Cc'), keyboardType: TextInputType.emailAddress),
         TextField(controller: _subject, decoration: const InputDecoration(labelText: 'Objet')),
         for (final f in _files)
           Chip(
@@ -639,7 +846,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
           ),
         TextField(
           controller: _body,
-          autofocus: widget.to != null,
+          autofocus: widget.to != null || widget.body != null,
           minLines: 10,
           maxLines: null,
           textCapitalization: TextCapitalization.sentences,

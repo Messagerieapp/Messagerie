@@ -7,7 +7,9 @@ class MailService {
   static Future<MailAccount?> discover(String email, String password) async => null;
   static Future<List<MailItem>> inbox(MailAccount a, {int count = 40, String? query}) async => [];
   static Future<MailItem> open(MailAccount a, MailItem m) async => m;
+  static Future<void> act(MailAccount a, List<MailItem> items, String action) async => throw UnsupportedError('web');
   static Future<void> send(MailAccount a,
-          {required List<String> to, required String subject, required String body, List<MailAttachment> files = const [], MailItem? replyTo}) async =>
+          {required List<String> to,
+          List<String> cc = const [], required String subject, required String body, List<MailAttachment> files = const [], MailItem? replyTo}) async =>
       throw UnsupportedError('web');
 }

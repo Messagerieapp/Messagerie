@@ -10,6 +10,7 @@ import '../contacts/received_contact.dart';
 import 'link_preview.dart';
 import '../media/images.dart';
 import '../media/save.dart';
+import '../media/transcribe.dart';
 import '../media/voice.dart';
 
 class MessageBubble extends StatelessWidget {
@@ -69,7 +70,12 @@ class MessageBubble extends StatelessWidget {
       final group = photoGroup != null && photoGroup!.length > 1 ? photoGroup! : [msg];
       content = PhotoPile(photos: group, maxWidth: maxW.toDouble(), fallbackColor: fg);
     } else if (msg.isAudio && msg.mxc != null && !msg.deleted) {
-      content = VoicePlayer(msg: msg, color: accent, textColor: fg);
+      content = Transcripts.available
+          ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              VoicePlayer(msg: msg, color: accent, textColor: fg),
+              VoiceTranscript(msg: msg, color: fg),
+            ])
+          : VoicePlayer(msg: msg, color: accent, textColor: fg);
     } else if (msg.msgtype == 'm.file' && msg.mxc != null && !msg.deleted &&
         ((msg.mimetype ?? '').contains('vcard') || msg.body.toLowerCase().endsWith('.vcf'))) {
       // fiche contact reçue : proposer de l'ajouter

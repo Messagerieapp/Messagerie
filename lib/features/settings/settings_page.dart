@@ -25,17 +25,22 @@ import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
 import '../notifications/dnd.dart';
+import '../update/release_notes.dart';
 import '../update/updater.dart';
 import '../notifications/quiet_tile.dart';
 import '../notifications/watch.dart';
 import '../onboarding/members_page.dart';
 import '../contacts/tags.dart';
 import '../common/scroll_memory.dart';
+import 'settings_search.dart';
+import '../chat/quick_replies.dart';
 
 /// Réglages, groupés comme sur iPhone. Ils sont enregistrés sur ton serveur :
 /// identiques sur le téléphone et le PC.
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  /// section à montrer en arrivant (recherche de réglages)
+  final String? focusSection;
+  const SettingsPage({super.key, this.focusSection});
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
@@ -48,9 +53,36 @@ class _SettingsPageState extends State<SettingsPage> {
   bool? _contactsOk;
   bool _syncing = false;
 
+  final _search = TextEditingController();
+  ScrollController? _sc;
+
+  /// Va jusqu'à une section et la fait ressortir un instant.
+  void _goToSection(String title) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // la section peut être plus bas, pas encore construite : on descend jusqu'à la trouver
+      for (var i = 0; i < 30 && _Header.keys[title]?.currentContext == null; i++) {
+        final sc = _sc;
+        if (sc == null || !sc.hasClients) break;
+        final next = (sc.offset + 500).clamp(0.0, sc.position.maxScrollExtent);
+        if (next == sc.offset) break;
+        sc.jumpTo(next);
+        await Future.delayed(const Duration(milliseconds: 16));
+      }
+      final ctx = _Header.keys[title]?.currentContext;
+      if (ctx == null || !ctx.mounted) return;
+      await Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 350), alignment: 0.1);
+      _Header.highlight.value = title;
+      Future.delayed(const Duration(seconds: 2), () {
+        if (_Header.highlight.value == title) _Header.highlight.value = null;
+      });
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    final f = widget.focusSection;
+    if (f != null) _goToSection(f);
     store.api?.isAdmin().then((v) {
       if (mounted) setState(() => _admin = v);
     });
@@ -125,9 +157,45 @@ class _SettingsPageState extends State<SettingsPage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
-          child: RememberScroll(id: 'reglages', builder: (sc) => ListView(controller: sc,
+          child: RememberScroll(id: 'reglages', builder: (sc) { _sc = sc; return ListView(controller: sc,
             padding: const EdgeInsets.only(bottom: 32),
             children: [
+              // ---------- Recherche ----------
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: TextField(
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Rechercher un réglage (ex. pub, thème, batterie)',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: clearSearch(_search, onCleared: () => setState(() {})),
+                    isDense: true,
+                    filled: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
+              if (_search.text.trim().isNotEmpty) ...[
+                if (searchSettings(_search.text).isEmpty)
+                  const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Aucun réglage trouvé')))
+                else
+                  _Group(children: [
+                    for (final e in searchSettings(_search.text))
+                      SettingsResultTile(
+                        entry: e,
+                        onTap: () {
+                          if (e.page != null) {
+                            _push(e.page!());
+                          } else {
+                            setState(() => _search.clear());
+                            FocusScope.of(context).unfocus();
+                            _goToSection(e.section!);
+                          }
+                        },
+                      ),
+                  ]),
+              ] else ...[
               // ---------- Profil ----------
               _Group(
                 children: [
@@ -151,6 +219,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     leading: const _Icon(Icons.devices_outlined, Color(0xFF007AFF)),
                     title: 'Mes applis (version web, lien Android)',
                     onTap: () => _push(const MyAppsPage()),
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.auto_awesome_outlined, Color(0xFFAF52DE)),
+                    title: Updater.current.isEmpty ? 'Notes de version' : 'Notes de version (${Updater.current})',
+                    onTap: () => _push(const ReleaseNotesPage()),
                   ),
                 ],
               ),
@@ -282,6 +355,11 @@ class _SettingsPageState extends State<SettingsPage> {
               const _Header('Conversations'),
               _Group(
                 children: [
+                  _Row(
+                    leading: const _Icon(Icons.bolt_rounded, Color(0xFFFF9500)),
+                    title: 'Réponses rapides',
+                    onTap: () => _push(const QuickRepliesPage()),
+                  ),
                   _Row(
                     leading: const _Icon(Icons.home_outlined, Color(0xFF007AFF)),
                     title: 'Accueil',
@@ -601,8 +679,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     style: TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                 ),
+              ],
             ],
-          )),
+          );}),
         ),
       ),
     );
@@ -760,12 +839,24 @@ class _Group extends StatelessWidget {
 class _Header extends StatelessWidget {
   final String title;
   const _Header(this.title);
+  static final Map<String, GlobalKey> keys = {};
+  static final highlight = ValueNotifier<String?>(null);
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(32, 24, 32, 6),
-    child: Text(
-      title.toUpperCase(),
-      style: TextStyle(fontSize: 12.5, letterSpacing: 0.4, color: Theme.of(context).colorScheme.onSurfaceVariant),
+  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
+    key: keys.putIfAbsent(title, () => GlobalKey()),
+    valueListenable: highlight,
+    builder: (context, h, _) => AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      margin: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      decoration: BoxDecoration(
+        color: h == title ? Theme.of(context).colorScheme.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        title.toUpperCase(),
+        style: TextStyle(fontSize: 12.5, letterSpacing: 0.4, color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
     ),
   );
 }

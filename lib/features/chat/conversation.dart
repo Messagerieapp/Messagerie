@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'sender_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
@@ -38,6 +39,9 @@ class ConversationView extends StatefulWidget {
   final ValueChanged<String> onKeyChanged;
   final bool standalone;
   const ConversationView({super.key, required this.contactKey, required this.onKeyChanged, this.standalone = false});
+
+  /// Conversation à l'écran (rouverte telle quelle après une mise à jour automatique).
+  static String? openKey;
   @override
   State<ConversationView> createState() => _ConversationViewState();
 }
@@ -58,11 +62,14 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   @override
   void initState() {
     super.initState();
+    ConversationView.openKey = widget.contactKey;
     WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadMore();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // « Me le rappeler » : la conversation est rouverte, le rappel arrivé à l'heure a fait son travail
+      if (store.reminderDue(widget.contactKey)) unawaited(store.setReminder(widget.contactKey, null));
       final c = store.contactByKey(widget.contactKey);
       if (c != null && store.mergedTimeline(c).length < 25) _loadMore();
     });
@@ -86,6 +93,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
 
   @override
   void dispose() {
+    if (ConversationView.openKey == widget.contactKey) ConversationView.openKey = null;
     WidgetsBinding.instance.removeObserver(this);
     store.visibleRooms.removeAll(_visible);
     _highlightTimer?.cancel();
@@ -170,6 +178,34 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     _composerKey.currentState?.focus.requestFocus();
   }
 
+  /// Résumé d'un groupe : les derniers messages partent, en un toucher, dans l'appli Claude.
+  Future<void> _summarize(Contact c) async {
+    String hm(int ts) {
+      final d = DateTime.fromMillisecondsSinceEpoch(ts);
+      return '${d.day}/${d.month} ${d.hour}h${d.minute.toString().padLeft(2, '0')}';
+    }
+
+    final msgs = store.mergedTimeline(c).where((m) => !m.deleted && m.body.trim().isNotEmpty).toList();
+    final last = msgs.length > 150 ? msgs.sublist(msgs.length - 150) : msgs;
+    if (last.isEmpty) {
+      toast(context, 'Rien à résumer pour l\'instant');
+      return;
+    }
+    final lines = [
+      for (final m in last)
+        '${hm(m.ts)} ${m.mine ? 'Moi' : store.senderName(store.rooms[m.roomId] ?? c.rooms.first, m.sender)} : ${m.isAudio ? '(message vocal)' : m.body.replaceAll('\n', ' ')}'
+    ];
+    final text = 'Résume cette conversation de groupe « ${c.name} » en quelques points simples : '
+        'ce qui a été dit d\'important, les décisions, et les questions qui attendent une réponse (surtout pour moi).\n\n'
+        '${lines.join('\n')}';
+    try {
+      await const MethodChannel('fr.louis.messagerie/snap').invokeMethod('shareToClaude', {'text': text});
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) toast(context, 'Conversation copiée : colle-la dans Claude pour la résumer');
+    }
+  }
+
   void _openContact(Contact c) {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ContactPage(contactKey: c.key, onKeyChanged: widget.onKeyChanged),
@@ -249,6 +285,12 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                   onPressed: () => callContact(context, c),
                 ),
               ),
+              if (groupChat)
+                IconButton(
+                  tooltip: 'Résumer avec Claude',
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                  onPressed: () => _summarize(c),
+                ),
               IconButton(
                 tooltip: 'Fiche contact',
                 icon: const Icon(Icons.info_outline_rounded),

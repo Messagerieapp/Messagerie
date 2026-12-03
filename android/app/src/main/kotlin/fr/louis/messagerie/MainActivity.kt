@@ -12,7 +12,19 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        /** Appli à l'écran : le push n'a rien à faire, l'appli est connectée en direct. */
+        @Volatile var visible = false
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        AutoUpdate.onAppShown()
+    }
+
     override fun onStop() {
+        visible = false
         super.onStop()
         AutoUpdate.onAppHidden(this)
     }
@@ -158,6 +170,44 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "autoUpdateLog" -> result.success(AutoUpdate.journal(this))
+                // vocal → texte, sur le téléphone (peut prendre quelques secondes)
+                "transcribe" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    val app = applicationContext
+                    Thread {
+                        try {
+                            val t = Transcribe.run(app, path)
+                            runOnUiThread { result.success(t) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("transcribe", e.message ?: e.javaClass.simpleName, null) }
+                        }
+                    }.start()
+                }
+                "remind" -> {
+                    Reminder.set(this, call.argument<Int>("id") ?: 0, (call.argument<Number>("at") ?: 0).toLong(),
+                        call.argument<String>("title") ?: "Rappel", call.argument<String>("body") ?: "")
+                    result.success(true)
+                }
+                "remindCancel" -> {
+                    Reminder.cancel(this, call.argument<Int>("id") ?: 0)
+                    result.success(true)
+                }
+                "widgetUpdate" -> {
+                    try { HomeWidget.refresh(this) } catch (_: Throwable) {}
+                    result.success(true)
+                }
+                // résumé d'un groupe : la conversation part dans l'appli Claude (sinon le menu de partage)
+                "shareToClaude" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                    val claude = Intent(send).setPackage("com.anthropic.claude")
+                    val ok = try {
+                        startActivity(claude.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+                    } catch (_: Exception) {
+                        try { startActivity(Intent.createChooser(send, "Résumer avec…").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); false } catch (_: Exception) { false }
+                    }
+                    result.success(ok)
+                }
                 "autoUpdateNow" -> { AutoUpdate.schedule(this, now = true); result.success(true) }
                 "quietChannels" -> {
                     // catégories des notifications permanentes : null = n'existe pas, true = masquée, false = visible

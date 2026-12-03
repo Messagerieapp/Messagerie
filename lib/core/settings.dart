@@ -191,8 +191,14 @@ class ContactsData {
   Map<String, int> senderColors;
   /// Options d'une étiquette : id -> [« hideAll » (pas dans Tout), « mute » (pas de notification)]
   Map<String, List<String>> tagFlags;
+  /// Conversations épinglées en haut de l'accueil (clés, dans l'ordre)
+  List<String> pinned;
+  /// « Me le rappeler » : clé -> heure du rappel (ms)
+  Map<String, int> reminders;
 
   ContactsData({
+    List<String>? pinned,
+    Map<String, int>? reminders,
     Map<String, int>? senderColors,
     Map<String, List<String>>? tagFlags,
     List<String>? tagOrder,
@@ -218,6 +224,8 @@ class ContactsData {
         hiddenChips = hiddenChips ?? [],
         senderColors = senderColors ?? {},
         tagFlags = tagFlags ?? {},
+        pinned = pinned ?? [],
+        reminders = reminders ?? {},
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -233,6 +241,11 @@ class ContactsData {
       names: Map<String, String>.from(j['names'] ?? const {}),
       avatars: Map<String, String>.from(j['avatars'] ?? const {}),
       favorites: List<String>.from(j['favorites'] ?? const []),
+      pinned: List<String>.from(j['pinned'] ?? const []),
+      reminders: {
+        for (final e in Map<String, dynamic>.from(j['reminders'] ?? const {}).entries)
+          if (e.value is num) e.key: (e.value as num).toInt()
+      },
       trash: Map<String, int>.from(j['trash'] ?? const {}),
       dismissed: List<String>.from(j['dismissed'] ?? const []),
       blocked: Map<String, int>.from(j['blocked'] ?? const {}),
@@ -265,6 +278,8 @@ class ContactsData {
         'names': names,
         'avatars': avatars,
         'favorites': favorites,
+        'pinned': pinned,
+        'reminders': reminders,
         'trash': trash,
         'dismissed': dismissed,
         'blocked': blocked,
