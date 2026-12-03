@@ -21,7 +21,8 @@ class Updater {
     try {
       final r = await http.get(Uri.parse('$hs/app/version.json')).timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) return null;
-      return (jsonDecode(r.body) as Map)['version'] as String?;
+      final m = jsonDecode(r.body) as Map;
+      return (m['apk'] ?? m['version']) as String?;
     } catch (_) {
       return null;
     }

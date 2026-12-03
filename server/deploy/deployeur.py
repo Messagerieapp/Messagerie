@@ -116,7 +116,8 @@ async def read_form(request: web.Request, tmp: Path) -> tuple[dict, dict]:
 
 def current_version() -> str:
     try:
-        return json.loads((APP_DIR / "version.json").read_text())["version"]
+        v = json.loads((APP_DIR / "version.json").read_text())
+        return v.get("web") or v["version"]
     except Exception:
         return "0"
 
@@ -156,13 +157,23 @@ def install(version: str, notes: str, files: dict) -> list[str]:
             for item in APP_DIR.iterdir():
                 if not (staging / item.name).exists():
                     (shutil.copytree if item.is_dir() else shutil.copy2)(item, staging / item.name)
+        # « version » = version de l'APK réellement disponible : c'est elle que les téléphones comparent
+        # pour proposer une mise à jour. Sans nouvel APK, on garde celle d'avant (sinon le bandeau
+        # « Nouvelle version » reviendrait sans fin après chaque installation).
+        apk_version = version
         apk = files.get("apk")
         if apk and apk.stat().st_size > 1_000_000 and open(apk, "rb").read(2) == b"PK":
             shutil.copy2(apk, staging / "Messagerie.apk")
             done.append("android")
+        else:
+            try:
+                prev = json.loads((APP_DIR / "version.json").read_text())
+                apk_version = prev.get("apk") or prev["version"]
+            except Exception:
+                pass
         (staging / "version.json").write_text(json.dumps(
-            {"app_name": "messagerie", "version": version, "notes": notes,
-             "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, ensure_ascii=False))
+            {"app_name": "messagerie", "version": apk_version, "apk": apk_version, "web": version,
+             "notes": notes, "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, ensure_ascii=False))
         os.chmod(staging, 0o755)
         # bascule
         old = web_root / f".ancienne-{uuid.uuid4().hex[:8]}"
