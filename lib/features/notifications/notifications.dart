@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app.dart';
+import '../../core/diag.dart';
 import '../chat/conversation.dart';
 import 'dnd.dart';
 
@@ -60,7 +61,12 @@ class Notifications with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    if (_foreground) _scheduleCleanup();
+    if (_foreground) {
+      // au retour : après la première synchro, on vérifie qu'aucune notification d'une conversation déjà lue n'est restée
+      _resumeCheckAfter = store.syncCount;
+      _scheduleCleanup();
+      unawaited(Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken));
+    }
     if (isAndroid) {
       FlutterForegroundTask.sendDataToTask({'foreground': _foreground});
       unawaited(_updateSyncPause(state));
@@ -181,6 +187,7 @@ class Notifications with WidgetsBindingObserver {
   }
 
   Timer? _cleanupTimer;
+  int? _resumeCheckAfter;
 
   void _scheduleCleanup() {
     if (!_ready) return;
@@ -195,12 +202,36 @@ class Notifications with WidgetsBindingObserver {
       final byId = {for (final r in store.rooms.values) r.id.hashCode: r};
       final anyUnread = store.rooms.values.any((r) => r.unread > 0 || r.markedUnread);
       if (isAndroid) {
-        final active = await _plugin.getActiveNotifications();
-        for (final n in active) {
+        bool read(ActiveNotification n) {
           final id = n.id;
-          if (id == null || (n.channelId != null && n.channelId != messagesChannelId)) continue;
+          if (id == null || (n.channelId != null && n.channelId != messagesChannelId)) return false;
           final r = byId[id];
-          if (r == null ? !anyUnread : (r.unread == 0 && !r.markedUnread)) await _plugin.cancel(id: id);
+          return r == null ? !anyUnread : (r.unread == 0 && !r.markedUnread);
+        }
+
+        final active = await _plugin.getActiveNotifications();
+        final stale = active.where(read).toList();
+        // journal : notifications de conversations lues encore affichées au retour dans l'appli
+        // (le service d'arrière-plan aurait dû les retirer)
+        final check = _resumeCheckAfter;
+        if (check != null && store.syncCount > check) {
+          _resumeCheckAfter = null;
+          if (stale.isNotEmpty) {
+            Diag.anomaly('notif_restee', {
+              'quand': 'retour_appli',
+              'n': stale.length,
+              'conv': stale.map((n) => byId[n.id]?.id).whereType<String>().map(Diag.tag).toList(),
+              'service': await backgroundEnabled(),
+            });
+          }
+        }
+        for (final n in stale) {
+          await _plugin.cancel(id: n.id!);
+          Diag.count('notif_retiree');
+        }
+        if (stale.isNotEmpty) {
+          final still = (await _plugin.getActiveNotifications()).where(read).length;
+          if (still > 0) Diag.anomaly('notif_restee', {'quand': 'apres_retrait', 'n': still});
         }
       } else if (!anyUnread) {
         await _plugin.cancelAll();
@@ -209,7 +240,9 @@ class Notifications with WidgetsBindingObserver {
           if (r.unread == 0 && !r.markedUnread) await _plugin.cancel(id: r.id.hashCode);
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      Diag.error('nettoyage_notifications', e, st);
+    }
   }
 
   /// Réponse à une notification, appli ouverte ou en arrière-plan : réponse rapide, lu, ou ouvrir la conversation.
@@ -253,6 +286,7 @@ class Notifications with WidgetsBindingObserver {
       eventId: m.eventId,
       canReply: net != Network.snapchat,
     );
+    Diag.count('notif_affichee');
   }
 }
 
@@ -359,13 +393,23 @@ Future<void> handleNotificationAction(NotificationResponse r) async {
     }
     final event = p['event'] as String?;
     if (event != null && event.startsWith('\$')) {
-      await http
+      final res = await http
           .post(Uri.parse('$hs/_matrix/client/v3/rooms/$room/receipt/m.read/${Uri.encodeComponent(event)}'),
               headers: headers, body: '{}')
           .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 400) Diag.anomaly('lu_refuse', {'code': res.statusCode, 'action': r.actionId});
     }
-    await plugin.cancel(id: (p['id'] as num?)?.toInt() ?? roomId.hashCode);
-  } catch (_) {
+    final nid = (p['id'] as num?)?.toInt() ?? roomId.hashCode;
+    await plugin.cancel(id: nid);
+    Diag.count(r.actionId == 'reply' ? 'reponse_depuis_notif' : 'lu_depuis_notif');
+    try {
+      final still = await plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          ?.getActiveNotifications();
+      if (still != null && still.any((n) => n.id == nid)) Diag.anomaly('notif_restee', {'quand': 'apres_lu_notif'});
+    } catch (_) {}
+  } catch (e, st) {
+    Diag.error('action_notification', e, st);
     if (r.actionId == 'reply') {
       try {
         await initLocalNotifications(plugin);
@@ -402,6 +446,8 @@ class _BackgroundSync extends TaskHandler {
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    Diag.source = 'fond';
+    Diag.count('service_demarre');
     await initLocalNotifications(_plugin);
     // le push (Firebase) frappe à cette porte locale pour déclencher une synchro immédiate
     try {
@@ -412,6 +458,7 @@ class _BackgroundSync extends TaskHandler {
         s.destroy();
         final p = await SharedPreferences.getInstance();
         await p.setInt('pushOkAt', DateTime.now().millisecondsSinceEpoch);
+        Diag.count('push_recu');
         final c = _poke;
         if (c != null && !c.isCompleted) c.complete();
       });
@@ -482,6 +529,7 @@ class _BackgroundSync extends TaskHandler {
         final res = await _http
             .get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 75));
         if (res.statusCode == 401) {
+          Diag.anomaly('fond_session_refusee');
           await Future.delayed(const Duration(minutes: 5));
           continue;
         }
@@ -497,7 +545,8 @@ class _BackgroundSync extends TaskHandler {
           _poke = Completer<void>();
           await Future.any([_poke!.future, Future.delayed(const Duration(minutes: 5))]);
         }
-      } catch (_) {
+      } catch (e) {
+        Diag.count('fond_sync_erreur');
         await Future.delayed(Duration(seconds: backoff));
         backoff = (backoff * 2).clamp(5, 120);
       }
@@ -513,11 +562,28 @@ class _BackgroundSync extends TaskHandler {
       if (room is! Map) continue;
       final n = room['unread_notifications']?['notification_count'];
       if (n is num && n == 0) {
+        final id = (entry.key as String).hashCode;
         try {
-          await _plugin.cancel(id: (entry.key as String).hashCode);
-        } catch (_) {}
+          final shown = await _shownIds();
+          await _plugin.cancel(id: id);
+          if (shown.contains(id)) {
+            Diag.count('notif_retiree_fond');
+            if ((await _shownIds()).contains(id)) {
+              Diag.anomaly('notif_restee', {'quand': 'lu_ailleurs_fond', 'conv': Diag.tag(entry.key as String)});
+            }
+          }
+        } catch (e, st) {
+          Diag.error('retrait_fond', e, st);
+        }
       }
     }
+  }
+
+  Future<Set<int>> _shownIds() async {
+    final list = await _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.getActiveNotifications();
+    return {for (final n in list ?? const <ActiveNotification>[]) if (n.id != null) n.id!};
   }
 
   Future<void> _notify(Map<String, dynamic> data, String? me) async {
@@ -574,6 +640,7 @@ class _BackgroundSync extends TaskHandler {
         eventId: last['event_id'] as String?,
         canReply: protocol != 'snapchat',
       );
+      Diag.count('notif_affichee_fond');
     }
   }
 

@@ -18,6 +18,9 @@ gh api "repos/<dépôt>/actions/workflows/controle.yml/runs?per_page=1" --jq '.w
   le dire en une phrase à l'utilisateur dans le fil et terminer.
 
 ## 2. Corriger
+- Le rapport contient aussi le **journal de l'appli** (résumé des 48 h, artefact `journal.json`) : chaque anomalie
+  correspond à une attente de `.controle/CAHIER-DES-CHARGES.md` non tenue. Chercher la cause dans le code et corriger.
+  Si la cause n'est pas claire, ajouter plutôt un détail technique au journal (`Diag.anomaly`) pour la voir la nuit suivante.
 - Installer Flutter 3.50.1 (archive `stable/linux/flutter_linux_3.50.1-stable.tar.xz` de storage.googleapis.com), `flutter pub get`.
 - Corriger **seulement** : erreurs/avertissements d'analyse, tests cassés, compilation cassée (lire le log de `build.yml`).
   Correctif minimal, sans changer le comportement voulu ni le style de l'appli.

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app.dart';
+import 'core/diag.dart';
 import 'features/assistant/ok_claude.dart';
 import 'features/auth/login_page.dart';
 import 'features/contacts/home_shell.dart';
@@ -13,12 +14,15 @@ import 'features/notifications/notifications.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  Diag.installCrashHandlers();
   await store.restore();
   await Notifications.instance.init();
   await Desktop.instance.init();
   runApp(const MessagerieApp());
   // une fois l'écran affiché (Android n'autorise le micro en arrière-plan que lancé depuis l'appli visible)
   Future.delayed(const Duration(seconds: 3), OkClaude.resumeIfEnabled);
+  // journal technique (anomalies, sans contenu) envoyé à mon serveur, au plus toutes les 6 h
+  Future.delayed(const Duration(seconds: 40), () => Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken));
 }
 
 class MessagerieApp extends StatefulWidget {

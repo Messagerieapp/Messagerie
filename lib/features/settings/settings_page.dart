@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/recovery.dart';
 import '../assistant/ok_claude.dart';
@@ -38,6 +39,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   late final _gif = TextEditingController(text: store.settings.gifApiKey ?? '');
   bool? _bg;
+  bool? _diag;
   bool _admin = false;
   bool? _contactsOk;
   bool _syncing = false;
@@ -56,6 +58,9 @@ class _SettingsPageState extends State<SettingsPage> {
     if (Notifications.isAndroid) {
       Notifications.instance.backgroundEnabled().then((v) => setState(() => _bg = v));
     }
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _diag = p.getBool('diagOff') != true);
+    });
   }
 
   Future<void> _save() async {
@@ -517,6 +522,18 @@ class _SettingsPageState extends State<SettingsPage> {
                     title: 'Connexion IA',
                     onTap: () => _push(const AiAccessPage()),
                   ),
+                  if (!kIsWeb)
+                    SwitchListTile.adaptive(
+                      secondary: const _Icon(Icons.bug_report_outlined, Color(0xFF8E8E93)),
+                      title: const Text('Aider à corriger les bugs'),
+                      subtitle: const Text('Journal technique sans contenu, envoyé à ton serveur'),
+                      value: _diag ?? true,
+                      onChanged: (v) async {
+                        setState(() => _diag = v);
+                        final p = await SharedPreferences.getInstance();
+                        await p.setBool('diagOff', !v);
+                      },
+                    ),
                 ],
               ),
 

@@ -1,3 +1,4 @@
+import 'diag.dart';
 import 'dart:ui' as ui;
 import 'dart:async';
 import 'dart:typed_data';
@@ -35,6 +36,9 @@ class AppStore extends ChangeNotifier {
   // Android, appli en arrière-plan : le service de notifications prend le relais, la synchro de l'appli se met en pause
   // (une seule connexion au lieu de deux = moins de batterie).
   bool _syncPaused = false;
+
+  /// Nombre de synchros réussies (sert au journal technique : « l'appli est-elle à jour ? »).
+  int syncCount = 0;
   Completer<void>? _resume;
   bool _quietNext = false;
   int _generation = 0;
@@ -180,6 +184,7 @@ class AppStore extends ChangeNotifier {
           _processSync(res, notify: !firstRun && !quiet);
           _since = res['next_batch'] as String?;
           initialSyncDone = true;
+          syncCount++;
           syncError = null;
           backoff = 2;
           notifyListeners();
@@ -195,6 +200,7 @@ class AppStore extends ChangeNotifier {
           await Future.delayed(Duration(seconds: backoff));
           backoff = (backoff * 2).clamp(2, 30);
         } catch (e) {
+          Diag.count('sync_erreur');
           syncError = 'Connexion au serveur impossible';
           notifyListeners();
           await Future.delayed(Duration(seconds: backoff));

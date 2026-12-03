@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   actions: read
+  id-token: write   # signature GitHub pour lire le résumé du journal de l'appli sur le serveur
 
 jobs:
   controle:
@@ -66,6 +67,33 @@ jobs:
             fi
           } 2>&1 | tee serveur.txt
           exit $ok
+      # Journal technique envoyé par l'appli (sans contenu) : ce qui ne correspond pas au cahier des charges
+      # (.controle/CAHIER-DES-CHARGES.md), par ex. une notification restée après lecture.
+      - name: Journal de l'appli
+        id: journal
+        continue-on-error: true
+        env:
+          HS: ${{ secrets.DEFAULT_HS }}
+        run: |
+          [ -n "$HS" ] || { echo "Adresse du serveur inconnue : journal non lu"; exit 0; }
+          tok=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=messagerie-deploy" | jq -r .value)
+          echo "::add-mask::$tok"
+          if ! curl -sf --max-time 30 -H "Authorization: Bearer $tok" "${HS%/}/_deploy/v1/diag/resume?heures=48" > journal.json; then
+            echo "Journal indisponible (serveur pas encore à jour ?)" | tee journal.txt; exit 0
+          fi
+          {
+            echo "Appareils : $(jq .appareils journal.json) · versions : $(jq -c .versions journal.json) · dernier envoi il y a $(jq .dernier_envoi_il_y_a_h journal.json) h"
+            echo "Compteurs (48 h) : $(jq -c .compteurs journal.json)"
+            echo "Anomalies :"; jq -r '.anomalies[] | "- \(.t) \(.e) \(del(.t,.e) | tostring)"' journal.json
+          } | tee journal.txt
+          # anomalies qui demandent une correction ; beaucoup d'erreurs de connexion = problème aussi
+          # seules comptent les anomalies de la version la plus récente installée (les plus anciennes sont peut-être déjà corrigées)
+          bad=$(jq '(.versions | map(select(test("^[0-9.]+$"))) | max_by(split(".") | map(tonumber))) as $v
+                    | [.anomalies[] | select((.v // "") == ($v // "") or (.v // "") == "")
+                       | select(.e | IN("notif_restee","erreur","lu_refuse","fond_session_refusee"))] | length' journal.json)
+          neterr=$(jq '(.compteurs.fond_sync_erreur // 0) + (.compteurs.sync_erreur // 0)' journal.json)
+          [ "$bad" -eq 0 ] && [ "$neterr" -lt 1000 ]
       - name: Rapport
         if: always()
         run: |
@@ -74,19 +102,23 @@ jobs:
             echo "Analyse : ${{ steps.analyse.outcome }}"
             echo "Tests : ${{ steps.tests.outcome }}"
             echo "Compilation et serveur : ${{ steps.serveur.outcome }}"
+            echo "Journal de l'appli : ${{ steps.journal.outcome }}"
             echo; echo "## Analyse"; grep -E '(error|warning) •' analyse.txt | head -40 || true
             echo; echo "## Tests"; grep -E 'FAILED|Expected|Actual|Some tests failed|All tests passed' tests.txt | head -40 || true
             echo; echo "## Compilation et serveur"; cat serveur.txt 2>/dev/null
+            echo; echo "## Journal de l'appli (48 h)"; cat journal.txt 2>/dev/null
           } > rapport.md
           cat rapport.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: rapport
-          path: rapport.md
+          path: |
+            rapport.md
+            journal.json
           retention-days: 14
       - name: Résultat
         if: always()
         run: |
           [ "${{ steps.analyse.outcome }}" = success ] && [ "${{ steps.tests.outcome }}" = success ] \
-            && [ "${{ steps.serveur.outcome }}" = success ]
+            && [ "${{ steps.serveur.outcome }}" = success ] && [ "${{ steps.journal.outcome }}" = success ]

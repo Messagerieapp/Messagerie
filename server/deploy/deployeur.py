@@ -15,8 +15,14 @@ Réglages (variables d'environnement, fichier .env du serveur, jamais dans le d�
   NOTIFY_ROOM       salon où écrire (facultatif)
   MATRIX_URL        Synapse interne (défaut http://synapse:8008)
   APP_DIR           dossier servi sous /app/ (défaut /web/app)
+  DIAG_USERS        comptes dont l'appli peut envoyer son journal technique (séparés par des virgules)
+
+Journal technique : l'appli envoie ses anomalies (sans contenu de message) avec le jeton Matrix
+de l'utilisateur ; gardé 14 jours dans /data/diag. Le contrôle de la nuit (controle.yml, signé GitHub)
+en lit un résumé.
 """
 import asyncio
+import hashlib
 import html
 import json
 import os
@@ -43,6 +49,9 @@ OLD_DIR = Path(os.environ.get("OLD_DIR", "/anciennes"))
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
 KEEP_OLD = int(os.environ.get("KEEP_OLD", "3"))
 MAX_BYTES = 400 * 1024 * 1024
+DIAG_USERS = {u.strip() for u in os.environ.get("DIAG_USERS", "").split(",") if u.strip()}
+DIAG_DIR = DATA / "diag"
+DIAG_DAYS = 14
 
 _jwks = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks", cache_keys=True, lifespan=3600)
 _lock = asyncio.Lock()
@@ -244,6 +253,92 @@ async def notify(request: web.Request):
     return web.json_response({"ok": await send_message(text)})
 
 
+async def _whoami(token: str) -> str | None:
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=10)) as s:
+            async with s.get(f"{MATRIX_URL}/_matrix/client/v3/account/whoami",
+                             headers={"Authorization": f"Bearer {token}"}) as r:
+                if r.status == 200:
+                    return (await r.json()).get("user_id")
+    except Exception as e:
+        log("whoami impossible :", e)
+    return None
+
+
+def _user_dir(user: str) -> Path:
+    return DIAG_DIR / hashlib.sha256(user.encode()).hexdigest()[:12]
+
+
+async def diag_upload(request: web.Request):
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        raise web.HTTPUnauthorized(text="jeton manquant")
+    user = await _whoami(auth[7:])
+    if not user:
+        raise web.HTTPUnauthorized(text="jeton refusé")
+    if user not in DIAG_USERS:
+        raise web.HTTPForbidden(text="journal non activé pour ce compte")
+    raw = await request.read()
+    if len(raw) > 512 * 1024:
+        raise web.HTTPRequestEntityTooLarge(max_size=512 * 1024, actual_size=len(raw))
+    try:
+        body = json.loads(raw)
+        assert isinstance(body, dict)
+    except Exception:
+        raise web.HTTPBadRequest(text="journal illisible")
+    d = _user_dir(user)
+    d.mkdir(parents=True, exist_ok=True)
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    with open(d / f"{day}.jsonl", "a") as f:
+        f.write(json.dumps({"recu": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **body}, ensure_ascii=False) + "\n")
+    limit = time.time() - DIAG_DAYS * 86400
+    for old in DIAG_DIR.glob("*/*.jsonl"):
+        if old.stat().st_mtime < limit:
+            old.unlink(missing_ok=True)
+    return web.json_response({"ok": True})
+
+
+def diag_summary(hours: int = 48) -> dict:
+    """Résumé technique des dernières heures, tous comptes confondus (aucun identifiant de compte)."""
+    since = time.time() - hours * 3600
+    since_day = time.strftime("%Y-%m-%d", time.gmtime(since))
+    counts, anomalies, versions, last, devices = {}, [], set(), 0.0, 0
+    for d in DIAG_DIR.glob("*") if DIAG_DIR.exists() else []:
+        got = False
+        for f in sorted(d.glob("*.jsonl")):
+            if f.stat().st_mtime < since:
+                continue
+            for line in f.read_text().splitlines():
+                try:
+                    e = json.loads(line)
+                except Exception:
+                    continue
+                got = True
+                last = max(last, f.stat().st_mtime)
+                versions.add(str(e.get("v", "")))
+                for part in (e.get("parts") or {}).values():
+                    if not isinstance(part, dict):
+                        continue
+                    for k, n in (part.get("c") or {}).items():
+                        day, _, ev = str(k).partition("|")
+                        if day >= since_day and isinstance(n, (int, float)):
+                            counts[ev] = counts.get(ev, 0) + n
+                    for a in part.get("a") or []:
+                        if isinstance(a, dict) and str(a.get("t", "")) >= since_day:
+                            anomalies.append(a)
+        devices += got
+    anomalies.sort(key=lambda a: str(a.get("t", "")))
+    return {"heures": hours, "appareils": devices, "versions": sorted(v for v in versions if v),
+            "dernier_envoi_il_y_a_h": round((time.time() - last) / 3600, 1) if last else None,
+            "compteurs": dict(sorted(counts.items())), "anomalies": anomalies[-40:]}
+
+
+async def diag_resume(request: web.Request):
+    check_token(request, ("controle.yml",), main_only=True)
+    hours = min(int(request.query.get("heures", "48") or 48), DIAG_DAYS * 24)
+    return web.json_response(await asyncio.to_thread(diag_summary, hours))
+
+
 async def health(_):
     return web.json_response({"ok": True, "version": current_version(),
                               "message": bool(BOT_TOKEN and NOTIFY_ROOM)})
@@ -255,6 +350,8 @@ def main():
     app.router.add_post("/_deploy/v1/release", release)
     app.router.add_post("/_deploy/v1/notify", notify)
     app.router.add_get("/_deploy/v1/health", health)
+    app.router.add_post("/_deploy/v1/diag", diag_upload)
+    app.router.add_get("/_deploy/v1/diag/resume", diag_resume)
     log(f"déployeur prêt (dépôt autorisé : {'oui' if ALLOWED_REPO else 'NON CONFIGURÉ'})")
     web.run_app(app, port=int(os.environ.get("PORT", "8095")), print=None)
 
