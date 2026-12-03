@@ -54,6 +54,9 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _query = widget.searchController?.text ?? '';
+    PubCardGate.init().then((_) {
+      if (mounted && PubCardGate.showThisSession) setState(() {});
+    });
     // contacts du téléphone : complètent les fiches (numéros, anniversaires…), accès demandé une seule fois
     Future.delayed(const Duration(seconds: 4), DeviceContacts.autoSync);
     // Snapchat (Android) : messages lus dans les notifications, recopiés après chaque synchro
@@ -345,6 +348,8 @@ class _HomePageState extends State<HomePage> {
                 widget.onShowMail != null ? widget.onShowMail!() : openMail(context);
               case 'tidy':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TidyPage()));
+              case 'pub':
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PubSuggestionsPage()));
               case 'guide':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuidePage()));
               case 'trash':
@@ -377,6 +382,14 @@ class _HomePageState extends State<HomePage> {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.cleaning_services_outlined),
                 title: Text('Faire le tri'),
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'pub',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.campaign_outlined),
+                title: Text('Suggérer des contacts comme pub'),
               ),
             ),
             PopupMenuItem(
@@ -549,7 +562,7 @@ class _HomePageState extends State<HomePage> {
                 ],
               ),
       ),
-      if (showExtras && pubCandidates().isNotEmpty) PubSuggestionCard(candidates: pubCandidates()),
+      if (showExtras && PubCardGate.showThisSession && pubCandidates().isNotEmpty) PubSuggestionCard(candidates: pubCandidates()),
       if (suggestion != null)
         _SuggestionCard(suggestion: suggestion, onMerge: () => _merge([suggestion.a, suggestion.b])),
       if (favs.isNotEmpty) _FavoritesRow(favorites: favs, onOpen: _open),

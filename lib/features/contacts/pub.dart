@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app.dart';
+import '../common/widgets.dart';
 import '../tidy/analysis.dart';
 
 /// Pub : repérage des expéditeurs commerciaux (Domino's, numéros courts, « STOP au 36… »), fait sur le
@@ -120,6 +122,71 @@ class PubSuggestionCard extends StatelessWidget {
           ]),
         ]),
       ),
+    );
+  }
+}
+
+/// La carte en haut de l'accueil ne s'affiche que pendant la toute première ouverture (une fois par
+/// appareil) ; ensuite les suggestions restent dans le menu ⋮ → « Suggérer des contacts comme pub ».
+class PubCardGate {
+  static bool showThisSession = false;
+  static bool _loaded = false;
+
+  static Future<void> init() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool('pubCardShown') == true) return;
+      await p.setBool('pubCardShown', true);
+      showThisSession = true;
+    } catch (_) {}
+  }
+}
+
+/// Toutes les suggestions Pub, depuis le menu ⋮.
+class PubSuggestionsPage extends StatelessWidget {
+  const PubSuggestionsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final list = pubCandidates();
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Suggestions Pub'),
+            actions: [
+              if (list.length > 1)
+                TextButton(onPressed: () => tagAsPub(list), child: Text('Tout en Pub (${list.length})')),
+            ],
+          ),
+          body: list.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Text('Aucun expéditeur ne ressemble à de la pub pour l\'instant.', textAlign: TextAlign.center),
+                  ),
+                )
+              : ListView(children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Text(_effect(), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  ),
+                  for (final c in list)
+                    ListTile(
+                      leading: ContactAvatar(contact: c, radius: 20),
+                      title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(pubReason(c) ?? ''),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        TextButton(onPressed: () => store.dismissAll(['pub:${c.key}']), child: const Text('Non')),
+                        FilledButton.tonal(onPressed: () => tagAsPub([c]), child: const Text('Pub')),
+                      ]),
+                    ),
+                ]),
+        );
+      },
     );
   }
 }

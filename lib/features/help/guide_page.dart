@@ -118,7 +118,7 @@ class GuidePage extends StatelessWidget {
         'Réglages → Autorisations requises : chaque autorisation utile, son état, et un bouton qui ouvre le bon réglage.',
         'Deux notifications pour un même message ? Réglages → Une seule notification : coupe celles de Messages (Google), WhatsApp… en un geste chacune.',
         'Étiquettes : dans la fiche d\'une étiquette (Réglages → Étiquettes), « Masquer dans Tout » et « Pas de notifications ». Idéal pour la pub.',
-        'Pub : l\'appli repère les expéditeurs publicitaires (numéros courts, « STOP au 36… », promos) et te propose de les ranger dans Pub. Rien n\'est fait sans ton accord.',
+        'Pub : l\'appli repère les expéditeurs publicitaires (numéros courts, « STOP au 36… », promos) et te propose de les ranger dans Pub : ⋮ en haut à droite → « Suggérer des contacts comme pub ». Rien n\'est fait sans ton accord.',
         'Réponses : touche l\'aperçu du message cité dans une réponse pour remonter jusqu\'au message d\'origine, qui s\'allume un instant.',
         'Mises à jour en données mobiles : Réglages → Mises à jour (sinon, seulement en Wi-Fi).',
         'Mises à jour : quand une nouvelle version sort, touche le bandeau une seule fois pour autoriser Messagerie à installer ses mises à jour. Ensuite elles s\'installent toutes seules, quand tu n\'es pas dans l\'appli.',

@@ -5,6 +5,9 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.41
+- Suggestions Pub : la carte de l'accueil n'apparaît qu'à la première ouverture, ensuite dans ⋮ → « Suggérer des contacts comme pub »
+
 ## 2.9.40
 - Étiquettes : options « Masquer dans Tout » et « Pas de notifications » (dans la fiche de l'étiquette)
 - Pub : l'appli repère les expéditeurs publicitaires et propose de les ranger dans Pub, en un geste
