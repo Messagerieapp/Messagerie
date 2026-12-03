@@ -12,7 +12,7 @@ import '../../core/app.dart';
 /// et propose de l'installer en un toucher. Silencieux s'il n'y a rien (ou pas d'Internet).
 class Updater {
   static const current = String.fromEnvironment('APP_VERSION');
-  static const _latest = 'https://api.github.com/repos/louisleurs2-cpu/Messagerie/releases/latest';
+  static const _latest = 'https://api.github.com/repos/Messagerieapp/Messagerie/releases/latest';
 
   /// Dernière version déposée sur mon serveur (version.json de la version web, à côté de l'APK).
   static Future<String?> serverVersion() async {
