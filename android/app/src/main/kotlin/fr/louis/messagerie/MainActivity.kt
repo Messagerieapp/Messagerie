@@ -147,6 +147,7 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } catch (_: Exception) { result.success(false) }
                 }
+                "autoUpdateNetwork" -> { AutoUpdate.reschedule(this); result.success(true) }
                 "autoUpdateNow" -> { AutoUpdate.schedule(this, now = true); result.success(true) }
                 "quietChannels" -> {
                     // catégories des notifications permanentes : null = n'existe pas, true = masquée, false = visible

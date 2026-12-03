@@ -117,6 +117,8 @@ class GuidePage extends StatelessWidget {
         'Réglages → Mes applis : le lien de la version web et de l\'appli Android, avec QR code, à copier ou partager.',
         'Réglages → Autorisations requises : chaque autorisation utile, son état, et un bouton qui ouvre le bon réglage.',
         'Deux notifications pour un même message ? Réglages → Une seule notification : coupe celles de Messages (Google), WhatsApp… en un geste chacune.',
+        'Réponses : touche l\'aperçu du message cité dans une réponse pour remonter jusqu\'au message d\'origine, qui s\'allume un instant.',
+        'Mises à jour en données mobiles : Réglages → Mises à jour (sinon, seulement en Wi-Fi).',
         'Mises à jour : quand une nouvelle version sort, touche le bandeau une seule fois pour autoriser Messagerie à installer ses mises à jour. Ensuite elles s\'installent toutes seules, quand tu n\'es pas dans l\'appli.',
         'Groupes : les participants s\'affichent à côté du nom. Dans la fiche du groupe : la liste des participants et « Renommer le groupe ».',
         'Mentions : dans un groupe, tape @ ou le début d\'un prénom, puis touche la personne proposée pour la taguer.',

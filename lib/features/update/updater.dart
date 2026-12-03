@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app.dart';
@@ -177,4 +178,41 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
       ),
     );
   }
+}
+
+/// Réglage : mises à jour automatiques aussi en données mobiles (sinon Wi-Fi seulement).
+class AutoUpdateMobileTile extends StatefulWidget {
+  final Widget leading;
+  const AutoUpdateMobileTile({super.key, required this.leading});
+  @override
+  State<AutoUpdateMobileTile> createState() => _AutoUpdateMobileTileState();
+}
+
+class _AutoUpdateMobileTileState extends State<AutoUpdateMobileTile> {
+  static const _ch = MethodChannel('fr.louis.messagerie/snap');
+  bool _on = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _on = p.getBool('updateMobile') ?? false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile.adaptive(
+        secondary: widget.leading,
+        title: const Text('Mises à jour en données mobiles'),
+        subtitle: Text(_on ? 'Wi-Fi et données mobiles' : 'Wi-Fi uniquement'),
+        value: _on,
+        onChanged: (v) async {
+          setState(() => _on = v);
+          final p = await SharedPreferences.getInstance();
+          await p.setBool('updateMobile', v);
+          try {
+            await _ch.invokeMethod('autoUpdateNetwork');
+          } catch (_) {}
+        },
+      );
 }

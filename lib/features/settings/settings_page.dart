@@ -25,6 +25,7 @@ import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
 import '../notifications/dnd.dart';
+import '../update/updater.dart';
 import '../notifications/quiet_tile.dart';
 import '../notifications/watch.dart';
 import '../onboarding/members_page.dart';
@@ -494,6 +495,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ],
                 ),
+                const _Header('Mises à jour'),
+                const _Group(children: [AutoUpdateMobileTile(leading: _Icon(Icons.system_update_rounded, Color(0xFF34C759)))]),
                 const _Header('Assistant vocal'),
                 const _Group(
                   children: [OkClaudeTile(leading: _Icon(Icons.record_voice_over_outlined, Color(0xFFD97757)))],

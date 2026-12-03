@@ -37,14 +37,25 @@ object AutoUpdate {
 
     fun silentSupported(): Boolean = Build.VERSION.SDK_INT >= 31
 
-    /** Vérification toutes les 6 h, réseau non facturé (Wi-Fi), et une tout de suite si demandé. */
+    /** Réglage « Aussi en données mobiles » (sinon Wi-Fi seulement). */
+    private fun network(ctx: Context): Int =
+        if (ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).getBoolean("flutter.updateMobile", false))
+            JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED
+
+    /** Le réglage réseau a changé : on replanifie. */
+    fun reschedule(ctx: Context) {
+        ctx.getSystemService(JobScheduler::class.java)?.cancel(JOB_PERIODIC)
+        schedule(ctx, now = true)
+    }
+
+    /** Vérification toutes les 6 h (Wi-Fi, ou aussi données mobiles si choisi), et une tout de suite si demandé. */
     fun schedule(ctx: Context, now: Boolean = false) {
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return
         val cn = ComponentName(ctx, UpdateJob::class.java)
         if (js.getPendingJob(JOB_PERIODIC) == null) {
             js.schedule(
                 JobInfo.Builder(JOB_PERIODIC, cn)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+                    .setRequiredNetworkType(network(ctx))
                     .setPeriodic(6 * 60 * 60 * 1000L)
                     .setPersisted(true)
                     .build()
@@ -53,8 +64,7 @@ object AutoUpdate {
         if (now) {
             js.schedule(
                 JobInfo.Builder(JOB_NOW, cn)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setOverrideDeadline(60_000)
+                    .setRequiredNetworkType(network(ctx))
                     .build()
             )
         }

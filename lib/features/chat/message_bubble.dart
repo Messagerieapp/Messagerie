@@ -29,6 +29,8 @@ class MessageBubble extends StatelessWidget {
   /// Groupes : couleur propre à la personne qui écrit (sinon celle du réseau).
   final Color? personColor;
   final VoidCallback? onSenderTap;
+  /// Toucher l'aperçu du message cité : remonter jusqu'à lui.
+  final VoidCallback? onReplyTap;
 
   const MessageBubble({
     super.key,
@@ -45,6 +47,7 @@ class MessageBubble extends StatelessWidget {
     this.status,
     this.personColor,
     this.onSenderTap,
+    this.onReplyTap,
   });
 
   @override
@@ -146,7 +149,12 @@ class MessageBubble extends StatelessWidget {
               child: Text(senderName!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: other)),
             ),
           ),
-        if (msg.replyTo != null) _ReplyQuote(reply: reply, room: room, fg: fg, accent: mine ? Colors.white : other),
+        if (msg.replyTo != null)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onReplyTap,
+            child: _ReplyQuote(reply: reply, room: room, fg: fg, accent: mine ? Colors.white : other),
+          ),
         content,
         const SizedBox(height: 2),
         if (isMedia) Padding(padding: const EdgeInsets.only(right: 6, top: 2), child: DefaultTextStyle.merge(child: meta)) else meta,

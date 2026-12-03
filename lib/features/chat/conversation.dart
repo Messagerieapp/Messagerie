@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'sender_colors.dart';
 import 'package:flutter/material.dart';
 
@@ -45,6 +48,10 @@ class _ConversationViewState extends State<ConversationView> {
   String? _sendRoomId;
   Msg? _replyTo;
   bool _loadingMore = false;
+  /// clés des bulles affichées (pour remonter jusqu'à un message cité) et message en surbrillance
+  final Map<String, GlobalKey> _keys = {};
+  String? _highlight;
+  Timer? _highlightTimer;
   int _lastCount = 0;
   Set<String> _visible = {};
 
@@ -63,8 +70,52 @@ class _ConversationViewState extends State<ConversationView> {
   @override
   void dispose() {
     store.visibleRooms.removeAll(_visible);
+    _highlightTimer?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Toucher l'aperçu d'un message cité : la conversation remonte jusqu'à lui (en chargeant
+  /// l'historique si besoin) et il s'allume un instant.
+  Future<void> _jumpTo(String eventId) async {
+    for (var step = 0; step < 120 && mounted; step++) {
+      final c = store.contactByKey(widget.contactKey);
+      if (c == null) return;
+      final timeline = store.mergedTimeline(c);
+      var idx = timeline.indexWhere((m) => m.eventId == eventId);
+      if (idx < 0) {
+        if (!c.rooms.any((r) => r.hasMoreHistory)) break;
+        await store.loadHistory(c);
+        await WidgetsBinding.instance.endOfFrame;
+        continue;
+      }
+      // une photo dans une pile s'affiche avec la plus récente de la pile
+      while (idx + 1 < timeline.length && _samePile(timeline[idx], timeline[idx + 1])) {
+        idx++;
+      }
+      final id = timeline[idx].eventId;
+      final ctx = _keys[id]?.currentContext;
+      if (ctx != null && ctx.mounted) {
+        await Scrollable.ensureVisible(ctx, alignment: 0.4, duration: const Duration(milliseconds: 350), curve: Curves.easeInOut);
+        if (!mounted) return;
+        setState(() => _highlight = id);
+        _highlightTimer?.cancel();
+        _highlightTimer = Timer(const Duration(milliseconds: 1800), () {
+          if (mounted) setState(() => _highlight = null);
+        });
+        return;
+      }
+      // pas encore affiché : on remonte d'un écran (liste à l'envers : plus ancien = plus loin)
+      final pos = _scroll.position;
+      if (pos.pixels >= pos.maxScrollExtent - 1) {
+        if (!c.rooms.any((r) => r.hasMoreHistory)) break;
+        await store.loadHistory(c);
+      } else {
+        _scroll.jumpTo(math.min(pos.pixels + pos.viewportDimension * 0.85, pos.maxScrollExtent));
+      }
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (mounted) toast(context, 'Message d\'origine introuvable');
   }
 
   Future<void> _loadMore() async {
@@ -223,7 +274,15 @@ class _ConversationViewState extends State<ConversationView> {
                   final newDay = prev == null || formatDay(prev.ts) != formatDay(first.ts);
                   final room = store.rooms[m.roomId] ?? c.rooms.first;
                   final net = store.networkOf(room) ?? Network.matrix;
-                  return Column(children: [
+                  final lit = _highlight == m.eventId;
+                  return AnimatedContainer(
+                    key: _keys.putIfAbsent(m.eventId, GlobalKey.new),
+                    duration: const Duration(milliseconds: 300),
+                    decoration: BoxDecoration(
+                      color: lit ? myColor(net).withValues(alpha: 0.22) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(children: [
                     if (newDay)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -256,8 +315,10 @@ class _ConversationViewState extends State<ConversationView> {
                       onResendVia: () => resendVia(context, c, m, roomLabel: (r) => _roomLabel(c, r)),
                       photoGroup: pile,
                       status: identical(m, lastMine) ? lastStatus : null,
+                      onReplyTap: m.replyTo == null ? null : () => _jumpTo(m.replyTo!),
                     ),
-                  ]);
+                  ]),
+                  );
                 },
               ),
             ),
