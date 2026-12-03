@@ -49,19 +49,34 @@ List<Contact>? _cache;
 String _cacheStamp = '';
 DateTime _cacheAt = DateTime(2000);
 
-/// Expéditeurs à proposer en Pub (pas déjà étiquetés, pas déjà refusés). Recalculé au plus toutes les 30 s.
+/// Ids de toutes les étiquettes « pub » (Pub, Promo, Publicité… s'il y en a plusieurs).
+Set<String> pubTagIds() => {
+      for (final t in store.data.customTags)
+        if (_pubNames.contains(AppStore.normalize('${t['name']}').trim())) '${t['id']}'
+    };
+
+/// Règle stricte, vérifiée à chaque affichage (jamais depuis le cache) : on ne propose jamais un contact
+/// déjà dans une étiquette pub, ni un contact refusé avec « Non ».
+List<Contact> keepUntaggedPub(Iterable<Contact> raw,
+        {required bool Function(Contact) alreadyPub, required Set<String> dismissed}) =>
+    raw.where((c) => !alreadyPub(c) && !dismissed.contains('pub:${c.key}')).toList();
+
+/// Expéditeurs à proposer en Pub. La détection (coûteuse) est gardée 30 s ; le filtre étiquetés / refusés
+/// est refait à chaque appel.
 List<Contact> pubCandidates() {
-  final tag = pubTagId();
-  final stamp = '$tag|${store.data.dismissed.length}|${store.data.tags.length}|${store.contacts(focus: false).length}';
-  if (_cache != null && stamp == _cacheStamp && DateTime.now().difference(_cacheAt).inSeconds < 30) return _cache!;
-  _cacheStamp = stamp;
-  _cacheAt = DateTime.now();
-  return _cache = store
-      .contacts(focus: false)
-      .where((c) => !store.data.dismissed.contains('pub:${c.key}'))
-      .where((c) => tag == null || !store.hasTag(c, tag))
-      .where((c) => pubReason(c) != null)
-      .toList();
+  final stamp = '${store.contacts(focus: false).length}|${store.syncCount}';
+  if (_cache == null || stamp != _cacheStamp || DateTime.now().difference(_cacheAt).inSeconds >= 30) {
+    _cacheStamp = stamp;
+    _cacheAt = DateTime.now();
+    _cache = store.contacts(focus: false).where((c) => pubReason(c) != null).toList();
+  }
+  final tags = pubTagIds();
+  final live = {for (final c in store.contacts(focus: false)) c.key};
+  return keepUntaggedPub(
+    _cache!.where((c) => live.contains(c.key)),
+    alreadyPub: (c) => tags.any((t) => store.hasTag(c, t)),
+    dismissed: store.data.dismissed.toSet(),
+  );
 }
 
 Future<void> tagAsPub(Iterable<Contact> list) async {
