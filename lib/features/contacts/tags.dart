@@ -292,6 +292,7 @@ class TagMembersPage extends StatefulWidget {
 }
 
 class _TagMembersPageState extends State<TagMembersPage> {
+  final _qc = TextEditingController();
   bool _adding = false;
   String _q = '';
 
@@ -322,7 +323,11 @@ class _TagMembersPageState extends State<TagMembersPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Rechercher un contact'),
+                controller: _qc,
+                decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: 'Rechercher un contact',
+                    suffixIcon: clearSearch(_qc, onCleared: () => setState(() => _q = ''))),
                 onChanged: (v) => setState(() => _q = v),
               ),
             ),

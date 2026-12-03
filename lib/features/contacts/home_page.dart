@@ -36,6 +36,8 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  final _ownSearch = TextEditingController();
+  TextEditingController get _sc => widget.searchController ?? _ownSearch;
   String? _selected;
   String _query = '';
   Network? _filter;
@@ -477,13 +479,14 @@ class _HomePageState extends State<HomePage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
         child: TextField(
-          controller: widget.searchController,
+          controller: _sc,
           focusNode: widget.searchFocus,
           decoration: InputDecoration(
             hintText: widget.selector != null
                 ? 'Rechercher (contacts, messages)'
                 : 'Rechercher (contacts, messages, e-mails)',
             prefixIcon: const Icon(Icons.search),
+            suffixIcon: clearSearch(_sc, onCleared: () => setState(() => _query = '')),
             filled: true,
             fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
             border: const OutlineInputBorder(

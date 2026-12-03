@@ -177,6 +177,7 @@ class _MailPageState extends State<MailPage> {
               decoration: InputDecoration(
                 hintText: 'Rechercher dans mes e-mails',
                 prefixIcon: const Icon(Icons.search),
+                suffixIcon: clearSearch(_search, onCleared: () => _typed('')),
                 isDense: true,
                 filled: true,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),

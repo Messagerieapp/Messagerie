@@ -200,6 +200,21 @@ Future<bool> confirm(BuildContext context, String title, String message,
   return r == true;
 }
 
+/// Petite croix dans un champ de recherche : visible dès qu'il y a du texte, l'efface d'un geste.
+Widget clearSearch(TextEditingController c, {VoidCallback? onCleared}) => ValueListenableBuilder<TextEditingValue>(
+      valueListenable: c,
+      builder: (context, v, _) => v.text.isEmpty
+          ? const SizedBox.shrink()
+          : IconButton(
+              tooltip: 'Effacer',
+              icon: const Icon(Icons.cancel, size: 20),
+              onPressed: () {
+                c.clear();
+                onCleared?.call();
+              },
+            ),
+    );
+
 void toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
 }

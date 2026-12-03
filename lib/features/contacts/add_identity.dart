@@ -129,7 +129,10 @@ class _DevicePickerState extends State<_DevicePicker> {
           TextField(
             controller: _ctrl,
             autofocus: true,
-            decoration: const InputDecoration(hintText: 'Rechercher', prefixIcon: Icon(Icons.search)),
+            decoration: InputDecoration(
+                hintText: 'Rechercher',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: clearSearch(_ctrl, onCleared: () => setState(() => _q = ''))),
             onChanged: (v) => setState(() => _q = v),
           ),
           const SizedBox(height: 8),

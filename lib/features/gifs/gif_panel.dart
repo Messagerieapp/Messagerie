@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/app.dart';
+import '../common/widgets.dart';
 
 /// Un GIF de la bibliothèque GIPHY.
 class Gif {
@@ -148,6 +149,10 @@ class _GifPanelState extends State<GifPanel> {
               decoration: InputDecoration(
                 hintText: 'Rechercher un GIF',
                 prefixIcon: const Icon(Icons.search),
+                suffixIcon: clearSearch(_q, onCleared: () {
+                  _debounce?.cancel();
+                  _load();
+                }),
                 isDense: true,
                 filled: true,
                 fillColor: scheme.surface,

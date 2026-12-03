@@ -280,6 +280,7 @@ class _PickContactDialog extends StatefulWidget {
 }
 
 class _PickContactDialogState extends State<_PickContactDialog> {
+  final _qc = TextEditingController();
   String _q = '';
   @override
   Widget build(BuildContext context) {
@@ -297,8 +298,12 @@ class _PickContactDialogState extends State<_PickContactDialog> {
         height: 460,
         child: Column(children: [
           TextField(
+            controller: _qc,
             autofocus: true,
-            decoration: const InputDecoration(hintText: 'Rechercher', prefixIcon: Icon(Icons.search)),
+            decoration: InputDecoration(
+                hintText: 'Rechercher',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: clearSearch(_qc, onCleared: () => setState(() => _q = ''))),
             onChanged: (v) => setState(() => _q = v),
           ),
           const SizedBox(height: 8),

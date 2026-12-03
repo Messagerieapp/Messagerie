@@ -5,6 +5,9 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.33
+- Recherche : une petite croix pour effacer le texte en un geste, dans tous les champs de recherche
+
 ## 2.9.32
 - Groupes : chaque personne a sa propre couleur de bulle (appuie sur son nom pour la changer)
 

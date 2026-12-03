@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
+import '../common/widgets.dart';
 
 /// Une ligne « identité » : réseau en couleur + nom sur ce réseau.
 class IdentityRow extends StatelessWidget {
@@ -99,6 +100,7 @@ class PickRoomDialog extends StatefulWidget {
 }
 
 class _PickRoomDialogState extends State<PickRoomDialog> {
+  final _qc = TextEditingController();
   String _q = '';
   @override
   Widget build(BuildContext context) {
@@ -120,8 +122,12 @@ class _PickRoomDialogState extends State<PickRoomDialog> {
         height: 460,
         child: Column(children: [
           TextField(
+            controller: _qc,
             autofocus: true,
-            decoration: const InputDecoration(hintText: 'Rechercher une conversation', prefixIcon: Icon(Icons.search)),
+            decoration: InputDecoration(
+                hintText: 'Rechercher une conversation',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: clearSearch(_qc, onCleared: () => setState(() => _q = ''))),
             onChanged: (v) => setState(() => _q = v),
           ),
           const SizedBox(height: 8),

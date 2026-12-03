@@ -19,6 +19,7 @@ class DirectoryPage extends StatefulWidget {
 }
 
 class _DirectoryPageState extends State<DirectoryPage> {
+  final _qc = TextEditingController();
   String _q = '';
   bool _loading = false;
   bool _all = false; // « Tous » : aussi les contacts venus des messageries (numéros, entreprises…)
@@ -177,10 +178,12 @@ class _DirectoryPageState extends State<DirectoryPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
               child: TextField(
+                controller: _qc,
                 onChanged: (v) => setState(() => _q = v),
                 decoration: InputDecoration(
                   hintText: 'Rechercher un contact',
                   prefixIcon: const Icon(Icons.search),
+                  suffixIcon: clearSearch(_qc, onCleared: () => setState(() => _q = '')),
                   isDense: true,
                   filled: true,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
