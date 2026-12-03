@@ -164,6 +164,7 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } catch (_: Exception) { result.success(false) }
                 }
+                "watchQuiet" -> { Watch.keepServiceOnPhone(this); result.success(true) }
                 "okClaudeSaver" -> { WakeWordService.setSaver(this, call.argument<Boolean>("on") == true); result.success(true) }
                 "okClaudePause" -> { WakeWordService.pause(call.argument<Boolean>("pause") ?: false); result.success(true) }
                 "openOverlay" -> {

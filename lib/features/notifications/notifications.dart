@@ -14,6 +14,7 @@ import '../../core/app.dart';
 import '../../core/diag.dart';
 import '../chat/conversation.dart';
 import 'dnd.dart';
+import 'watch.dart';
 
 /// Navigateur de l'appli : toucher une notification ouvre directement la bonne conversation.
 final appNavigatorKey = GlobalKey<NavigatorState>();
@@ -54,6 +55,7 @@ class Notifications with WidgetsBindingObserver {
       FlutterForegroundTask.initCommunicationPort();
       _initService();
       if (store.loggedIn && await backgroundEnabled()) unawaited(_startService());
+      unawaited(WatchSupport.keepServiceOnPhone());
       if (store.loggedIn) unawaited(setupPush());
     }
   }
@@ -66,6 +68,7 @@ class Notifications with WidgetsBindingObserver {
       _resumeCheckAfter = store.syncCount;
       _scheduleCleanup();
       unawaited(Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken));
+      if (isAndroid) unawaited(WatchSupport.keepServiceOnPhone());
     }
     if (isAndroid) {
       FlutterForegroundTask.sendDataToTask({'foreground': _foreground});
@@ -140,6 +143,8 @@ class Notifications with WidgetsBindingObserver {
       notificationText: 'Tes messages arrivent en direct',
       callback: backgroundStartCallback,
     );
+    // montre connectée : « Messagerie connectée » reste sur le téléphone
+    Timer(const Duration(seconds: 2), () => unawaited(WatchSupport.keepServiceOnPhone()));
   }
 
   /// Push (Firebase) : si le serveur publie une configuration, cet appareil s'inscrit pour être réveillé
@@ -226,6 +231,7 @@ class Notifications with WidgetsBindingObserver {
           }
         }
         for (final n in stale) {
+          forgetNotifHistory(n.id!);
           await _plugin.cancel(id: n.id!);
           Diag.count('notif_retiree');
         }
@@ -234,10 +240,14 @@ class Notifications with WidgetsBindingObserver {
           if (still > 0) Diag.anomaly('notif_restee', {'quand': 'apres_retrait', 'n': still});
         }
       } else if (!anyUnread) {
+        forgetNotifHistory(null);
         await _plugin.cancelAll();
       } else {
         for (final r in store.rooms.values) {
-          if (r.unread == 0 && !r.markedUnread) await _plugin.cancel(id: r.id.hashCode);
+          if (r.unread == 0 && !r.markedUnread) {
+            forgetNotifHistory(r.id.hashCode);
+            await _plugin.cancel(id: r.id.hashCode);
+          }
         }
       }
     } catch (e, st) {
@@ -254,6 +264,7 @@ class Notifications with WidgetsBindingObserver {
       await handleNotificationAction(r);
       return;
     }
+    if (roomId == kWatchTestRoom) return;
     await openRoom(roomId);
   }
 
@@ -277,14 +288,21 @@ class Notifications with WidgetsBindingObserver {
     if (store.isRoomMuted(room, contactKey: c.key)) return; // pro coupé (mode Off travail)
     if (await Dnd.active()) return; // « Ne pas déranger »
     final net = store.networkOf(room) ?? Network.matrix;
+    final group = store.isGroup(room);
+    final who = group ? store.senderName(room, m.sender) : c.name;
+    final text = notifText(m.msgtype, m.body);
     await showMessageNotification(
       _plugin,
       id: room.id.hashCode,
       title: '${c.name} · ${net.label}',
-      body: store.isGroup(room) ? '${store.senderName(room, m.sender)} : ${m.body}' : m.body,
+      body: group ? '$who : $text' : text,
       roomId: room.id,
       eventId: m.eventId,
       canReply: net != Network.snapchat,
+      lines: [NotifLine(who: who, key: m.sender, text: text, ts: m.ts)],
+      network: net.label,
+      groupName: group ? c.name : null,
+      unread: room.unread,
     );
     Diag.count('notif_affichee');
   }
@@ -327,8 +345,62 @@ Map<String, dynamic> _payload(String? s) {
 /// (nouvel identifiant : Android garde les réglages d'un canal déjà créé)
 const messagesChannelId = 'messages_popup';
 
+/// Texte court d'un message pour la notification (et la montre).
+String notifText(String? msgtype, String body) {
+  switch (msgtype) {
+    case 'm.image':
+      return '📷 Photo';
+    case 'm.audio':
+      return '🎤 Message vocal';
+    case 'm.video':
+      return '🎬 Vidéo';
+    case 'm.file':
+      return '📎 Fichier';
+  }
+  return body;
+}
+
+/// Notification d'un message. Avec [lines] : présentation « conversation » (MessagingStyle), lue
+/// correctement par les montres (Galaxy Watch / Wear OS, Garmin) : nom de l'expéditeur, réseau,
+/// derniers messages, réponses rapides. Sans [lines] (ou en cas d'échec) : la présentation simple d'avant.
 Future<void> showMessageNotification(FlutterLocalNotificationsPlugin plugin,
-    {required int id, required String title, required String body, String? roomId, String? eventId, bool canReply = true}) async {
+    {required int id,
+    required String title,
+    required String body,
+    String? roomId,
+    String? eventId,
+    bool canReply = true,
+    List<NotifLine> lines = const [],
+    String? network,
+    String? groupName,
+    int? unread}) async {
+  StyleInformation style = BigTextStyleInformation(body);
+  var choices = const <String>[];
+  if (lines.isNotEmpty) {
+    try {
+      final history = rememberNotifLines(id, lines, unread: unread);
+      final net = network == null || network.isEmpty ? '' : ' · $network';
+      final group = groupName != null;
+      style = MessagingStyleInformation(
+        const Person(name: 'Moi', key: 'moi'),
+        conversationTitle: group ? '$groupName$net' : null,
+        groupConversation: group,
+        messages: [
+          for (final l in history)
+            Message(l.text, DateTime.fromMillisecondsSinceEpoch(l.ts),
+                Person(name: group ? l.who : '${l.who}$net', key: l.key)),
+        ],
+      );
+    } catch (_) {
+      style = BigTextStyleInformation(body);
+    }
+  }
+  if (canReply && roomId != null) choices = await WatchSupport.quickReplies();
+  await _show(plugin, id, title, body, roomId, eventId, canReply, style, choices);
+}
+
+Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title, String body, String? roomId,
+    String? eventId, bool canReply, StyleInformation style, List<String> choices) async {
   await plugin.show(
     id: id,
     title: title,
@@ -342,18 +414,21 @@ Future<void> showMessageNotification(FlutterLocalNotificationsPlugin plugin,
         importance: Importance.max,
         priority: Priority.max,
         category: AndroidNotificationCategory.message,
-        styleInformation: BigTextStyleInformation(body),
+        styleInformation: style,
+        when: DateTime.now().millisecondsSinceEpoch,
         actions: roomId == null
             ? null
             : [
                 if (canReply)
-                  const AndroidNotificationAction(
+                  AndroidNotificationAction(
                     'reply',
                     'Répondre',
-                    inputs: [AndroidNotificationActionInput(label: 'Ta réponse…')],
+                    // sur la montre : réponses toutes prêtes + dictée / clavier
+                    inputs: [AndroidNotificationActionInput(label: 'Ta réponse…', choices: choices)],
                     allowGeneratedReplies: true,
+                    semanticAction: SemanticAction.reply,
                   ),
-                const AndroidNotificationAction('read', 'Marquer comme lu'),
+                const AndroidNotificationAction('read', 'Marquer comme lu', semanticAction: SemanticAction.markAsRead),
               ],
       ),
       windows: const WindowsNotificationDetails(),
@@ -372,6 +447,14 @@ Future<void> handleNotificationAction(NotificationResponse r) async {
   final p = _payload(r.payload);
   final roomId = p['room'] as String?;
   if (roomId == null) return;
+  if (roomId == kWatchTestRoom) {
+    final plugin = FlutterLocalNotificationsPlugin();
+    try {
+      await initLocalNotifications(plugin);
+      await WatchSupport.answerTest(plugin, r);
+    } catch (_) {}
+    return;
+  }
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
   final token = prefs.getString('token');
@@ -400,6 +483,7 @@ Future<void> handleNotificationAction(NotificationResponse r) async {
       if (res.statusCode >= 400) Diag.anomaly('lu_refuse', {'code': res.statusCode, 'action': r.actionId});
     }
     final nid = (p['id'] as num?)?.toInt() ?? roomId.hashCode;
+    forgetNotifHistory(nid);
     await plugin.cancel(id: nid);
     Diag.count(r.actionId == 'reply' ? 'reponse_depuis_notif' : 'lu_depuis_notif');
     try {
@@ -565,6 +649,7 @@ class _BackgroundSync extends TaskHandler {
         final id = (entry.key as String).hashCode;
         try {
           final shown = await _shownIds();
+          forgetNotifHistory(id);
           await _plugin.cancel(id: id);
           if (shown.contains(id)) {
             Diag.count('notif_retiree_fond');
@@ -615,22 +700,21 @@ class _BackgroundSync extends TaskHandler {
           e['content']['m.relates_to']?['rel_type'] != 'm.replace');
       if (msgs.isEmpty) continue;
       final last = msgs.last;
-      final sender = last['sender'] as String;
-      final who = AppStore.cleanName(names[sender] ?? roomName ?? sender.split(':').first.substring(1));
-      final net = _networkLabel(protocol, sender);
-      final content = last['content'] as Map;
-      var body = content['body']?.toString() ?? '';
-      switch (content['msgtype']) {
-        case 'm.image':
-          body = '📷 Photo';
-        case 'm.audio':
-          body = '🎤 Message vocal';
-        case 'm.video':
-          body = '🎬 Vidéo';
+      String nameOf(String sender) =>
+          AppStore.cleanName(names[sender] ?? roomName ?? sender.split(':').first.substring(1));
+      String textOf(Map e) {
+        if (e['type'] == 'm.sticker') return 'Autocollant';
+        final content = e['content'] as Map;
+        return notifText(content['msgtype']?.toString(), content['body']?.toString() ?? '');
       }
-      if (last['type'] == 'm.sticker') body = 'Autocollant';
+
+      final sender = last['sender'] as String;
+      final who = nameOf(sender);
+      final net = _networkLabel(protocol, sender);
+      final body = textOf(last);
       final count = msgs.length;
       final group = roomName != null && AppStore.cleanName(roomName) != who;
+      final unreadN = room['unread_notifications']?['notification_count'];
       await showMessageNotification(
         _plugin,
         id: (entry.key as String).hashCode,
@@ -639,6 +723,18 @@ class _BackgroundSync extends TaskHandler {
         roomId: entry.key as String,
         eventId: last['event_id'] as String?,
         canReply: protocol != 'snapchat',
+        lines: [
+          for (final e in msgs)
+            NotifLine(
+              who: nameOf(e['sender'] as String),
+              key: e['sender'] as String,
+              text: textOf(e),
+              ts: (e['origin_server_ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+            ),
+        ],
+        network: net,
+        groupName: group ? AppStore.cleanName(roomName) : null,
+        unread: unreadN is num ? unreadN.toInt() : null,
       );
       Diag.count('notif_affichee_fond');
     }

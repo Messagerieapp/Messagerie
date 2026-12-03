@@ -84,7 +84,10 @@ class PushService : FirebaseMessagingService() {
         val unread = message.data["unread"]?.toIntOrNull()
             ?: message.data["counts"]?.let { runCatching { JSONObject(it).optInt("unread", -1) }.getOrNull() }
         // le service de l'appli fait la synchro et affiche la vraie notification (ou retire celles déjà lues)
-        if (Push.poke(this)) return
+        if (Push.poke(this)) {
+            Watch.keepServiceOnPhone(this)
+            return
+        }
         if (unread == 0) return
         // service arrêté (rare) : notification simple, un appui ouvre Messagerie
         val nm = getSystemService(NotificationManager::class.java)

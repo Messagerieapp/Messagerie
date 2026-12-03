@@ -26,6 +26,7 @@ import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
 import '../notifications/dnd.dart';
 import '../notifications/quiet_tile.dart';
+import '../notifications/watch.dart';
 import '../onboarding/members_page.dart';
 import '../contacts/tags.dart';
 
@@ -485,6 +486,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       leading: const _Icon(Icons.notifications_off_outlined, Color(0xFFFF9500)),
                       title: 'Une seule notification',
                       onTap: () => _push(const DuplicatesPage()),
+                    ),
+                    _Row(
+                      leading: const _Icon(Icons.watch_outlined, Color(0xFF30B0C7)),
+                      title: 'Montre connectée',
+                      onTap: () => _push(const WatchPage()),
                     ),
                   ],
                 ),

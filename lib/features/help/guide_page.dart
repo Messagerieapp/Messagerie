@@ -51,6 +51,7 @@ class GuidePage extends StatelessWidget {
         'Le téléphone en haut d\'une conversation appelle le numéro SMS de la personne (sinon son numéro WhatsApp). Appui long dessus : tous les numéros et les appels WhatsApp, Messenger…',
       'Ne pas déranger (Réglages → Notifications) : aucune notification entre les deux heures choisies, même si la plage passe minuit. Les messages arrivent quand même.',
       'Les notifications disparaissent toutes seules dès que la conversation est lue, ici, sur un autre appareil ou dans l\'appli d\'origine.',
+      'Montre connectée (Galaxy Watch, Garmin…) : Réglages → Montre connectée. Les messages y arrivent avec le nom et le réseau ; sur Galaxy Watch tu peux répondre (réponses toutes prêtes, dictée) et marquer comme lu. « Envoyer une notification d\'essai » vérifie tout en un geste.',
         'Accueil : appui long sur une conversation → Supprimer, ou Sélectionner pour en supprimer plusieurs. Le menu de tri sélectionne d\'un coup les vieilles conversations ou celles dans une autre langue.',
       ],
     ),

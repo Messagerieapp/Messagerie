@@ -147,6 +147,7 @@ class WakeWordService : Service(), RecognitionListener {
             .setContentTitle("Ok Claude")
             .setContentText(text)
             .setOngoing(true)
+            .setLocalOnly(true) // reste sur le téléphone, jamais sur la montre
             .setContentIntent(open)
             .build()
         if (Build.VERSION.SDK_INT >= 30) {
@@ -332,6 +333,7 @@ class WakeWordService : Service(), RecognitionListener {
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)
             .setAutoCancel(true)
+            .setLocalOnly(true)
             .setCategory(Notification.CATEGORY_CALL)
             .build()
         nm.notify(NOTIF_ID + 1, n)
