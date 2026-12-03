@@ -18,9 +18,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # outil gitleaks lancé directement : l'action GitHub exige une licence payante pour les organisations
+      - name: Recherche de secrets dans le dépôt
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar xz gitleaks
+          ./gitleaks detect --source . --no-banner --redact -v --log-opts="-n 50"
   android:
     runs-on: ubuntu-latest
     steps:
