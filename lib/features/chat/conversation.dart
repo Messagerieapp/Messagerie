@@ -42,7 +42,7 @@ class ConversationView extends StatefulWidget {
   State<ConversationView> createState() => _ConversationViewState();
 }
 
-class _ConversationViewState extends State<ConversationView> {
+class _ConversationViewState extends State<ConversationView> with WidgetsBindingObserver {
   final _scroll = ScrollController();
   final _composerKey = GlobalKey<ComposerState>();
   String? _sendRoomId;
@@ -58,6 +58,7 @@ class _ConversationViewState extends State<ConversationView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadMore();
     });
@@ -68,7 +69,24 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // retour dans l'appli sur cette conversation : ce qui est arrivé entre-temps est lu maintenant
+    if (state == AppLifecycleState.resumed) _markReadIfShown();
+  }
+
+  /// Marque lu seulement si l'appli est vraiment à l'écran : appli réduite (PC) ou en arrière-plan,
+  /// les messages qui arrivent restent non lus et leur notification reste affichée.
+  void _markReadIfShown() {
+    if (!mounted) return;
+    final st = WidgetsBinding.instance.lifecycleState;
+    if (st == AppLifecycleState.hidden || st == AppLifecycleState.paused || st == AppLifecycleState.detached) return;
+    final c = store.contactByKey(widget.contactKey);
+    if (c != null) store.markRead(c);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     store.visibleRooms.removeAll(_visible);
     _highlightTimer?.cancel();
     _scroll.dispose();
@@ -185,9 +203,10 @@ class _ConversationViewState extends State<ConversationView> {
             lastStatus = 'Envoyé';
           }
         }
-        if (timeline.length != _lastCount) {
+        // nouveau message, ou conversation encore non lue sur le serveur (accusé refusé, autre appareil)
+        if (timeline.length != _lastCount || c.rooms.any((r) => r.unread > 0 && r.timeline.any((m) => !m.pending && !m.eventId.startsWith('local-')))) {
           _lastCount = timeline.length;
-          WidgetsBinding.instance.addPostFrameCallback((_) => store.markRead(c));
+          WidgetsBinding.instance.addPostFrameCallback((_) => _markReadIfShown());
         }
         final sendRoom = c.rooms.where((r) => r.id == _sendRoomId).firstOrNull ?? _defaultSendRoom(c, timeline);
         final groupChat = c.rooms.any(store.isGroup);

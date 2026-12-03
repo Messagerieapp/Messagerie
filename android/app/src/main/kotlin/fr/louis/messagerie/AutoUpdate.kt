@@ -78,7 +78,8 @@ object AutoUpdate {
         try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0" } catch (_: Exception) { "0" }
 
     private fun newer(a: String, b: String): Boolean {
-        fun p(s: String) = s.split('.').map { it.toIntOrNull() ?: 0 }
+        // « v2.9.37+73 » → 2, 9, 37 (préfixe v et numéro de compilation ignorés)
+        fun p(s: String) = s.trim().removePrefix("v").substringBefore('+').substringBefore('-').split('.').map { it.trim().toIntOrNull() ?: 0 }
         val x = p(a); val y = p(b)
         for (i in 0 until 3) {
             val xi = x.getOrElse(i) { 0 }; val yi = y.getOrElse(i) { 0 }

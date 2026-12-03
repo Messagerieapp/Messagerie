@@ -39,6 +39,8 @@ class WakeWordService : Service(), RecognitionListener {
         private const val CHANNEL = "ok_claude"
         private const val ALERT_CHANNEL = "ok_claude_alert"
         private const val NOTIF_ID = 7301
+        private const val PAUSED_ID = 7303
+        private const val PAUSED_CHANNEL = "ok_claude_pause"
         private const val MODEL_DIR = "vosk-fr"
         private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip"
         private const val PREFS = "ok_claude"
@@ -124,11 +126,15 @@ class WakeWordService : Service(), RecognitionListener {
         try {
             startInForeground("Dis « Ok Claude » pour ouvrir Claude")
         } catch (e: Throwable) {
-            // Android refuse le micro en arrière-plan (ex. après un redémarrage) : on reprendra à l'ouverture de Messagerie
+            // Android refuse le micro en arrière-plan (ex. après un redémarrage) : on reprendra à l'ouverture de Messagerie,
+            // et une petite notification le dit (un toucher suffit pour relancer l'écoute)
             state = "off"
+            lastError = "micro refusé en arrière-plan"
+            notifyPaused()
             stopSelf()
             return START_NOT_STICKY
         }
+        try { getSystemService(NotificationManager::class.java).cancel(PAUSED_ID) } catch (_: Throwable) {}
         if (speech == null && state != "download") Thread { prepare() }.start()
         return START_STICKY
     }
@@ -317,6 +323,29 @@ class WakeWordService : Service(), RecognitionListener {
             } catch (_: Exception) {}
         }
         alert(launch, wake = false)
+    }
+
+    /** « Ok Claude » n'a pas pu reprendre seul : un toucher ouvre Messagerie, qui relance l'écoute. */
+    private fun notifyPaused() {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(NotificationChannel(PAUSED_CHANNEL, "Ok Claude en pause", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Prévient quand Android a arrêté l'écoute « Ok Claude »"
+                    setShowBadge(false)
+                })
+            }
+            val open = PendingIntent.getActivity(this, 4, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            val n = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, PAUSED_CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this))
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Ok Claude en pause")
+                .setContentText("Touche pour reprendre l'écoute")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setLocalOnly(true)
+                .build()
+            nm.notify(PAUSED_ID, n)
+        } catch (_: Throwable) {}
     }
 
     /** Notification « Ok Claude » ; en plein écran, elle allume l'écran verrouillé comme un appel entrant. */

@@ -57,7 +57,8 @@ class Updater {
   static bool newer(String a, String b) => _newer(a, b);
 
   static bool _newer(String a, String b) {
-    List<int> p(String s) => s.split('.').map((x) => int.tryParse(x) ?? 0).toList();
+    // « v2.9.35+71 » → 2, 9, 35 (préfixe v et numéro de compilation ignorés)
+    List<int> p(String s) => s.trim().replaceFirst(RegExp(r'^v'), '').split('+').first.split('.').map((x) => int.tryParse(x.trim()) ?? 0).toList();
     final x = p(a), y = p(b);
     for (var i = 0; i < 3; i++) {
       final xi = i < x.length ? x[i] : 0, yi = i < y.length ? y[i] : 0;

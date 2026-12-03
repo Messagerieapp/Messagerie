@@ -372,10 +372,14 @@ class MatrixApi {
         body: {if (reason != null) 'reason': reason});
   }
 
-  Future<void> sendReadReceipt(String roomId, String eventId) async {
+  /// Accusé de lecture. Renvoie faux en cas d'échec (hors ligne…) : l'appli réessaie à la synchro suivante.
+  Future<bool> sendReadReceipt(String roomId, String eventId) async {
     try {
       await _request('POST', '/_matrix/client/v3/rooms/${_enc(roomId)}/receipt/m.read/${_enc(eventId)}', body: {});
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> leaveAndForget(String roomId) async {

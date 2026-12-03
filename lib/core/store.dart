@@ -1,6 +1,7 @@
 import 'diag.dart';
 import 'dart:ui' as ui;
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -867,21 +868,27 @@ class AppStore extends ChangeNotifier {
     await api!.setAccountData(AppSettings.type, settings.toJson());
   }
 
-  /// Salons à ne jamais notifier (bloqués + pro coupé), lus par le service d'arrière-plan.
+  /// Salons à ne jamais notifier, lus par le service d'arrière-plan : les bloqués (« blockedRooms ») et
+  /// les salons pro à couper quand le pro est coupé (« proMuteRooms »), avec la règle horaire (« proRule »)
+  /// que le service applique lui-même à l'heure de chaque message.
   String _mutedStamp = '';
   Future<void> _syncMutedRooms() async {
-    final ids = {
-      ...blockedRoomIds,
-      for (final c in contacts(includeTrash: true))
-        for (final r in c.rooms)
-          if (isRoomMuted(r, contactKey: c.key)) r.id,
+    final blocked = blockedRoomIds.toList()..sort();
+    final pro = <String>{
+      if (settings.proSplit != false)
+        for (final c in contacts(includeTrash: true))
+          for (final r in c.rooms)
+            if (wouldMuteWhenProOff(r, contactKey: c.key)) r.id,
     }.toList()
       ..sort();
-    final stamp = ids.join(',');
+    final rule = jsonEncode(settings.proRule);
+    final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule';
     if (stamp == _mutedStamp) return;
     _mutedStamp = stamp;
     final p = await SharedPreferences.getInstance();
-    await p.setStringList('blockedRooms', ids);
+    await p.setStringList('blockedRooms', blocked);
+    await p.setStringList('proMuteRooms', pro);
+    await p.setString('proRule', rule);
   }
 
   Future<void> linkRoom(String contactKey, String roomId) async {
@@ -1297,10 +1304,27 @@ class AppStore extends ChangeNotifier {
       final last = r.timeline.where((m) => !m.pending && !m.eventId.startsWith('local-')).lastOrNull;
       if (r.unread > 0 && last != null) {
         r.unread = 0;
-        api?.sendReadReceipt(r.id, last.eventId);
+        unawaited(_sendReceipt(r.id, last.eventId));
       }
     }
     notifyListeners();
+  }
+
+  /// Accusés de lecture pas encore acceptés par le serveur (hors ligne…) : renvoyés après la synchro suivante,
+  /// sinon la conversation redeviendrait « non lue » ailleurs (téléphone, montre, WhatsApp).
+  final pendingReceipts = <String, String>{};
+
+  Future<void> _sendReceipt(String roomId, String eventId) async {
+    pendingReceipts[roomId] = eventId;
+    final ok = await api?.sendReadReceipt(roomId, eventId) ?? false;
+    if (ok && pendingReceipts[roomId] == eventId) pendingReceipts.remove(roomId);
+    if (!ok) Diag.count('lu_reessai');
+  }
+
+  Future<void> _retryReceipts() async {
+    for (final e in pendingReceipts.entries.toList()) {
+      await _sendReceipt(e.key, e.value);
+    }
   }
 
   // ---------- Recherche ----------
@@ -1308,7 +1332,8 @@ class AppStore extends ChangeNotifier {
   /// Recherche dans tous les messages : sur le serveur, plus la copie locale (utile hors ligne).
   Future<List<(Contact, Msg)>> searchMessages(String term) async {
     final results = <String, (Contact, Msg)>{};
-    final all = contacts(includeTrash: true);
+    // corbeille comprise, mais jamais les contacts bloqués
+    final all = contacts(includeTrash: true).where((c) => !data.blocked.containsKey(c.key)).toList();
     Contact? contactOf(String roomId) {
       final room = rooms[roomId];
       if (room == null) return null;
@@ -1316,8 +1341,10 @@ class AppStore extends ChangeNotifier {
       return all.where((c) => c.key == key).firstOrNull;
     }
 
+    if (term.trim().isEmpty) return const [];
+    // texte sans lettres latines (emoji, autre alphabet) : seulement la recherche du serveur
     final q = normalize(term);
-    for (final room in rooms.values) {
+    for (final room in q.isEmpty ? const <RoomInfo>[] : rooms.values) {
       for (final m in room.timeline) {
         if (m.msgtype == 'm.text' && normalize(m.body).contains(q)) {
           final c = contactOf(room.id);
@@ -1655,6 +1682,11 @@ class AppStore extends ChangeNotifier {
 
   bool isRoomMuted(RoomInfo room, {String? contactKey}) {
     if (!settings.proMuted(DateTime.now())) return false;
+    return wouldMuteWhenProOff(room, contactKey: contactKey);
+  }
+
+  /// Ce salon est-il coupé quand le pro est coupé ? (sans regarder l'heure)
+  bool wouldMuteWhenProOff(RoomInfo room, {String? contactKey}) {
     final key = contactKey ?? contactKeyOf(room);
     if (!isProRoom(room, contactKey: key)) return false;
     return settings.focusMode == 'all_off' || !data.exceptions.contains(key);
@@ -1772,6 +1804,11 @@ class AppStore extends ChangeNotifier {
     try {
       await _syncMutedRooms();
     } catch (_) {}
+    if (pendingReceipts.isNotEmpty) {
+      try {
+        await _retryReceipts();
+      } catch (_) {}
+    }
     for (final h in afterSyncHooks) {
       try {
         await h();

@@ -1,0 +1,201 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:messagerie/core/store.dart';
+import 'package:messagerie/features/notifications/notifications.dart';
+import 'package:messagerie/features/update/updater.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fake_matrix.dart';
+
+/// Parcours complet de l'appli contre un faux serveur : regroupement par personne, groupes,
+/// lu / non lu, recherche, étiquettes pro / perso et ce que lit le service de notifications.
+void main() {
+  late FakeMatrix hs;
+  late AppStore s;
+
+  const loicWa = '@whatsapp_33611111111:test.local';
+  const loicFb = '@meta_1001:test.local';
+  const jason = '@whatsapp_33633333333:test.local';
+  const donovan = '@whatsapp_33644444444:test.local';
+  const julie = '@whatsapp_33655555555:test.local';
+  const spam = '@meta_666:test.local';
+
+  Future<void> until(bool Function() ok, [String what = '']) async {
+    for (var i = 0; i < 100 && !ok(); i++) {
+      await Future.delayed(const Duration(milliseconds: 30));
+    }
+    expect(ok(), true, reason: what);
+  }
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    hs = await FakeMatrix().start();
+    hs.addRoom('!wa1:test.local',
+        protocol: 'whatsapp',
+        people: {loicWa: 'Loïc Martin (WA)', '@whatsappbot:test.local': 'WhatsApp bridge bot'},
+        messages: [(loicWa, 'Salut, pizza ce soir ?'), (FakeMatrix.me, 'Oui !'), (loicWa, 'Super')],
+        unread: 1);
+    hs.addRoom('!fb1:test.local',
+        protocol: 'meta', people: {loicFb: 'Loïc Martin'}, messages: [(loicFb, 'Tu as vu le match ?')], unread: 1);
+    hs.addRoom('!grp:test.local',
+        protocol: 'whatsapp',
+        name: 'Foot du jeudi',
+        people: {jason: 'Jason', donovan: 'Donovan', julie: 'Julie'},
+        messages: [(jason, 'Qui vient jeudi ?'), (donovan, 'Moi'), (julie, 'Moi aussi, pizza après')]);
+    hs.addRoom('!spam:test.local',
+        protocol: 'meta', people: {spam: 'Vendeur Pizza'}, messages: [(spam, 'Promo pizza !!!')]);
+    s = AppStore();
+    await s.login(hs.url, 'moi', 'pw');
+    await until(() => s.initialSyncDone, 'première synchro');
+  });
+
+  tearDown(() async {
+    await s.logout();
+    await hs.stop();
+  });
+
+  test('mauvais mot de passe refusé', () async {
+    final other = AppStore();
+    await expectLater(other.login(hs.url, 'moi', 'faux'), throwsA(anything));
+  });
+
+  test('une personne = une conversation, tous réseaux confondus', () {
+    final cs = s.contacts();
+    final loic = cs.firstWhere((c) => c.name == 'Loïc Martin');
+    expect(loic.rooms.length, 2, reason: 'WhatsApp + Messenger regroupés');
+    expect(s.networksOf(loic), {Network.whatsapp, Network.messenger});
+    expect(cs.length, 3); // Loïc, le groupe, le vendeur
+  });
+
+  test('groupe : reconnu, participants triés, nom gardé', () {
+    final g = s.contacts().firstWhere((c) => c.name == 'Foot du jeudi');
+    final r = g.rooms.single;
+    expect(s.isGroup(r), true);
+    expect(s.groupMembers(r).map((u) => s.senderName(r, u)), ['Donovan', 'Jason', 'Julie']);
+    expect(s.membersLabel(g), 'Donovan, Jason, Julie');
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    expect(loic.rooms.any(s.isGroup), false, reason: 'le robot du pont ne compte pas comme participant');
+  });
+
+  test('lu : accusé envoyé au serveur sur le dernier message', () async {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    s.markRead(loic);
+    expect(loic.rooms.every((r) => r.unread == 0), true);
+    await until(() => hs.receipts.length == 2, 'deux accusés (WhatsApp et Messenger)');
+    expect(hs.receipts['!wa1:test.local'], '\$!wa1:test.local-2');
+    expect(s.pendingReceipts, isEmpty);
+  });
+
+  test('lu hors ligne : accusé renvoyé à la synchro suivante', () async {
+    hs.failReceipts = true;
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    s.markRead(loic);
+    await until(() => s.pendingReceipts.length == 2, 'accusés gardés en attente');
+    expect(hs.receipts, isEmpty);
+    hs.failReceipts = false;
+    hs.push('!grp:test.local', jason, 'Nouveau message ailleurs');
+    await until(() => hs.receipts.length == 2 && s.pendingReceipts.isEmpty, 'accusés renvoyés');
+  });
+
+  test('nouveau message : compteur de non lus mis à jour', () async {
+    hs.push('!grp:test.local', donovan, 'On commence à 19h', unread: 1);
+    await until(() => s.rooms['!grp:test.local']!.unread == 1);
+    expect(s.rooms['!grp:test.local']!.timeline.last.body, 'On commence à 19h');
+  });
+
+  test('recherche : trouve partout, sauf chez les contacts bloqués', () async {
+    var r = await s.searchMessages('PIZZA');
+    expect(r.length, 3, reason: 'Loïc, le groupe et le vendeur');
+    final vendeur = s.contacts().firstWhere((c) => c.name == 'Vendeur Pizza');
+    await s.block(vendeur.key);
+    r = await s.searchMessages('pizza');
+    expect(r.map((e) => e.$1.name).toSet(), {'Loïc Martin', 'Foot du jeudi'});
+    expect(await s.searchMessages('   '), isEmpty, reason: 'champ vide : aucun résultat');
+    // accents ignorés
+    expect((await s.searchMessages('qui VIENT jeudi')).length, 1);
+  });
+
+  test('pro / perso : pro coupé, le service d\'arrière-plan suit l\'heure', () async {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    await s.setTags(loic.key, {'pro'});
+    expect(s.hasTag(s.contactByKey(loic.key)!, 'pro'), true);
+    expect(s.isProRoom(loic.rooms.first, contactKey: loic.key), true);
+
+    await s.setFocusMode('work_off');
+    expect(s.contacts().any((c) => c.key == loic.key), false, reason: 'pro masqué en Off travail');
+    final p = await SharedPreferences.getInstance();
+    expect(p.getStringList('proMuteRooms'), containsAll(['!wa1:test.local', '!fb1:test.local']));
+    expect(mutedRoomsNow(p, DateTime(2026, 12, 7, 10)), contains('!wa1:test.local'));
+
+    // horaires automatiques : coupé le soir, de nouveau notifié le lendemain matin sans rouvrir l'appli
+    await s.setFocusMode('auto');
+    expect(mutedRoomsNow(p, DateTime(2026, 12, 7, 22)), contains('!wa1:test.local')); // lundi 22 h
+    expect(mutedRoomsNow(p, DateTime(2026, 12, 8, 10)), isNot(contains('!wa1:test.local'))); // mardi 10 h
+    expect(mutedRoomsNow(p, DateTime(2026, 12, 6, 10)), contains('!wa1:test.local')); // dimanche
+
+    // exception : passe en Off travail, pas en Totalement off
+    await s.setException(loic.key, true);
+    await s.setFocusMode('work_off');
+    expect(p.getStringList('proMuteRooms') ?? const [], isNot(contains('!wa1:test.local')));
+    await s.setFocusMode('all_off');
+    expect(p.getStringList('proMuteRooms'), contains('!wa1:test.local'));
+
+    // tout voir
+    await s.setFocusMode('on');
+    expect(mutedRoomsNow(p, DateTime(2026, 12, 7, 22)), isNot(contains('!wa1:test.local')));
+    expect(s.contacts().any((c) => c.key == loic.key), true);
+  });
+
+  test('bloqué : jamais notifié par le service', () async {
+    final vendeur = s.contacts().firstWhere((c) => c.name == 'Vendeur Pizza');
+    await s.block(vendeur.key);
+    hs.push('!wa1:test.local', loicWa, 'déclenche une synchro');
+    final p = await SharedPreferences.getInstance();
+    await until(() => (p.getStringList('blockedRooms') ?? const []).contains('!spam:test.local'));
+    expect(mutedRoomsNow(p, DateTime.now()), contains('!spam:test.local'));
+    expect(s.contacts().any((c) => c.key == vendeur.key), false);
+  });
+
+  test('étiquettes cumulables', () async {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    await s.setTags(loic.key, {'pro', 'famille'});
+    final c = s.contactByKey(loic.key)!;
+    expect(s.hasTag(c, 'pro') && s.hasTag(c, 'famille'), true);
+    await s.removeTagFrom(loic.key, 'pro');
+    expect(s.hasTag(s.contactByKey(loic.key)!, 'pro'), false);
+    expect(s.hasTag(s.contactByKey(loic.key)!, 'famille'), true);
+  });
+
+  test('mention @prénom : lien vers la bonne personne', () async {
+    final r = s.rooms['!grp:test.local']!;
+    await s.sendText(r, '@Jason tu prends le ballon ? <3', mentions: {'@Jason': jason, '@Julie': julie});
+    await until(() => hs.sent.isNotEmpty);
+    final m = hs.sent.single;
+    expect(m['body'], '@Jason tu prends le ballon ? <3');
+    expect(m['m.mentions'], {'user_ids': [jason]}, reason: 'Julie pas citée dans le texte');
+    expect(m['formatted_body'], '<a href="https://matrix.to/#/$jason">@Jason</a> tu prends le ballon ? &lt;3');
+    await until(() => !r.timeline.last.pending, 'message confirmé');
+    expect(r.timeline.last.failed, false);
+  });
+
+  group('sans serveur', () {
+    test('mise à jour : comparaison des numéros de version', () {
+      expect(Updater.newer('2.9.36', '2.9.35'), true);
+      expect(Updater.newer('2.10.0', '2.9.99'), true);
+      expect(Updater.newer('2.9.35', '2.9.35'), false);
+      expect(Updater.newer('2.9.34', '2.9.35'), false);
+      expect(Updater.newer('v2.9.36+80', '2.9.35'), true);
+      expect(Updater.newer('2.9.35+80', '2.9.35'), false, reason: 'même version, autre compilation');
+      expect(Updater.newer('', '2.9.35'), false);
+    });
+
+    test('règle pro coupé', () {
+      final rule = {'mode': 'auto', 'start': 480, 'end': 1020, 'days': [1, 2, 3, 4, 5]};
+      expect(AppSettings.proMutedByRule(rule, DateTime(2026, 12, 7, 9)), false); // lundi 9 h
+      expect(AppSettings.proMutedByRule(rule, DateTime(2026, 12, 7, 17)), true); // lundi 17 h pile
+      expect(AppSettings.proMutedByRule(rule, DateTime(2026, 12, 5, 9)), true); // samedi
+      expect(AppSettings.proMutedByRule({'mode': 'on'}, DateTime(2026, 12, 5, 9)), false);
+      expect(AppSettings.proMutedByRule(null, DateTime(2026, 12, 5, 9)), false);
+      expect(AppSettings.proMutedByRule({'mode': 'all_off'}, DateTime(2026, 12, 7, 9)), true);
+    });
+  });
+}

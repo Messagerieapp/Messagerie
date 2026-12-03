@@ -1,0 +1,155 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+/// Faux serveur Matrix (en mémoire, sur le PC de test) : juste ce qu'il faut pour faire tourner
+/// la vraie logique de l'appli (connexion, synchro, lu, recherche, réglages) sans vrai serveur.
+/// Aucune donnée réelle : noms et numéros inventés.
+class FakeMatrix {
+  late HttpServer _server;
+  String get url => 'http://127.0.0.1:${_server.port}';
+
+  static const me = '@moi:test.local';
+  final rooms = <String, Map<String, dynamic>>{};
+  final receipts = <String, String>{}; // salon -> événement lu
+  final accountData = <String, Map<String, dynamic>>{};
+  final searchResults = <Map<String, dynamic>>[];
+  final requests = <String>[];
+  final sent = <Map<String, dynamic>>[]; // messages envoyés
+  bool failReceipts = false;
+  int _batch = 0;
+  final _pending = <Map<String, dynamic>>[];
+  Completer<void>? _wake;
+
+  Future<FakeMatrix> start() async {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _server.listen(_handle);
+    return this;
+  }
+
+  Future<void> stop() => _server.close(force: true);
+
+  /// Ajoute un salon 1:1 ou de groupe passant par un pont.
+  void addRoom(String id,
+      {required String protocol,
+      required Map<String, String> people,
+      String? name,
+      List<(String, String)> messages = const [],
+      int unread = 0}) {
+    var ts = 1700000000000 + rooms.length * 100000;
+    rooms[id] = {
+      'state': {
+        'events': [
+          {'type': 'm.bridge', 'state_key': protocol, 'content': {'protocol': {'id': protocol}}},
+          if (name != null) {'type': 'm.room.name', 'state_key': '', 'content': {'name': name}},
+          {'type': 'm.room.member', 'state_key': me, 'content': {'membership': 'join', 'displayname': 'Moi'}},
+          for (final p in people.entries)
+            {'type': 'm.room.member', 'state_key': p.key, 'content': {'membership': 'join', 'displayname': p.value}},
+        ]
+      },
+      'summary': {'m.heroes': people.keys.toList(), 'm.joined_member_count': people.length + 1},
+      'timeline': {
+        'limited': false,
+        'prev_batch': 'debut',
+        'events': [
+          for (final (i, m) in messages.indexed)
+            {
+              'type': 'm.room.message',
+              'event_id': '\$$id-$i',
+              'sender': m.$1,
+              'origin_server_ts': ts += 1000,
+              'content': {'msgtype': 'm.text', 'body': m.$2},
+            }
+        ],
+      },
+      'unread_notifications': {'notification_count': unread},
+    };
+  }
+
+  /// Prochaine synchro : un nouveau message (et son compteur de non lus).
+  void push(String roomId, String sender, String body, {int unread = 1, String? eventId}) {
+    _pending.add({
+      'rooms': {
+        'join': {
+          roomId: {
+            'timeline': {
+              'limited': false,
+              'events': [
+                {
+                  'type': 'm.room.message',
+                  'event_id': eventId ?? '\$p${_pending.length}-${DateTime.now().microsecondsSinceEpoch}',
+                  'sender': sender,
+                  'origin_server_ts': DateTime.now().millisecondsSinceEpoch,
+                  'content': {'msgtype': 'm.text', 'body': body},
+                }
+              ]
+            },
+            'unread_notifications': {'notification_count': unread},
+          }
+        }
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
+  Future<void> _handle(HttpRequest req) async {
+    final path = req.uri.path;
+    requests.add('${req.method} $path');
+    final body = await utf8.decodeStream(req);
+    Object? out = {};
+    var status = 200;
+    if (path == '/_matrix/client/v3/login') {
+      final j = jsonDecode(body) as Map;
+      if (j['password'] != 'pw') {
+        status = 403;
+        out = {'errcode': 'M_FORBIDDEN', 'error': 'mauvais mot de passe'};
+      } else {
+        out = {'access_token': 'jeton', 'user_id': me, 'device_id': 'TEST'};
+      }
+    } else if (path == '/_matrix/client/v3/sync') {
+      out = await _sync(req.uri.queryParameters['since']);
+    } else if (path.contains('/receipt/m.read/')) {
+      if (failReceipts) {
+        status = 502;
+      } else {
+        final parts = path.split('/');
+        receipts[Uri.decodeComponent(parts[5])] = Uri.decodeComponent(parts.last);
+      }
+    } else if (path.contains('/account_data/')) {
+      if (req.method == 'PUT') accountData[Uri.decodeComponent(path.split('/').last)] = Map<String, dynamic>.from(jsonDecode(body));
+    } else if (path == '/_matrix/client/v3/search') {
+      out = {
+        'search_categories': {
+          'room_events': {
+            'results': [for (final r in searchResults) {'result': r}]
+          }
+        }
+      };
+    } else if (path.contains('/send/')) {
+      sent.add(Map<String, dynamic>.from(jsonDecode(body)));
+      out = {'event_id': '\$envoye${DateTime.now().microsecondsSinceEpoch}'};
+    } else if (path.endsWith('/messages')) {
+      out = {'chunk': [], 'start': 'debut'};
+    }
+    req.response.statusCode = status;
+    req.response.headers.contentType = ContentType.json;
+    req.response.write(jsonEncode(out));
+    await req.response.close();
+  }
+
+  Future<Map<String, dynamic>> _sync(String? since) async {
+    if (since == null) {
+      return {
+        'next_batch': 's${++_batch}',
+        'rooms': {'join': rooms},
+      };
+    }
+    if (_pending.isEmpty) {
+      _wake = Completer<void>();
+      await Future.any([_wake!.future, Future.delayed(const Duration(milliseconds: 60))]);
+    }
+    final next = _pending.isEmpty ? <String, dynamic>{} : _pending.removeAt(0);
+    return {'next_batch': 's${++_batch}', ...next};
+  }
+}

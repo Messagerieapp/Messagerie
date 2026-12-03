@@ -24,14 +24,24 @@ class OkClaude {
     }
   }
 
-  /// Au lancement de l'appli : relance l'écoute si elle était activée (Android ne le permet pas au démarrage du téléphone).
+  /// Au lancement de l'appli et à chaque retour dedans : relance l'écoute si elle était activée mais arrêtée
+  /// (Android l'arrête parfois et ne permet de la relancer que depuis l'appli visible), ou réessaie après une erreur.
   static Future<void> resumeIfEnabled() async {
+    if (!available) return;
     final s = await status();
-    if (s['enabled'] == true && s['state'] == 'off') {
+    if (s['enabled'] == true && (s['state'] == 'off' || s['state'] == 'error')) {
       try {
         await _ch.invokeMethod('okClaudeStart', {'server': store.api?.homeserver});
       } catch (_) {}
     }
+  }
+
+  static AppLifecycleListener? _resumeWatch;
+
+  /// Surveille les retours dans l'appli pour relancer « Ok Claude » si besoin.
+  static void watchResume() {
+    if (!available || _resumeWatch != null) return;
+    _resumeWatch = AppLifecycleListener(onResume: () => unawaited(resumeIfEnabled()));
   }
 
   /// Message vocal dans Messagerie : on libère le micro.

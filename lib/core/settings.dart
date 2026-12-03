@@ -116,9 +116,24 @@ class AppSettings {
       };
 
   /// Est-on dans les horaires de travail à cet instant ?
-  bool isWorkTime(DateTime t) {
+  bool isWorkTime(DateTime t) => _isWork(workDays, workStart, workEnd, t);
+
+  static bool _isWork(List<int> days, int start, int end, DateTime t) {
     final m = t.hour * 60 + t.minute;
-    return workDays.contains(t.weekday) && m >= workStart && m < workEnd;
+    return days.contains(t.weekday) && m >= start && m < end;
+  }
+
+  /// Règle « pro coupé », lisible par le service d'arrière-plan (appli fermée) : il recalcule l'heure
+  /// lui-même, sinon le mode « auto » resterait figé à l'état du dernier passage dans l'appli.
+  Map<String, dynamic> get proRule => {'mode': focusMode, 'start': workStart, 'end': workEnd, 'days': workDays};
+
+  static bool proMutedByRule(Map? r, DateTime now) {
+    if (r == null) return false;
+    final mode = r['mode'];
+    if (mode == 'work_off' || mode == 'all_off') return true;
+    if (mode != 'auto') return false;
+    final days = (r['days'] as List?)?.whereType<int>().toList() ?? const [1, 2, 3, 4, 5];
+    return !_isWork(days, (r['start'] as int?) ?? 480, (r['end'] as int?) ?? 1020, now);
   }
 
   /// Prochain début de journée de travail (ex. demain 8h00, ou lundi 8h00 le vendredi soir).

@@ -21,6 +21,7 @@ Future<void> main() async {
   runApp(const MessagerieApp());
   // une fois l'écran affiché (Android n'autorise le micro en arrière-plan que lancé depuis l'appli visible)
   Future.delayed(const Duration(seconds: 3), OkClaude.resumeIfEnabled);
+  OkClaude.watchResume();
   // journal technique (anomalies, sans contenu) envoyé à mon serveur, au plus toutes les 6 h
   Future.delayed(const Duration(seconds: 40), () => Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken));
 }

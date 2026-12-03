@@ -511,6 +511,19 @@ Future<void> handleNotificationAction(NotificationResponse r) async {
   }
 }
 
+/// Salons à ne pas notifier maintenant (service d'arrière-plan) : bloqués, plus les salons pro
+/// si le pro est coupé à cette heure-ci (mode « auto » recalculé à chaque fois, appli fermée comprise).
+Set<String> mutedRoomsNow(SharedPreferences p, DateTime now) {
+  final out = (p.getStringList('blockedRooms') ?? const <String>[]).toSet();
+  Map? rule;
+  try {
+    final raw = p.getString('proRule');
+    if (raw != null) rule = jsonDecode(raw) as Map?;
+  } catch (_) {}
+  if (AppSettings.proMutedByRule(rule, now)) out.addAll(p.getStringList('proMuteRooms') ?? const <String>[]);
+  return out;
+}
+
 @pragma('vm:entry-point')
 void backgroundStartCallback() {
   FlutterForegroundTask.setTaskHandler(_BackgroundSync());
@@ -619,7 +632,7 @@ class _BackgroundSync extends TaskHandler {
         }
         if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
         final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        blockedRooms = (p.getStringList('blockedRooms') ?? const []).toSet();
+        blockedRooms = mutedRoomsNow(p, DateTime.now());
         if (since != null) await _clearRead(data);
         if (since != null && !_appInForeground && !await Dnd.active()) await _notify(data, me);
         await p.setString('bgSince', data['next_batch'] as String);
@@ -677,6 +690,8 @@ class _BackgroundSync extends TaskHandler {
     for (final entry in join.entries) {
       if (blockedRooms.contains(entry.key)) continue;
       final room = entry.value as Map;
+      // déjà lu (ici ou ailleurs) dans la même synchro : pas de notification qui resterait affichée
+      if (room['unread_notifications']?['notification_count'] == 0) continue;
       final names = <String, String>{};
       String? roomName;
       String? protocol;
