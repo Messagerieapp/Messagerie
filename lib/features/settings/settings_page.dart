@@ -25,6 +25,7 @@ import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
 import '../notifications/dnd.dart';
+import '../notifications/quiet_tile.dart';
 import '../onboarding/members_page.dart';
 import '../contacts/tags.dart';
 
@@ -479,6 +480,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         }
                       },
                     ),
+                    if (_bg == true) const QuietNotifTile(leading: _Icon(Icons.visibility_off_outlined, Color(0xFF8E8E93))),
                     _Row(
                       leading: const _Icon(Icons.notifications_off_outlined, Color(0xFFFF9500)),
                       title: 'Une seule notification',

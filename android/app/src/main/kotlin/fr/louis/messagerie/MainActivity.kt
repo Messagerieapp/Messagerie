@@ -140,6 +140,30 @@ class MainActivity : FlutterActivity() {
                     if (cfg == null) result.success(null)
                     else Push.configure(this, cfg) { t -> runOnUiThread { result.success(t) } }
                 }
+                "quietChannels" -> {
+                    // catégories des notifications permanentes : null = n'existe pas, true = masquée, false = visible
+                    val m = HashMap<String, Any?>()
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        val nm = getSystemService(android.app.NotificationManager::class.java)
+                        for (id in listOf("connexion", "ok_claude")) {
+                            val c = nm.getNotificationChannel(id)
+                            m[id] = if (c == null) null else c.importance == android.app.NotificationManager.IMPORTANCE_NONE
+                        }
+                    }
+                    result.success(m)
+                }
+                "openChannel" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    try {
+                        val i = if (Build.VERSION.SDK_INT >= 26)
+                            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                .putExtra(Settings.EXTRA_CHANNEL_ID, id)
+                        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                        startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        result.success(true)
+                    } catch (_: Exception) { result.success(false) }
+                }
                 "okClaudeSaver" -> { WakeWordService.setSaver(this, call.argument<Boolean>("on") == true); result.success(true) }
                 "okClaudePause" -> { WakeWordService.pause(call.argument<Boolean>("pause") ?: false); result.success(true) }
                 "openOverlay" -> {
