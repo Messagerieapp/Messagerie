@@ -33,15 +33,16 @@ gh api "repos/<dépôt>/actions/workflows/controle.yml/runs?per_page=1" --jq '.w
 - Une autre session travaille peut-être sur l'appli : `git fetch origin main`, se placer sur origin/main,
   ne jamais écraser ses commits, ne pas publier si une compilation `build.yml` est en cours (attendre son tour au prochain passage).
 - Un commit par correctif, message en français clair pour l'utilisateur, ex. `Corrigé : l'envoi de photo plantait sur web`.
+- Ajouter la section `## X.Y.Z` dans `.controle/NOUVEAUTES.md` : 1 à 3 lignes courtes et simples pour l'utilisateur.
 - Dernier commit : monter le patch de `version:` dans pubspec.yaml (+1 sur le numéro de build aussi),
   message `X.Y.Z : <résumé>`. Pousser sur main (autorisé par l'utilisateur pour cette tâche).
 - La compilation publie, met en ligne et envoie seule le message « Nouvelle version » avec les notes
   (les titres des commits depuis la version précédente). Ne pas attendre la fin.
 
 ## 4. Signaler sans publier
-Écrire `.controle/message.md` (court, en français, pour un non-informaticien : ce qui ne va pas,
-ce qui a été tenté, ce qu'il faut faire) sur sa propre branche `claude/…` et pousser : le workflow
-`rapport.yml` l'envoie dans la messagerie. Aucune donnée personnelle dans le dépôt.
+Depuis sa propre branche `claude/…` : `tool/prevenir.sh "<texte>" "<lien vers ce fil>"` (court, en français,
+pour un non-informaticien : ce qui ne va pas, ce qui a été tenté, ce qu'il faut faire). Le message arrive
+dans l'appli, envoyé par le compte « Messagerie ». Aucune donnée personnelle.
 
 ## Règles
 - Ne jamais casser ce qui marche ; dans le doute, ne pas publier.

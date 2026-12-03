@@ -1,0 +1,11 @@
+# Nouveautés annoncées dans l'appli
+
+Le compte « Messagerie » envoie à l'utilisateur la liste de la version publiée (section `## <version>`).
+Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans jargon**, avant de monter la version.
+Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
+Sans section pour la version, les titres des commits servent de liste (moins lisibles).
+
+## 2.9.30
+- Notifications : vérification automatique qu'elles disparaissent après lecture
+- Journal technique pour corriger les bugs plus vite (sans contenu, désactivable)
+- Interrupteur Séparation pro / perso

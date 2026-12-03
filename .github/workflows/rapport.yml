@@ -1,8 +1,8 @@
 name: Message de la tâche de contrôle
 
-# La tâche de contrôle de la nuit écrit .controle/message.md sur sa branche quand elle trouve
-# un problème qu'elle ne corrige pas seule (correctif risqué). Ce message arrive dans la messagerie,
-# envoyé par le compte « Messagerie ». Le serveur vérifie la signature GitHub de cette étape.
+# Message à l'utilisateur dans son appli (compte « Messagerie ») : un fil Claude ou la tâche de nuit
+# lance tool/prevenir.sh (accord nécessaire, problème non corrigé…), qui pousse .controle/message.md
+# sur sa branche claude/…. Le serveur vérifie la signature GitHub de cette étape (aucun secret).
 on:
   push:
     branches: ['claude/**']
@@ -24,5 +24,5 @@ jobs:
           tok=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=messagerie-deploy" | jq -r .value)
           echo "::add-mask::$tok"
-          jq -Rs '{text: .}' .controle/message.md | curl -sS --fail-with-body --max-time 60 \
+          grep -v '^<!--' .controle/message.md | jq -Rs '{text: .}' | curl -sS --fail-with-body --max-time 60 \
             -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d @- "${HS%/}/_deploy/v1/notify"

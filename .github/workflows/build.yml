@@ -186,17 +186,24 @@ jobs:
         continue-on-error: true
         with:
           merge-multiple: true
-      - name: Notes de version (commits depuis la version précédente)
+      - name: Notes de version (liste courte pour l'utilisateur)
         shell: bash
         run: |
           v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
-          prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "v$v" | head -1)
-          range=${prev:+$prev..}HEAD
-          git log --no-merges --format='%s' $range \
-            | grep -viE '^(merge|wip)' \
-            | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+[^:]*:[[:space:]]*//; s/^/- /' \
-            | head -15 > notes.txt || true
+          # 1) ce que les fils ont écrit pour l'utilisateur dans .controle/NOUVEAUTES.md (section « ## <version> »)
+          [ -f .controle/NOUVEAUTES.md ] && awk -v v="$v" '
+            /^## / { on = ($2 == v); next }
+            on && /^- / { print }' .controle/NOUVEAUTES.md | head -12 > notes.txt
+          # 2) sinon : titres des commits depuis la version précédente, raccourcis (sans détails techniques)
+          if [ ! -s notes.txt ]; then
+            prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "v$v" | head -1)
+            git log --no-merges --format='%s' ${prev:+$prev..}HEAD \
+              | grep -viE '^(merge|wip)|contrôle de la nuit|relance|workflow|compilation' \
+              | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+[^:]*:[[:space:]]*//; s/ *\([^)]*\)//g; s/[[:space:]]*[;,].*$//' \
+              | awk 'length > 3 { print "- " toupper(substr($0,1,1)) substr($0,2) }' \
+              | awk '!seen[$0]++' | head -8 > notes.txt || true
+          fi
           cat notes.txt
       - name: Envoyer au serveur
         shell: bash
