@@ -1386,6 +1386,17 @@ class AppStore extends ChangeNotifier {
 
   // ---------- Étiquettes (Pro, Perso, Famille) ----------
 
+  /// Couleur des bulles d'une personne dans les groupes (null = couleur automatique).
+  Future<void> setSenderColor(String userId, int? color) async {
+    if (color == null) {
+      data.senderColors.remove(userId);
+    } else {
+      data.senderColors[userId] = color;
+    }
+    await _saveContactsData();
+    notifyListeners();
+  }
+
   /// Étiquette personnalisée : création / modification (id absent = nouvelle). Renvoie son id.
   Future<String> saveCustomTag({String? id, required String name, required int color, required String icon}) async {
     final tid = id ?? 'c${DateTime.now().millisecondsSinceEpoch}';

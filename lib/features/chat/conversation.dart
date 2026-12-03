@@ -1,3 +1,4 @@
+import 'sender_colors.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
@@ -238,6 +239,8 @@ class _ConversationViewState extends State<ConversationView> {
                       senderName: groupChat && !m.mine && (prev == null || prev.sender != m.sender || newDay)
                           ? store.senderName(room, m.sender)
                           : null,
+                      personColor: groupChat && !m.mine ? senderColor(room, m.sender, myColor(net)) : null,
+                      onSenderTap: groupChat && !m.mine ? () => pickSenderColor(context, room, m.sender, myColor(net)) : null,
                       showNetworkLabel: c.rooms.length > 1 && (prev == null || prev.roomId != m.roomId || newDay),
                       onLongPress: () => showMessageActions(context,
                           msg: m,

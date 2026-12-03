@@ -26,6 +26,9 @@ class MessageBubble extends StatelessWidget {
   final List<Msg>? photoGroup;
   /// Sous mon dernier message : « Envoyé » ou « Lu · 11:05 ».
   final String? status;
+  /// Groupes : couleur propre à la personne qui écrit (sinon celle du réseau).
+  final Color? personColor;
+  final VoidCallback? onSenderTap;
 
   const MessageBubble({
     super.key,
@@ -40,6 +43,8 @@ class MessageBubble extends StatelessWidget {
     this.onResendVia,
     this.photoGroup,
     this.status,
+    this.personColor,
+    this.onSenderTap,
   });
 
   @override
@@ -47,7 +52,8 @@ class MessageBubble extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final mine = msg.mine;
     final accent = mine ? myColor(network) : network.color;
-    final bg = mine ? accent : network.color.withValues(alpha: dark ? 0.25 : 0.13);
+    final other = personColor ?? network.color;
+    final bg = mine ? accent : other.withValues(alpha: dark ? 0.25 : 0.13);
     final fg = mine ? Colors.white : Theme.of(context).colorScheme.onSurface;
     final screenW = MediaQuery.of(context).size.width;
     final maxW = (screenW * 0.78).clamp(0.0, 520.0);
@@ -129,15 +135,18 @@ class MessageBubble extends StatelessWidget {
           bottomLeft: Radius.circular(mine ? 20 : 6),
           bottomRight: Radius.circular(mine ? 6 : 20),
         ),
-        border: mine || isMedia ? null : Border(left: BorderSide(color: network.color, width: 3)),
+        border: mine || isMedia ? null : Border(left: BorderSide(color: other, width: 3)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (senderName != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
-            child: Text(senderName!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: network.color)),
+            child: GestureDetector(
+              onTap: onSenderTap,
+              child: Text(senderName!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: other)),
+            ),
           ),
-        if (msg.replyTo != null) _ReplyQuote(reply: reply, room: room, fg: fg, accent: mine ? Colors.white : network.color),
+        if (msg.replyTo != null) _ReplyQuote(reply: reply, room: room, fg: fg, accent: mine ? Colors.white : other),
         content,
         const SizedBox(height: 2),
         if (isMedia) Padding(padding: const EdgeInsets.only(right: 6, top: 2), child: DefaultTextStyle.merge(child: meta)) else meta,

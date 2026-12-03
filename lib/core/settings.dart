@@ -172,8 +172,11 @@ class ContactsData {
   /// Ordre des puces de l'accueil (« all » = Tout, puis étiquettes) et puces masquées
   List<String> tagOrder;
   List<String> hiddenChips;
+  /// Couleur choisie pour une personne dans les groupes : identifiant -> ARGB
+  Map<String, int> senderColors;
 
   ContactsData({
+    Map<String, int>? senderColors,
     List<String>? tagOrder,
     List<String>? hiddenChips,
     Map<String, String>? tags,
@@ -195,6 +198,7 @@ class ContactsData {
         customTags = customTags ?? [],
         tagOrder = tagOrder ?? [],
         hiddenChips = hiddenChips ?? [],
+        senderColors = senderColors ?? {},
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -222,6 +226,10 @@ class ContactsData {
       tags: Map<String, String>.from(j['tags'] ?? const {}),
       tagOrder: List<String>.from(j['tagOrder'] ?? const []),
       hiddenChips: List<String>.from(j['hiddenChips'] ?? const []),
+      senderColors: {
+        for (final e in Map<String, dynamic>.from(j['senderColors'] ?? const {}).entries)
+          if (e.value is num) e.key: (e.value as num).toInt()
+      },
       customTags: [
         for (final t in (j['customTags'] as List?) ?? const [])
           if (t is Map) Map<String, dynamic>.from(t)
@@ -244,6 +252,7 @@ class ContactsData {
         'customTags': customTags,
         'tagOrder': tagOrder,
         'hiddenChips': hiddenChips,
+        'senderColors': senderColors,
       };
 
   /// Quand des contacts sont regroupés, leurs préférences suivent la nouvelle clé.
