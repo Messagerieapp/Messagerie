@@ -881,6 +881,16 @@ class AppStore extends ChangeNotifier {
             if (wouldMuteWhenProOff(r, contactKey: c.key)) r.id,
     }.toList()
       ..sort();
+    // étiquettes « Pas de notifications » : jamais notifiées, comme les bloqués
+    if (data.tagFlags.values.any((f) => f.contains('mute'))) {
+      blocked
+        ..addAll({
+          for (final c in contacts(includeTrash: true, focus: false))
+            if (tagMuted(c))
+              for (final r in c.rooms) r.id
+        }.where((id) => !blocked.contains(id)))
+        ..sort();
+    }
     final rule = jsonEncode(settings.proRule);
     final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule';
     if (stamp == _mutedStamp) return;
@@ -1591,6 +1601,36 @@ class AppStore extends ChangeNotifier {
     }
     return out;
   }
+
+  // ---------- Options des étiquettes ----------
+
+  bool tagFlag(String tag, String flag) => data.tagFlags[tag]?.contains(flag) ?? false;
+
+  Future<void> setTagFlag(String tag, String flag, bool on) async {
+    final l = {...?data.tagFlags[tag]};
+    on ? l.add(flag) : l.remove(flag);
+    if (l.isEmpty) {
+      data.tagFlags.remove(tag);
+    } else {
+      data.tagFlags[tag] = l.toList()..sort();
+    }
+    await _saveContactsData();
+    await _syncMutedRooms();
+    notifyListeners();
+  }
+
+  bool _flagged(Contact c, String flag) {
+    for (final e in data.tagFlags.entries) {
+      if (e.value.contains(flag) && hasTag(c, e.key)) return true;
+    }
+    return false;
+  }
+
+  /// Pas dans « Tout » (étiquette « Masquer dans Tout », ex. Pub) : visible seulement dans sa puce.
+  bool hiddenInAll(Contact c) => data.tagFlags.isNotEmpty && _flagged(c, 'hideAll');
+
+  /// Pas de notification (étiquette « Pas de notifications »).
+  bool tagMuted(Contact c) => data.tagFlags.isNotEmpty && _flagged(c, 'mute');
 
   bool hasTag(Contact c, String tag) {
     if (tag == 'pro') return c.rooms.any((r) => isProRoom(r, contactKey: c.key));

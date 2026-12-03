@@ -320,6 +320,23 @@ class _TagMembersPageState extends State<TagMembersPage> {
               .toList()
             ..sort((a, b) => AppStore.normalize(a.name).compareTo(AppStore.normalize(b.name)));
           return Column(children: [
+            if (!_adding && t != 'all') ...[
+              SwitchListTile.adaptive(
+                secondary: const Icon(Icons.visibility_off_outlined),
+                title: const Text('Masquer dans « Tout »'),
+                subtitle: const Text('Ces conversations restent visibles dans leur étiquette'),
+                value: store.tagFlag(t, 'hideAll'),
+                onChanged: (v) => store.setTagFlag(t, 'hideAll', v),
+              ),
+              SwitchListTile.adaptive(
+                secondary: const Icon(Icons.notifications_off_outlined),
+                title: const Text('Pas de notifications'),
+                subtitle: const Text('Les messages arrivent, sans te déranger'),
+                value: store.tagFlag(t, 'mute'),
+                onChanged: (v) => store.setTagFlag(t, 'mute', v),
+              ),
+              const Divider(height: 1),
+            ],
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: TextField(

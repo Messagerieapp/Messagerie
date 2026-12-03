@@ -189,9 +189,12 @@ class ContactsData {
   List<String> hiddenChips;
   /// Couleur choisie pour une personne dans les groupes : identifiant -> ARGB
   Map<String, int> senderColors;
+  /// Options d'une étiquette : id -> [« hideAll » (pas dans Tout), « mute » (pas de notification)]
+  Map<String, List<String>> tagFlags;
 
   ContactsData({
     Map<String, int>? senderColors,
+    Map<String, List<String>>? tagFlags,
     List<String>? tagOrder,
     List<String>? hiddenChips,
     Map<String, String>? tags,
@@ -214,6 +217,7 @@ class ContactsData {
         tagOrder = tagOrder ?? [],
         hiddenChips = hiddenChips ?? [],
         senderColors = senderColors ?? {},
+        tagFlags = tagFlags ?? {},
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -241,6 +245,10 @@ class ContactsData {
       tags: Map<String, String>.from(j['tags'] ?? const {}),
       tagOrder: List<String>.from(j['tagOrder'] ?? const []),
       hiddenChips: List<String>.from(j['hiddenChips'] ?? const []),
+      tagFlags: {
+        for (final e in Map<String, dynamic>.from(j['tagFlags'] ?? const {}).entries)
+          if (e.value is List) e.key: List<String>.from(e.value as List)
+      },
       senderColors: {
         for (final e in Map<String, dynamic>.from(j['senderColors'] ?? const {}).entries)
           if (e.value is num) e.key: (e.value as num).toInt()
@@ -268,6 +276,7 @@ class ContactsData {
         'tagOrder': tagOrder,
         'hiddenChips': hiddenChips,
         'senderColors': senderColors,
+        'tagFlags': tagFlags,
       };
 
   /// Quand des contacts sont regroupés, leurs préférences suivent la nouvelle clé.

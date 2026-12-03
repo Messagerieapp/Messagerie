@@ -22,6 +22,7 @@ import '../search/search_page.dart';
 import '../settings/settings_page.dart';
 import 'merge.dart';
 import 'tags.dart';
+import 'pub.dart';
 import 'trash_page.dart';
 
 /// Écran principal : la liste des conversations unifiées.
@@ -411,6 +412,10 @@ class _HomePageState extends State<HomePage> {
     if (favMode == 'tab' && _favTab) contacts = store.favorites;
     if (_filter != null) contacts = contacts.where((c) => store.networksOf(c).contains(_filter)).toList();
     if (_tag != null) contacts = contacts.where((c) => store.hasTag(c, _tag!)).toList();
+    // « Tout » sans recherche : sans les étiquettes « Masquer dans Tout » (ex. Pub)
+    if (_tag == null && _query.isEmpty && !(favMode == 'tab' && _favTab)) {
+      contacts = contacts.where((c) => !store.hiddenInAll(c)).toList();
+    }
     if (_query.isNotEmpty) {
       final q = AppStore.normalize(_query);
       contacts = contacts.where((c) => AppStore.normalize(c.name).contains(q)).toList();
@@ -544,6 +549,7 @@ class _HomePageState extends State<HomePage> {
                 ],
               ),
       ),
+      if (showExtras && pubCandidates().isNotEmpty) PubSuggestionCard(candidates: pubCandidates()),
       if (suggestion != null)
         _SuggestionCard(suggestion: suggestion, onMerge: () => _merge([suggestion.a, suggestion.b])),
       if (favs.isNotEmpty) _FavoritesRow(favorites: favs, onOpen: _open),
