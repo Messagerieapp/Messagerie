@@ -5,6 +5,9 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.43
+- Réglages : en y revenant dans les 5 minutes, tu retrouves la page à la même hauteur (sous-pages comprises)
+
 ## 2.9.42
 - Suggestions Pub : un contact déjà rangé dans Pub (ou refusé) n'est plus jamais proposé
 

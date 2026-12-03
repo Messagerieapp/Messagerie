@@ -7,6 +7,7 @@ import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../snapchat/snap.dart';
 import '../update/updater.dart';
+import '../common/scroll_memory.dart';
 
 const _ch = MethodChannel('fr.louis.messagerie/snap');
 
@@ -25,7 +26,7 @@ class MyAppsPage extends StatelessWidget {
       appBar: AppBar(title: const Text('Mes applis')),
       body: hs.isEmpty
           ? const Center(child: Text('Connecte-toi d\'abord.'))
-          : ListView(padding: const EdgeInsets.all(16), children: [
+          : RememberScroll(id: 'mes-applis', builder: (sc) => ListView(controller: sc, padding: const EdgeInsets.all(16), children: [
               if (Updater.current.isNotEmpty)
                 FutureBuilder<String?>(
                   future: Updater.serverVersion(),
@@ -99,7 +100,7 @@ class MyAppsPage extends StatelessWidget {
                     ]),
                   ),
                 ),
-            ]),
+            ])),
     );
   }
 }

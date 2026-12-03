@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
+import '../common/scroll_memory.dart';
 
 /// Étiquettes d'un contact : Pro, Perso, Famille, plus autant d'étiquettes personnalisées que tu veux.
 const builtinTags = ['pro', 'perso', 'famille'];
@@ -222,7 +223,7 @@ class TagsPage extends StatelessWidget {
                   'Glisse ≡ pour changer l\'ordre des puces de l\'accueil. L\'œil les affiche ou les masque. Touche une étiquette pour ajouter (+) ou retirer (−) des contacts.'),
             ),
             Expanded(
-              child: ReorderableListView(
+              child: RememberScroll(id: 'etiquettes', builder: (sc) => ReorderableListView(scrollController: sc,
                 buildDefaultDragHandles: false,
                 padding: const EdgeInsets.only(bottom: 90),
                 onReorder: (from, to) {
@@ -274,7 +275,7 @@ class TagsPage extends StatelessWidget {
                       ]),
                     ),
                 ],
-              ),
+              )),
             ),
           ]);
         },

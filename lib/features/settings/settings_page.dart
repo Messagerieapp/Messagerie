@@ -30,6 +30,7 @@ import '../notifications/quiet_tile.dart';
 import '../notifications/watch.dart';
 import '../onboarding/members_page.dart';
 import '../contacts/tags.dart';
+import '../common/scroll_memory.dart';
 
 /// Réglages, groupés comme sur iPhone. Ils sont enregistrés sur ton serveur :
 /// identiques sur le téléphone et le PC.
@@ -124,7 +125,7 @@ class _SettingsPageState extends State<SettingsPage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
+          child: RememberScroll(id: 'reglages', builder: (sc) => ListView(controller: sc,
             padding: const EdgeInsets.only(bottom: 32),
             children: [
               // ---------- Profil ----------
@@ -601,7 +602,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
             ],
-          ),
+          )),
         ),
       ),
     );

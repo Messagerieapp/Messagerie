@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../common/scroll_memory.dart';
 
 /// Guide d'utilisation : jamais imposé au lancement, toujours à portée (menu ⋮ et Réglages → Guide).
 class GuidePage extends StatelessWidget {
@@ -142,7 +143,7 @@ class GuidePage extends StatelessWidget {
     return Scaffold(
       backgroundColor: scheme.surfaceContainerLowest,
       appBar: AppBar(title: const Text('Guide'), backgroundColor: scheme.surfaceContainerLowest),
-      body: ListView(
+      body: RememberScroll(id: 'guide', builder: (sc) => ListView(controller: sc,
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
           for (final (icon, color, title, lines) in _topics)
@@ -186,7 +187,7 @@ class GuidePage extends StatelessWidget {
               ),
             ),
         ],
-      ),
+      )),
     );
   }
 }

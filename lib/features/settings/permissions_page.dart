@@ -6,6 +6,7 @@ import '../notifications/duplicates_page.dart';
 import '../notifications/notifications.dart';
 import '../snapchat/snap.dart';
 import '../sms/google_messages.dart';
+import '../common/scroll_memory.dart';
 
 const _ch = MethodChannel('fr.louis.messagerie/snap');
 
@@ -83,7 +84,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
       appBar: AppBar(title: const Text('Autorisations')),
       body: s == null
           ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+          : RememberScroll(id: 'autorisations', builder: (sc) => ListView(controller: sc, padding: const EdgeInsets.only(bottom: 32), children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                 child: Text(
@@ -190,7 +191,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                 subtitle: Text(
                     'La première fois, Android demande d\'autoriser ton navigateur à installer des applis : accepte, c\'est demandé une seule fois.'),
               ),
-            ]),
+            ])),
     );
   }
 

@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../common/widgets.dart';
 import '../snapchat/snap.dart';
 import 'notifications.dart';
+import '../common/scroll_memory.dart';
 
 /// Applis d'origine qui notifient en double (le SMS arrive dans Google Messages ET dans Messagerie…).
 const _apps = <(String, String, Network)>[
@@ -101,7 +102,7 @@ class _DuplicatesPageState extends State<DuplicatesPage> with WidgetsBindingObse
     final apps = _installed;
     return Scaffold(
       appBar: AppBar(title: const Text('Une seule notification')),
-      body: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
+      body: RememberScroll(id: 'une-notif', builder: (sc) => ListView(controller: sc, padding: const EdgeInsets.symmetric(vertical: 8), children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(20, 4, 20, 12),
           child: Text(
@@ -151,7 +152,7 @@ class _DuplicatesPageState extends State<DuplicatesPage> with WidgetsBindingObse
           value: _autoClear,
           onChanged: apps == null || apps.isEmpty ? null : _setAutoClear,
         ),
-      ]),
+      ])),
     );
   }
 }
