@@ -5,6 +5,10 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.36
+- Mises à jour automatiques : la nouvelle version s'installe toute seule (une autorisation à donner une seule fois)
+- Version web : rechargée d'elle-même quand une nouvelle version sort
+
 ## 2.9.35
 - Groupes : les participants sont affichés (photos, noms, liste dans la fiche du groupe)
 - Mentions : tape @ ou le début d'un prénom pour taguer quelqu'un (WhatsApp, Messenger, SMS)

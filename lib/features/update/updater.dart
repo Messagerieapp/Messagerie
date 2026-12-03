@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -64,26 +65,91 @@ class Updater {
     return false;
   }
 
+  /// Web : si le serveur a une version web plus récente que celle chargée, on recharge la page.
+  static Future<void> reloadWebIfNewer() async {
+    if (!kIsWeb || current.isEmpty) return;
+    try {
+      final r = await http.get(Uri.base.resolve('version.json').replace(queryParameters: {'t': '${DateTime.now().millisecondsSinceEpoch}'}))
+          .timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200) return;
+      final m = jsonDecode(r.body) as Map;
+      final v = (m['web'] ?? m['version']) as String?;
+      // déjà rechargée pour cette version (cache tenace) : on n'insiste pas, pas de boucle
+      if (v != null && _newer(v, current) && Uri.base.queryParameters['v'] != v) {
+        // nouvelle adresse (?v=…) : le navigateur recharge vraiment la page, sans cache
+        await launchUrl(Uri.base.replace(queryParameters: {'v': v}), webOnlyWindowName: '_self');
+      }
+    } catch (_) {}
+  }
+
   static Future<void> install(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 }
 
 /// Bandeau discret en haut de la liste quand une nouvelle version existe.
+/// Android : la mise à jour s'installe toute seule (une seule autorisation à donner, une fois).
+/// Web : la page se recharge d'elle-même sur la nouvelle version.
 class UpdateBanner extends StatefulWidget {
   const UpdateBanner({super.key});
   @override
   State<UpdateBanner> createState() => _UpdateBannerState();
 }
 
-class _UpdateBannerState extends State<UpdateBanner> {
+class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver {
+  static const _ch = MethodChannel('fr.louis.messagerie/snap');
   ({String version, String url})? _u;
   bool _hidden = false;
+  bool? _auto; // Android : mises à jour automatiques autorisées ?
 
   @override
   void initState() {
     super.initState();
-    Updater.check().then((u) {
-      if (mounted) setState(() => _u = u);
-    });
+    WidgetsBinding.instance.addObserver(this);
+    _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    if (kIsWeb) {
+      await Updater.reloadWebIfNewer();
+      return;
+    }
+    final u = await Updater.check();
+    if (!mounted) return;
+    bool? auto;
+    if (u != null && Platform.isAndroid) {
+      try {
+        final st = Map<String, dynamic>.from(await _ch.invokeMethod('autoUpdateStatus') as Map);
+        auto = st['allowed'] == true;
+        if (auto) await _ch.invokeMethod('autoUpdateNow');
+      } catch (_) {}
+    }
+    if (mounted) {
+      setState(() {
+        _u = u;
+        _auto = auto;
+      });
+    }
+  }
+
+  Future<void> _tap(({String version, String url}) u) async {
+    if (_auto == false) {
+      try {
+        await _ch.invokeMethod('autoUpdateAllow');
+        return; // au retour dans l'appli, la vérification relance l'installation
+      } catch (_) {}
+    }
+    if (_auto == true) return;
+    await Updater.install(u.url);
   }
 
   @override
@@ -91,17 +157,22 @@ class _UpdateBannerState extends State<UpdateBanner> {
     final u = _u;
     if (u == null || _hidden) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
+    final (title, sub) = switch (_auto) {
+      true => ('Mise à jour ${u.version} en cours', 'Elle s\'installe toute seule dès que tu quittes l\'appli'),
+      false => ('Nouvelle version ${u.version}', 'Touche pour activer les mises à jour automatiques (une seule fois)'),
+      null => ('Nouvelle version ${u.version}', 'Touche pour mettre à jour'),
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
       child: Material(
         color: scheme.primaryContainer,
         borderRadius: BorderRadius.circular(14),
         child: ListTile(
-          leading: Icon(Icons.system_update_rounded, color: scheme.onPrimaryContainer),
-          title: Text('Nouvelle version ${u.version}', style: TextStyle(color: scheme.onPrimaryContainer, fontWeight: FontWeight.w600)),
-          subtitle: Text('Touche pour mettre à jour', style: TextStyle(color: scheme.onPrimaryContainer)),
+          leading: Icon(_auto == true ? Icons.downloading_rounded : Icons.system_update_rounded, color: scheme.onPrimaryContainer),
+          title: Text(title, style: TextStyle(color: scheme.onPrimaryContainer, fontWeight: FontWeight.w600)),
+          subtitle: Text(sub, style: TextStyle(color: scheme.onPrimaryContainer)),
           trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _hidden = true)),
-          onTap: () => Updater.install(u.url),
+          onTap: () => _tap(u),
         ),
       ),
     );

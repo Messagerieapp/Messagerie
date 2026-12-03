@@ -117,5 +117,6 @@ class MessagerieApp : android.app.Application() {
     override fun onCreate() {
         super.onCreate()
         Push.ensure(this)
+        try { AutoUpdate.schedule(this) } catch (_: Throwable) {}
     }
 }

@@ -140,6 +140,14 @@ class MainActivity : FlutterActivity() {
                     if (cfg == null) result.success(null)
                     else Push.configure(this, cfg) { t -> runOnUiThread { result.success(t) } }
                 }
+                "autoUpdateStatus" -> result.success(mapOf("allowed" to AutoUpdate.allowed(this), "silent" to AutoUpdate.silentSupported()))
+                "autoUpdateAllow" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        result.success(true)
+                    } catch (_: Exception) { result.success(false) }
+                }
+                "autoUpdateNow" -> { AutoUpdate.schedule(this, now = true); result.success(true) }
                 "quietChannels" -> {
                     // catégories des notifications permanentes : null = n'existe pas, true = masquée, false = visible
                     val m = HashMap<String, Any?>()
