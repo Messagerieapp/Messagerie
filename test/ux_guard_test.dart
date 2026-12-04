@@ -1,0 +1,55 @@
+// Garde-fous des petits bugs déjà signalés par l'utilisateur (voir .controle/CONTROLE-UX.md).
+// Ce sont des vérifications du code source : si l'un échoue, un comportement corrigé a été retiré.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+String src(String path) => File(path).readAsStringSync();
+
+void main() {
+  test('web : le clic droit ouvre le menu de l\'appli, pas celui du navigateur', () {
+    expect(src('lib/main.dart'), contains('BrowserContextMenu.disableContextMenu'));
+  });
+
+  test('PC/web : bouton « Réagir » au survol et clic droit sur une bulle', () {
+    final b = src('lib/features/chat/message_bubble.dart');
+    expect(b, contains('onSecondaryTap: onLongPress'));
+    expect(b, contains('class _HoverReact'));
+  });
+
+  test('PC : Entrée envoie, Maj+Entrée va à la ligne', () {
+    final c = src('lib/features/chat/composer.dart');
+    expect(c, contains('focus.onKeyEvent'));
+    expect(c, contains('isShiftPressed'));
+  });
+
+  test('PC : on peut toujours fermer l\'appli (icône près de l\'horloge ou fermeture réelle)', () {
+    final d = src('lib/features/desktop/desktop.dart');
+    expect(d, contains("if (_quitting || !_tray) return quit();"));
+    expect(d, contains("'quit'"));
+    expect(src('windows/runner/main.cpp'), contains('CreateMutexW'));
+  });
+
+  test('PC/web : glisser-déposer un fichier dans une conversation', () {
+    expect(src('lib/features/chat/conversation.dart'), contains('DropTarget('));
+  });
+
+  test('une réponse affiche qui répond', () {
+    expect(src('lib/features/chat/conversation.dart'), contains("senderName: m.replyTo != null"));
+  });
+
+  test('pas d\'avalanche de notifications à la reconnexion d\'un réseau', () {
+    final s = src('lib/core/store.dart');
+    expect(s, contains('notifyWorthy'));
+    expect(s, contains('kMaxNotifRooms'));
+    expect(src('lib/features/notifications/notifications.dart'), contains('kNotifMaxAge'));
+  });
+
+  test('accusés : « Lu », jamais « Vu »', () {
+    expect(src('lib/features/chat/conversation.dart'), contains("'Lu"));
+  });
+
+  test('connexion : identifiant prérempli', () {
+    expect(src('lib/features/auth/login_page.dart'), contains("'lastUser'"));
+  });
+}

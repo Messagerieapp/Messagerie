@@ -1,6 +1,8 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app.dart';
@@ -16,6 +18,12 @@ import 'features/notifications/notifications.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // web : le clic droit ouvre le menu de l'appli (réactions…), pas celui du navigateur
+  if (kIsWeb) {
+    try {
+      await BrowserContextMenu.disableContextMenu();
+    } catch (_) {}
+  }
   Diag.installCrashHandlers();
   await store.restore();
   await Notifications.instance.init();

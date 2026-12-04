@@ -15,4 +15,8 @@ Pistes connues pour `notif_restee` : identifiant de notification = `roomId.hashC
 le service d'arrière-plan retire sur `unread_notifications.notification_count == 0` reçu en synchro (`_clearRead`) ;
 l'appli retire au retour après synchro (`Notifications._cleanup`) ; notification de secours du push natif = id 7400 (`Push.kt`).
 
+Les attentes d'usage et d'affichage (PC, web, téléphone) qui n'ont pas de signal dans le journal sont dans
+`.controle/CONTROLE-UX.md` (une ligne par bug déjà signalé), protégées par `test/ux_guard_test.dart` et vérifiées
+chaque nuit avec les captures d'écran de `test/captures_test.dart`.
+
 Ajouter ici toute nouvelle attente de l'utilisateur, avec son signal (et l'ajouter dans `diag.dart`).

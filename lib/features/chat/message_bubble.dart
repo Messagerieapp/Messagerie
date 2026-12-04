@@ -179,11 +179,15 @@ class MessageBubble extends StatelessWidget {
             ),
           SwipeToReply(
             onReply: msg.deleted || msg.pending ? null : onSwipeReply,
-            child: GestureDetector(
-              onLongPress: onLongPress,
-              onDoubleTap: onDoubleTap,
-              onSecondaryTap: onLongPress, // clic droit sur PC
-              child: bubble,
+            child: _HoverReact(
+              mine: mine,
+              onTap: msg.deleted || msg.pending ? null : onLongPress,
+              child: GestureDetector(
+                onLongPress: onLongPress,
+                onDoubleTap: onDoubleTap,
+                onSecondaryTap: onLongPress, // clic droit sur PC
+                child: bubble,
+              ),
             ),
           ),
           if (status != null && !msg.failed)
@@ -260,6 +264,47 @@ class _ReplyQuote extends StatelessWidget {
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: fg.withValues(alpha: 0.9))),
         Text(reply?.body ?? 'Message plus ancien',
             maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: fg.withValues(alpha: 0.8))),
+      ]),
+    );
+  }
+}
+
+/// PC et web : au survol d'un message, un petit bouton 🙂 à côté de la bulle ouvre réactions et actions.
+class _HoverReact extends StatefulWidget {
+  final bool mine;
+  final VoidCallback? onTap;
+  final Widget child;
+  const _HoverReact({required this.mine, required this.onTap, required this.child});
+  @override
+  State<_HoverReact> createState() => _HoverReactState();
+}
+
+class _HoverReactState extends State<_HoverReact> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final pointer = kIsWeb ||
+        const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform);
+    if (widget.onTap == null || !pointer) return widget.child;
+    final button = AnimatedOpacity(
+      opacity: _hover ? 1 : 0,
+      duration: const Duration(milliseconds: 120),
+      child: IconButton(
+        tooltip: 'Réagir',
+        visualDensity: VisualDensity.compact,
+        iconSize: 20,
+        onPressed: _hover ? widget.onTap : null,
+        icon: Icon(Icons.add_reaction_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
+        if (widget.mine) button,
+        Flexible(child: widget.child),
+        if (!widget.mine) button,
       ]),
     );
   }

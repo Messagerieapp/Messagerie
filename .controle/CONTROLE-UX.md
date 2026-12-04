@@ -1,0 +1,49 @@
+# Liste des petits bugs à traquer chaque nuit (expérience utilisateur)
+
+C'est **ce que l'utilisateur attend du contrôle de la nuit** : attraper avant lui les petites erreurs
+qu'il remarque en utilisant l'appli (« un menu de trop », « impossible de fermer », « on ne voit pas qui répond »…).
+Chaque ligne vient d'un bug qu'il a réellement signalé, ou d'une convention qu'un utilisateur attend sans la dire.
+
+Format : **attente** — comment vérifier (fichier / test). `[garde]` = déjà protégé par `test/ux_guard_test.dart`
+ou un autre test ; ne pas le revérifier à la main.
+
+## Android (téléphone)
+- Pas de notification permanente « Messagerie connectée » quand le push marche — `pushOnlyMode` dans notifications.dart.
+- Mise à jour invisible : jamais de bandeau sauf retard > 12 h, conversation rouverte après mise à jour — updater.dart, AutoUpdate.kt.
+- Un message lu (ici ou ailleurs) disparaît de la barre de notifications — CAHIER-DES-CHARGES.md (`notif_restee`).
+- Pas d'avalanche de notifications quand un réseau se reconnecte et rapatrie l'historique `[garde]` (flow_test « historique rapatrié »).
+- Photos MMS / WhatsApp affichées en photo, jamais « Waiting for attachment » ni un nom de fichier `[garde]` (flow_test « photo MMS »).
+- Réseau déconnecté (ou « connecté » avec erreur) → bandeau « Reconnecter » sur l'accueil — bridge_health.dart.
+- Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
+- Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
+- Les champs de recherche ont une croix pour effacer.
+
+## Windows (.exe)
+- La croix / « Fermer la fenêtre » de la barre des tâches ferment vraiment (ou rangent près de l'horloge avec
+  « Quitter » au clic droit) ; jamais d'appli impossible à fermer `[garde]`.
+- Relancer l'appli ramène la fenêtre existante, pas une deuxième instance `[garde]` (main.cpp).
+- Entrée envoie, Maj+Entrée va à la ligne `[garde]`. Identifiant prérempli, session gardée entre deux lancements `[garde]`.
+- Glisser-déposer photo/fichier depuis l'explorateur `[garde]`.
+- Clic droit sur un message = menu de l'appli ; survol = bouton « Réagir » `[garde]`.
+- Lien direct de l'installateur dans Mes applis ; mise à jour proposée depuis le serveur (updater.dart, branche Windows).
+
+## Web (navigateur)
+- Clic droit sur un message : pas de menu du navigateur par-dessus `[garde]`.
+- Glisser-déposer, Entrée pour envoyer, survol « Réagir » : comme sur PC `[garde]`.
+- Pas de fonction qui plante faute de plugin web (vérifier les `kIsWeb` autour des nouveaux plugins).
+
+## Partout
+- Une réponse montre **qui répond** et à qui `[garde]`.
+- Notes de version (Réglages) à jour : section `## X.Y.Z` présente pour chaque version `[garde]` (nouveautes_test).
+- Les annonces de version n'arrivent que dans le salon « Messagerie » (déployeur `_safe_target`).
+- Aucun texte technique montré à l'utilisateur (codes d'erreur, identifiants Matrix, « null »).
+- Nouveau bouton / nouvelle page : marche au clavier et à la souris sur PC, et au doigt sur téléphone.
+
+## Conventions à vérifier sur tout ce qui est nouveau (PC et web)
+Clic droit, survol, Entrée / Maj+Entrée, Échap ferme les panneaux, Ctrl+V colle une image, glisser-déposer,
+fermer / réduire / quitter, premier lancement (rien de vide ni de bloquant), reconnexion d'un réseau
+(pas de bruit, pas de doublons), mode sombre lisible.
+
+## Quand l'utilisateur signale un nouveau bug
+Le corriger, **puis l'ajouter ici** (une ligne) et, si possible, un garde dans `test/ux_guard_test.dart`
+ou un vrai test (flow_test avec le faux serveur) pour qu'il ne revienne jamais.
