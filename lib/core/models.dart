@@ -175,6 +175,8 @@ class RoomInfo {
   int unread = 0;
   /// Lu par l'autre personne : heure du dernier message lu (côté serveur) et heure de lecture.
   int othersReadMsgTs = 0;
+  /// heure du dernier message que j'ai lu (ici ou sur le réseau d'origine) : rien avant ne notifie
+  int myReadMsgTs = 0;
   int othersReadAt = 0;
   bool markedUnread = false; // « marquer comme non lu » (m.marked_unread, partagé entre appareils)
   List<Msg> timeline = [];

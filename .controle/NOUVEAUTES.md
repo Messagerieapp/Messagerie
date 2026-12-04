@@ -5,6 +5,9 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+
+## 2.9.52
+- Fini l'avalanche de notifications quand tu reconnectes un réseau : seuls les vrais nouveaux messages non lus notifient, l'ancien historique arrive sans bruit.
 ## 2.9.51
 - TikTok arrive dans Messagerie : messages privés reçus, et réponse en un geste (Réglages → Mes réseaux)
 - Snapchat et TikTok : tu peux maintenant répondre depuis le PC, ton téléphone envoie le message

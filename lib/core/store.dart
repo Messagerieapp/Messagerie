@@ -27,6 +27,13 @@ String get kDefaultHomeserver =>
 typedef IncomingListener = void Function(Contact contact, RoomInfo room, Msg msg);
 
 /// Cœur de l'appli : synchronisation avec le serveur, salons, contacts unifiés, envoi.
+/// Au-delà, un message rapatrié est de l'historique : il reste non lu dans l'appli, sans notification.
+const kNotifMaxAge = Duration(hours: 12);
+
+/// Une synchro qui apporte des messages dans plus de conversations que ça (reconnexion d'un réseau)
+/// ne notifie que les plus récentes.
+const kMaxNotifRooms = 5;
+
 class AppStore extends ChangeNotifier {
   /// Prévenu quand l'heure du prochain message programmé change (le service de fond s'allume au besoin).
   void Function()? onOutboxNextChanged;
@@ -291,7 +298,11 @@ class AppStore extends ChangeNotifier {
             final read = kinds['m.read'];
             if (read is! Map) return;
             read.forEach((user, info) {
-              if (user == myUserId) return;
+              if (user == myUserId) {
+                final mine = room.findMsg('$eventId');
+                if (mine != null && mine.ts > room.myReadMsgTs) room.myReadMsgTs = mine.ts;
+                return;
+              }
               final msg = room.findMsg('$eventId');
               if (msg == null) return;
               final at = info is Map && info['ts'] is int ? info['ts'] as int : msg.ts;
@@ -321,6 +332,14 @@ class AppStore extends ChangeNotifier {
     // Un nouveau message sort automatiquement sa conversation de la corbeille.
     final all = contacts(includeTrash: true);
     var restored = false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // si une reconnexion ramène beaucoup de conversations d'un coup, seules les plus récentes notifient
+    final newest = <String, int>{};
+    for (final m in incoming) {
+      final room = rooms[m.roomId];
+      if (room != null && notifyWorthy(room, m, now) && m.ts > (newest[m.roomId] ?? 0)) newest[m.roomId] = m.ts;
+    }
+    final allowed = (newest.keys.toList()..sort((a, b) => newest[b]!.compareTo(newest[a]!))).take(kMaxNotifRooms).toSet();
     for (final m in incoming) {
       final room = rooms[m.roomId];
       if (room == null) continue;
@@ -331,7 +350,7 @@ class AppStore extends ChangeNotifier {
         data.trash.remove(key);
         restored = true;
       }
-      if (notify) {
+      if (notify && allowed.contains(room.id) && notifyWorthy(room, m, now)) {
         final c = all.where((c) => c.key == key).firstOrNull;
         if (c != null) {
           for (final l in incomingListeners) {
@@ -342,6 +361,11 @@ class AppStore extends ChangeNotifier {
     }
     if (restored) _saveContactsData();
   }
+
+  /// Une notification seulement pour un vrai nouveau message non lu : pas pour l'historique rapatrié
+  /// par une passerelle (reconnexion Messenger…), ni pour ce qui est déjà lu ici ou sur le réseau d'origine.
+  static bool notifyWorthy(RoomInfo room, Msg m, int now) =>
+      room.unread > 0 && m.ts > room.myReadMsgTs && now - m.ts < kNotifMaxAge.inMilliseconds;
 
   List<Map<String, dynamic>> _list(dynamic v) =>
       v is List ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];

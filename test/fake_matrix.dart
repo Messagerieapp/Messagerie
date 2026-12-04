@@ -95,7 +95,7 @@ class FakeMatrix {
   }
 
   /// Prochaine synchro : un évènement brut (ex. une modification m.replace).
-  void pushEvent(String roomId, Map<String, dynamic> event) {
+  void pushEvent(String roomId, Map<String, dynamic> event, {int? unread}) {
     _pending.add({
       'rooms': {
         'join': {
@@ -106,6 +106,7 @@ class FakeMatrix {
                 {'origin_server_ts': DateTime.now().millisecondsSinceEpoch, ...event}
               ]
             },
+            if (unread != null) 'unread_notifications': {'notification_count': unread},
           }
         }
       }

@@ -146,6 +146,25 @@ void main() {
     await until(() => s.rooms[room]!.timeline.any((x) => x.body == 'Super !' && x.edited));
   });
 
+  test('notifications : rien pour l\'historique rapatrié par une passerelle, oui pour un nouveau message', () async {
+    const room = '!wa1:test.local';
+    final got = <String>[];
+    void l(Contact c, RoomInfo r, Msg m) => got.add(m.body);
+    s.incomingListeners.add(l);
+    hs.pushEvent(room, {
+      'type': 'm.room.message',
+      'event_id': r'$vieux',
+      'sender': loicWa,
+      'origin_server_ts': DateTime.now().subtract(const Duration(days: 40)).millisecondsSinceEpoch,
+      'content': {'msgtype': 'm.text', 'body': 'Message d\'il y a un mois'},
+    }, unread: 3);
+    await until(() => s.rooms[room]!.findMsg(r'$vieux') != null);
+    hs.push(room, loicWa, 'Tout nouveau', unread: 4);
+    await until(() => got.isNotEmpty, 'notification du nouveau message');
+    s.incomingListeners.remove(l);
+    expect(got, ['Tout nouveau']);
+  });
+
   test('recherche : trouve partout, sauf chez les contacts bloqués', () async {
     var r = await s.searchMessages('PIZZA');
     expect(r.length, 3, reason: 'Loïc, le groupe et le vendeur');

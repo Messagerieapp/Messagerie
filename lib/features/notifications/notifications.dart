@@ -903,7 +903,38 @@ class _BackgroundSync extends TaskHandler {
   Future<void> _notify(Map<String, dynamic> data, String? me) async {
     final join = data['rooms']?['join'];
     if (join is! Map) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    int tsOf(Map e) => (e['origin_server_ts'] as num?)?.toInt() ?? now;
+    // Vrais nouveaux messages non lus seulement : ni l'historique rapatrié par une passerelle (reconnexion
+    // Messenger…), ni ce qui est déjà lu sur le réseau d'origine. Plusieurs dizaines de conversations
+    // d'un coup : seules les plus récentes notifient, les autres restent non lues dans l'appli.
+    final fresh = <String, List<Map>>{};
     for (final entry in join.entries) {
+      final room = entry.value as Map;
+      if (room['unread_notifications']?['notification_count'] == 0) continue;
+      final events = ((room['timeline']?['events'] as List?) ?? const []).whereType<Map>().toList();
+      var readTs = 0;
+      for (final ev in ((room['ephemeral']?['events'] as List?) ?? const []).whereType<Map>()) {
+        if (ev['type'] != 'm.receipt' || ev['content'] is! Map) continue;
+        (ev['content'] as Map).forEach((eventId, kinds) {
+          final mine = kinds is Map && kinds['m.read'] is Map && (kinds['m.read'] as Map).containsKey(me);
+          if (!mine) return;
+          final e = events.where((e) => e['event_id'] == eventId).firstOrNull;
+          if (e != null && tsOf(e) > readTs) readTs = tsOf(e);
+        });
+      }
+      fresh[entry.key as String] = [
+        for (final e in events)
+          if (tsOf(e) > readTs && now - tsOf(e) < kNotifMaxAge.inMilliseconds) e
+      ];
+    }
+    int newestOf(String id) => fresh[id]!.fold(0, (a, e) => tsOf(e) > a ? tsOf(e) : a);
+    final allowed = (fresh.keys.where((id) => fresh[id]!.isNotEmpty).toList()
+          ..sort((a, b) => newestOf(b).compareTo(newestOf(a))))
+        .take(kMaxNotifRooms)
+        .toSet();
+    for (final entry in join.entries) {
+      if (!allowed.contains(entry.key)) continue;
       if (blockedRooms.contains(entry.key)) continue;
       final room = entry.value as Map;
       // déjà lu (ici ou ailleurs) dans la même synchro : pas de notification qui resterait affichée
@@ -923,8 +954,8 @@ class _BackgroundSync extends TaskHandler {
         if (ev['type'] == 'm.room.name' && c['name'] is String) roomName = c['name'];
         if (ev['type'] == 'm.bridge' && c['protocol'] is Map) protocol = c['protocol']['id']?.toString();
       }
-      final events = (room['timeline']?['events'] as List?) ?? const [];
-      final msgs = events.whereType<Map>().where((e) =>
+      final events = fresh[entry.key]!;
+      final msgs = events.where((e) =>
           (e['type'] == 'm.room.message' || e['type'] == 'm.sticker') &&
           e['sender'] != me &&
           e['content'] is Map &&
