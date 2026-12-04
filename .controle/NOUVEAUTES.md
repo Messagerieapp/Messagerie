@@ -9,6 +9,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+
+## 2.9.56
+- PC : l'appli ne se ferme plus toute seule quelques secondes après son ouverture.
 ## 2.9.55
 - Web : le clic droit sur un message n'ouvre plus le menu du navigateur par-dessus.
 - PC et web : un bouton « Réagir » apparaît au survol d'un message.

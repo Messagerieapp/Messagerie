@@ -15,10 +15,14 @@ class Desktop with WindowListener, TrayListener {
   static bool get isWindows => !kIsWeb && Platform.isWindows;
   bool _quitting = false;
   bool _tray = false;
+  bool _hidden = false; // rangée près de l'horloge (retirée de la barre des tâches)
 
   Future<void> init() async {
     if (!isWindows) return;
     await windowManager.ensureInitialized();
+    // OBLIGATOIRE avant setSkipTaskbar : c'est cet appel qui crée la liaison avec la barre des tâches
+    // dans window_manager 0.5.1 (sinon pointeur nul → plantage de window_manager_plugin.dll, 2.9.55)
+    await windowManager.waitUntilReadyToShow();
     windowManager.addListener(this);
     try {
       await trayManager.setIcon('assets/tray.ico');
@@ -43,6 +47,7 @@ class Desktop with WindowListener, TrayListener {
     try {
       await windowManager.hide();
       await windowManager.setSkipTaskbar(true);
+      _hidden = true;
     } catch (_) {
       await quit();
     }
@@ -51,10 +56,14 @@ class Desktop with WindowListener, TrayListener {
   /// fenêtre ramenée par une relance de l'appli (raccourci) : elle revient aussi dans la barre des tâches
   @override
   void onWindowFocus() {
-    if (_tray && !_quitting) windowManager.setSkipTaskbar(false);
+    if (_hidden && !_quitting) {
+      _hidden = false;
+      windowManager.setSkipTaskbar(false);
+    }
   }
 
   Future<void> show() async {
+    _hidden = false;
     await windowManager.setSkipTaskbar(false);
     await windowManager.show();
     if (await windowManager.isMinimized()) await windowManager.restore();

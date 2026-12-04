@@ -30,6 +30,14 @@ void main() {
     expect(src('windows/runner/main.cpp'), contains('CreateMutexW'));
   });
 
+  test('PC : pas de plantage au démarrage (window_manager initialisé avant la barre des tâches)', () {
+    final d = src('lib/features/desktop/desktop.dart');
+    final wait = d.indexOf('await windowManager.waitUntilReadyToShow()');
+    expect(wait, greaterThan(0));
+    expect(wait, lessThan(d.indexOf('windowManager.setSkipTaskbar')));
+    expect(d, contains('if (_hidden && !_quitting)'), reason: 'setSkipTaskbar seulement après un vrai rangement');
+  });
+
   test('PC/web : glisser-déposer un fichier dans une conversation', () {
     expect(src('lib/features/chat/conversation.dart'), contains('DropTarget('));
   });

@@ -21,6 +21,7 @@ ou un autre test ; ne pas le revérifier à la main.
 ## Windows (.exe)
 - La croix / « Fermer la fenêtre » de la barre des tâches ferment vraiment (ou rangent près de l'horloge avec
   « Quitter » au clic droit) ; jamais d'appli impossible à fermer `[garde]`.
+- L'appli ne plante pas au démarrage (window_manager : `waitUntilReadyToShow` avant `setSkipTaskbar`) `[garde]`.
 - Relancer l'appli ramène la fenêtre existante, pas une deuxième instance `[garde]` (main.cpp).
 - Entrée envoie, Maj+Entrée va à la ligne `[garde]`. Identifiant prérempli, session gardée entre deux lancements `[garde]`.
 - Glisser-déposer photo/fichier depuis l'explorateur `[garde]`.
