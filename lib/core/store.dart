@@ -205,6 +205,18 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  /// Tirer vers le bas sur l'accueil : relance tout de suite une synchronisation (sans attendre la fin
+  /// de l'attente en cours) et rend la main quand elle est arrivée, au plus 10 s.
+  Future<void> refresh() async {
+    if (api == null) return;
+    final before = syncCount;
+    if (_syncPaused) setSyncPaused(false);
+    _startSync(); // nouvelle génération : l'attente en cours est abandonnée
+    for (var i = 0; i < 100 && syncCount == before; i++) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
   void _startSync() {
     _running = true;
     final gen = ++_generation;

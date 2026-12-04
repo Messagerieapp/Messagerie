@@ -17,6 +17,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.
+- Accueil : tirer vers le bas en haut de la liste actualise les conversations `[garde]`.
 
 ## Windows (.exe)
 - La croix / « Fermer la fenêtre » de la barre des tâches ferment vraiment (ou rangent près de l'horloge avec

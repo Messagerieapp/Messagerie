@@ -57,6 +57,10 @@ void main() {
     expect(src('lib/features/chat/conversation.dart'), contains("'Lu"));
   });
 
+  test('accueil : tirer vers le bas actualise les conversations', () {
+    expect(src('lib/features/contacts/home_page.dart'), contains('RefreshIndicator('));
+  });
+
   test('connexion : identifiant prérempli', () {
     expect(src('lib/features/auth/login_page.dart'), contains("'lastUser'"));
   });

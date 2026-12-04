@@ -10,6 +10,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+
+## 2.9.57
+- Accueil : tire la liste vers le bas pour actualiser tes conversations.
 ## 2.9.56
 - PC : l'appli ne se ferme plus toute seule quelques secondes après son ouverture.
 ## 2.9.55

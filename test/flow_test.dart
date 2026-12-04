@@ -165,6 +165,14 @@ void main() {
     expect(got, ['Tout nouveau']);
   });
 
+  test('tirer pour actualiser : une synchronisation part tout de suite', () async {
+    final before = s.syncCount;
+    final t = DateTime.now();
+    await s.refresh();
+    expect(s.syncCount, greaterThan(before));
+    expect(DateTime.now().difference(t).inSeconds, lessThan(10));
+  });
+
   test('recherche : trouve partout, sauf chez les contacts bloqués', () async {
     var r = await s.searchMessages('PIZZA');
     expect(r.length, 3, reason: 'Loïc, le groupe et le vendeur');

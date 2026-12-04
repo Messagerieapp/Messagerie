@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -618,7 +619,14 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
             )
-          : CustomScrollView(
+          // tirer vers le bas en haut de la liste : actualiser les conversations
+          : RefreshIndicator(
+              onRefresh: () async {
+                await store.refresh();
+                unawaited(BridgeHealth.check(force: true));
+              },
+              child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverList(delegate: SliverChildListDelegate(header)),
                 if (contacts.isEmpty && _query.trim().isEmpty)
@@ -676,7 +684,7 @@ class _HomePageState extends State<HomePage> {
                 if (_query.trim().length >= 2 && !_picking)
                   SliverToBoxAdapter(child: SettingsSearchResults(query: _query)),
               ],
-            ),
+            )),
     );
   }
 
