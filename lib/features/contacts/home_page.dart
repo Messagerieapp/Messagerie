@@ -12,6 +12,7 @@ import '../../core/app.dart';
 import '../chat/conversation.dart';
 import '../common/widgets.dart';
 import '../focus/focus.dart';
+import '../networks/bridge_health.dart';
 import '../networks/networks_page.dart';
 import 'contact_page.dart';
 import 'device_contacts.dart';
@@ -475,6 +476,7 @@ class _HomePageState extends State<HomePage> {
               .toList();
     final header = <Widget>[
       if (!_picking) const UpdateBanner(),
+      if (!_picking) const BridgeHealthBanner(),
       if (store.settings.proMuted(now) && !_picking)
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),

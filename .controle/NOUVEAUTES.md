@@ -5,6 +5,10 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.46
+- Un réseau déconnecté (ex. Messenger) s'affiche en haut de l'accueil, avec « Reconnecter » en un geste
+- Annonces des nouvelles versions : elles ne peuvent plus partir que dans la conversation « Messagerie »
+
 ## 2.9.45
 - Messages programmés : un envoi raté (réseau coupé) repart tout seul, il n'est plus jamais perdu
 - Rappels et vérification des mises à jour gardés après un redémarrage du téléphone ; « Ok Claude » reprend après une mise à jour

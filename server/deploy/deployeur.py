@@ -12,7 +12,9 @@ Réglages (variables d'environnement, fichier .env du serveur, jamais dans le d�
   DEPLOY_AUDIENCE   audience attendue du jeton (défaut : messagerie-deploy)
   PUBLIC_URL        adresse publique du serveur, pour les liens du message
   BOT_TOKEN         jeton du compte « Messagerie » (facultatif : sans lui, pas de message)
-  NOTIFY_ROOM       salon où écrire (facultatif)
+  NOTIFY_ROOM       salon où écrire (facultatif) : seulement le salon privé du compte « Messagerie »
+                    avec l'utilisateur ; tout autre salon (groupe, salon relié à WhatsApp/Messenger…) est refusé
+  BOT_LOCALPART     nom du compte des annonces (défaut : messagerie) ; un autre compte est refusé
   MATRIX_URL        Synapse interne (défaut http://synapse:8008)
   APP_DIR           dossier servi sous /app/ (défaut /web/app)
   DIAG_USERS        comptes dont l'appli peut envoyer son journal technique (séparés par des virgules)
@@ -43,6 +45,9 @@ AUDIENCE = os.environ.get("DEPLOY_AUDIENCE", "messagerie-deploy")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 NOTIFY_ROOM = os.environ.get("NOTIFY_ROOM", "")
+BOT_LOCALPART = os.environ.get("BOT_LOCALPART", "messagerie").strip().lower()
+# types d'état posés par les passerelles (mautrix…) : un tel salon part vers un vrai réseau
+BRIDGE_STATE_TYPES = {"m.bridge", "uk.half-shot.bridge"}
 MATRIX_URL = os.environ.get("MATRIX_URL", "http://synapse:8008").rstrip("/")
 APP_DIR = Path(os.environ.get("APP_DIR", "/web/app"))
 OLD_DIR = Path(os.environ.get("OLD_DIR", "/anciennes"))
@@ -203,9 +208,49 @@ def md_to_html(text: str) -> str:
     return "<br>".join(out)
 
 
+async def _safe_target() -> str | None:
+    """Vérifie, avant CHAQUE annonce, qu'elle ne peut partir que dans le salon privé du compte « Messagerie » :
+    le jeton est bien celui de ce compte (jamais celui d'une personne), le salon n'est relié à aucun réseau
+    (pas d'état de passerelle) et ne compte que deux membres. Renvoie la raison du refus, sinon None."""
+    h = {"Authorization": f"Bearer {BOT_TOKEN}"}
+    room = NOTIFY_ROOM
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=20)) as s:
+            async with s.get(f"{MATRIX_URL}/_matrix/client/v3/account/whoami", headers=h) as r:
+                if r.status != 200:
+                    return f"jeton refusé ({r.status})"
+                me = (await r.json()).get("user_id", "")
+            if me.split(":")[0].lstrip("@").lower() != BOT_LOCALPART:
+                return f"le jeton n'est pas celui du compte {BOT_LOCALPART} : {me.split(':')[0]}"
+            async with s.get(f"{MATRIX_URL}/_matrix/client/v3/rooms/{room}/joined_members", headers=h) as r:
+                if r.status != 200:
+                    return f"salon inaccessible ({r.status})"
+                members = list((await r.json()).get("joined", {}).keys())
+            if len(members) > 2:
+                return f"salon de {len(members)} membres (attendu : le compte Messagerie et l'utilisateur)"
+            others = [m for m in members if m != me]
+            # un membre « fantôme » de passerelle (@whatsapp_…, @meta_…) : salon relié à un réseau
+            if any(re.match(r"@(whatsapp|meta|instagram|facebook|gmessages|telegram|signal|discord|slack|twitter|linkedin|bluesky)", m) for m in others):
+                return "salon relié à une passerelle"
+            async with s.get(f"{MATRIX_URL}/_matrix/client/v3/rooms/{room}/state", headers=h) as r:
+                if r.status != 200:
+                    return f"état du salon illisible ({r.status})"
+                types = {ev.get("type") for ev in await r.json()}
+            if types & BRIDGE_STATE_TYPES:
+                return "salon relié à une passerelle (état m.bridge)"
+    except Exception as e:
+        return f"vérification impossible : {e}"
+    return None
+
+
 async def send_message(text: str) -> bool:
     if not (BOT_TOKEN and NOTIFY_ROOM):
         log("message non envoyé : compte Messagerie pas configuré")
+        return False
+    why = await _safe_target()
+    if why:
+        # jamais d'envoi au hasard : mieux vaut pas d'annonce qu'une annonce chez des amis
+        log("ANNONCE BLOQUÉE :", why)
         return False
     url = f"{MATRIX_URL}/_matrix/client/v3/rooms/{NOTIFY_ROOM}/send/m.room.message/{uuid.uuid4().hex}"
     body = {"msgtype": "m.text", "body": text, "format": "org.matrix.custom.html",
@@ -351,8 +396,9 @@ async def diag_resume(request: web.Request):
 
 
 async def health(_):
+    why = await _safe_target() if (BOT_TOKEN and NOTIFY_ROOM) else "pas configuré"
     return web.json_response({"ok": True, "version": current_version(),
-                              "message": bool(BOT_TOKEN and NOTIFY_ROOM)})
+                              "message": why is None, "message_bloque": why})
 
 
 def main():
