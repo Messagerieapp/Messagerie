@@ -69,10 +69,10 @@
             android:name=".WakeWordService"
             android:foregroundServiceType="microphone"
             android:exported="false" />
-        <!-- Snapchat : lecture des notifications (activée seulement si l'utilisateur l'autorise dans Android) -->
+        <!-- Snapchat et TikTok : lecture des notifications (activée seulement si l'utilisateur l'autorise dans Android) -->
         <service
             android:name=".SnapListener"
-            android:label="Messagerie (Snapchat)"
+            android:label="Messagerie (Snapchat, TikTok)"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
             <intent-filter>
@@ -119,6 +119,9 @@
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
         <package android:name="com.snapchat.android"/>
+        <package android:name="com.zhiliaoapp.musically"/>
+        <package android:name="com.ss.android.ugc.trill"/>
+        <package android:name="com.zhiliaoapp.musically.go"/>
         <package android:name="com.anthropic.claude"/>
         <package android:name="com.google.android.apps.messaging"/>
         <package android:name="com.samsung.android.messaging"/>
