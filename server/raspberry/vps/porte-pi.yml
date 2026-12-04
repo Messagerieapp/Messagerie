@@ -1,0 +1,21 @@
+# Porte d'entrée sur le VPS : garde le HTTPS et l'adresse habituelle, renvoie tout vers le Pi par le tunnel.
+# Priorité 1 : ne sert que si les services du VPS sont arrêtés (jamais les deux en même temps).
+services:
+  porte-pi:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes: ["./porte-pi.conf:/etc/nginx/conf.d/default.conf:ro"]
+    networks: [traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.porte-pi.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.porte-pi.priority=1
+      - traefik.http.routers.porte-pi.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.porte-pi.tls=true
+      - traefik.http.routers.porte-pi.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.services.porte-pi.loadbalancer.server.port=80
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NET}
