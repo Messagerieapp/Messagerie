@@ -97,8 +97,8 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
             '1. Touche « Ouvrir » : la page de Messagerie s\'affiche.\n'
             '2. Touche les 3 points ⋮ en haut à droite.\n'
             '3. Touche « Autoriser les paramètres restreints » et confirme.\n'
-            '4. Reviens ici et touche « Activer » sur Snapchat.\n\n'
-            'Si tu ne vois pas les 3 points, essaie d\'abord une fois d\'activer Snapchat : Android ne les montre qu\'après un refus.'),
+            '4. Reviens ici et touche « Activer » sur Snapchat ou TikTok.\n\n'
+            'Si tu ne vois pas les 3 points, essaie d\'abord une fois d\'activer : Android ne les montre qu\'après un refus.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ouvrir')),
@@ -108,14 +108,30 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     if (go == true) SnapBridge.openAppDetails();
   }
 
-  Future<void> _snapSetup() async {
+  Future<void> _snapSetup(Network net) async {
+    final name = net.label;
+    if (_snapOn == true) {
+      // déjà actif : un rappel de ce qui marche, et un accès direct à l'appli
+      final open = await confirm(
+          context,
+          name,
+          'Actif sur ce téléphone, sans aucune connexion à ton compte $name (aucun risque de blocage) :\n\n'
+              '• les messages reçus arrivent ici, et sur le PC ;\n'
+              '• tu réponds d\'ici, même depuis le PC : ton téléphone l\'envoie ;\n'
+              '• pas d\'historique, ni photos ni vidéos.\n\n'
+              'Astuce : dans $name, laisse les notifications de messages activées, avec l\'aperçu du texte.',
+          ok: 'Ouvrir $name');
+      if (open) SnapBridge.openApp(net);
+      return;
+    }
     final ok = await confirm(
         context,
-        'Snapchat',
-        'Snapchat ne permet aucune connexion directe. L\'appli lit donc les notifications Snapchat de ce téléphone :\n\n'
+        name,
+        '$name ne permet aucune connexion directe. L\'appli lit donc les notifications $name de ce téléphone, '
+            'sans jamais se connecter à ton compte (aucun risque de blocage) :\n\n'
             '• les messages texte reçus arrivent ici (aussi sur le PC), sur la fiche de la personne ;\n'
-            '• tu peux répondre tant que la notification est là ;\n'
-            '• pas d\'historique, pas de snaps ni de photos.\n\n'
+            '• tu réponds d\'ici, même depuis le PC : ton téléphone l\'envoie ;\n'
+            '• pas d\'historique, ni photos ni vidéos.\n\n'
             'Sur l\'écran suivant, active « Messagerie ».',
         ok: 'Autoriser');
     if (!ok) return;
@@ -127,22 +143,31 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     SnapBridge.openSettings();
   }
 
-  Widget _snapTile() {
+  final Map<Network, bool> _installed = {};
+
+  Widget _snapTile(Network net) {
     final on = _snapOn == true;
+    if (!_installed.containsKey(net)) {
+      _installed[net] = true; // en attendant la réponse
+      SnapBridge.installed(net).then((v) {
+        if (mounted && v != _installed[net]) setState(() => _installed[net] = v);
+      });
+    }
+    final installed = _installed[net] ?? true;
     return ListTile(
-      leading: CircleAvatar(backgroundColor: Network.snapchat.color, child: Icon(Network.snapchat.icon, color: Colors.white)),
-      title: const Text('Snapchat'),
+      leading: CircleAvatar(backgroundColor: net.color, child: Icon(net.icon, color: Colors.white)),
+      title: Text(net.label),
       subtitle: Text(_snapOn == null
           ? 'Vérification…'
           : on
-              ? 'Actif · messages texte via les notifications'
+              ? (installed ? 'Actif · messages via les notifications' : 'Prêt · ${net.label} n\'est pas installé sur ce téléphone')
               : 'Pas activé'),
       trailing: _snapOn == null
           ? null
           : on
               ? const Icon(Icons.check_circle, color: Colors.green)
-              : FilledButton(onPressed: _snapSetup, child: const Text('Activer')),
-      onTap: _snapOn == null ? null : _snapSetup,
+              : FilledButton(onPressed: () => _snapSetup(net), child: const Text('Activer')),
+      onTap: _snapOn == null ? null : () => _snapSetup(net),
     );
   }
 
@@ -216,7 +241,8 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
           ),
         for (final b in bridges)
           if (!b.extra || _unavailable[b.id] == false) _tile(b),
-        if (SnapBridge.available) _snapTile(),
+        if (SnapBridge.available) _snapTile(Network.snapchat),
+        if (SnapBridge.available) _snapTile(Network.tiktok),
         if (widget.firstRun)
           Padding(
             padding: const EdgeInsets.all(20),

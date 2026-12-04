@@ -104,14 +104,25 @@ class MainActivity : FlutterActivity() {
                 "reply" -> {
                     val conv = call.argument<String>("conversation") ?: ""
                     val text = call.argument<String>("text") ?: ""
-                    result.success(SnapListener.reply(this, conv, text))
+                    val net = call.argument<String>("net") ?: "snapchat"
+                    result.success(SnapListener.reply(this, conv, text, net))
                 }
-                "canReply" -> result.success(SnapListener.replies.containsKey(call.argument<String>("conversation") ?: ""))
+                "canReply" -> result.success(SnapListener.canReply(call.argument<String>("net") ?: "snapchat", call.argument<String>("conversation") ?: ""))
                 "openSnapchat" -> {
                     val i = packageManager.getLaunchIntentForPackage(SnapListener.SNAP)
                     if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     result.success(i != null)
                 }
+                // ouvre Snapchat ou TikTok (la première version installée)
+                "openNetApp" -> {
+                    val i = SnapListener.packagesOf(call.argument<String>("net") ?: "snapchat")
+                        .firstNotNullOfOrNull { p -> packageManager.getLaunchIntentForPackage(p) }
+                    if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    result.success(i != null)
+                }
+                "netInstalled" -> result.success(SnapListener.packagesOf(call.argument<String>("net") ?: "snapchat").any { p ->
+                    try { packageManager.getApplicationInfo(p, 0); true } catch (_: Exception) { false }
+                })
                 // SMS : Google Messages installé et appli SMS par défaut ?
                 "smsDefault" -> result.success(try { android.provider.Telephony.Sms.getDefaultSmsPackage(this) } catch (_: Exception) { null })
                 "openStore" -> {

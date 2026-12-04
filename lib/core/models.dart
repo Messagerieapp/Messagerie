@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Les réseaux reliés par les passerelles du serveur.
-enum Network { whatsapp, messenger, instagram, sms, telegram, signal, discord, slack, twitter, bluesky, linkedin, snapchat, matrix }
+enum Network { whatsapp, messenger, instagram, sms, telegram, signal, discord, slack, twitter, bluesky, linkedin, snapchat, tiktok, matrix }
 
 /// Couleurs de réseau personnalisées (Réglages → Apparence).
 final Map<Network, Color> networkColorOverrides = {};
@@ -20,6 +20,7 @@ extension NetworkInfo on Network {
         Network.bluesky => 'Bluesky',
         Network.linkedin => 'LinkedIn',
         Network.snapchat => 'Snapchat',
+        Network.tiktok => 'TikTok',
         Network.matrix => 'Matrix',
       };
   /// Couleur du réseau : celle choisie dans les Réglages, sinon la couleur officielle.
@@ -37,8 +38,11 @@ extension NetworkInfo on Network {
         Network.bluesky => const Color(0xFF1185FE),
         Network.linkedin => const Color(0xFF0A66C2),
         Network.snapchat => const Color(0xFFF7D000),
+        Network.tiktok => const Color(0xFFFE2C55),
         Network.matrix => const Color(0xFF6B4FBB),
       };
+  /// Réseaux sans passerelle possible : lus dans les notifications du téléphone (Android).
+  bool get viaPhone => this == Network.snapchat || this == Network.tiktok;
   IconData get icon => switch (this) {
         Network.whatsapp => Icons.phone_in_talk_rounded,
         Network.messenger => Icons.bolt_rounded,
@@ -52,6 +56,7 @@ extension NetworkInfo on Network {
         Network.bluesky => Icons.cloud_rounded,
         Network.linkedin => Icons.work_rounded,
         Network.snapchat => Icons.chat_bubble_rounded,
+        Network.tiktok => Icons.music_note_rounded,
         Network.matrix => Icons.forum_rounded,
       };
 }
@@ -76,6 +81,8 @@ class Msg {
   final String? txnId;
   /// SMS écrit sur un autre appareil, que le téléphone doit encore envoyer.
   final bool smsToSend;
+  /// Snapchat / TikTok écrit sur le PC : le téléphone doit encore l'envoyer (action « Répondre » de la notification).
+  final bool relayPending;
   /// Dimensions de la photo (info.w / info.h), pour réserver la place.
   int? width;
   int? height;
@@ -99,6 +106,7 @@ class Msg {
     this.edited = false,
     this.txnId,
     this.smsToSend = false,
+    this.relayPending = false,
     this.width,
     this.height,
   });
@@ -121,6 +129,7 @@ class Msg {
         'me': mine ? 1 : 0,
         if (deleted) 'del': 1,
         if (edited) 'ed': 1,
+        if (relayPending) 'rp': 1,
       };
 
   static Msg fromJson(Map<String, dynamic> j) => Msg(
@@ -138,6 +147,7 @@ class Msg {
         mine: j['me'] == 1,
         deleted: j['del'] == 1,
         edited: j['ed'] == 1,
+        relayPending: j['rp'] == 1,
       );
 }
 

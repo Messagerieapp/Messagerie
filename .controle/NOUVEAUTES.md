@@ -5,6 +5,11 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.51
+- TikTok arrive dans Messagerie : messages privés reçus, et réponse en un geste (Réglages → Mes réseaux)
+- Snapchat et TikTok : tu peux maintenant répondre depuis le PC, ton téléphone envoie le message
+- Si la notification a disparu, le texte est copié et l'appli s'ouvre : il n'y a plus qu'à coller
+
 ## 2.9.50
 - Bouton « Demander à Claude » au-dessus du clavier : Claude propose 3 réponses dans ton style et peut envoyer celle que tu choisis (avec ton abonnement Claude, sans frais en plus).
 

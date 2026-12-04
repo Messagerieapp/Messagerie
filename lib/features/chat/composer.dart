@@ -149,17 +149,25 @@ class ComposerState extends State<Composer> {
       _text.clear();
       widget.onCancelReply();
     }
-    if (store.networkOf(room) == Network.snapchat) {
-      // Snapchat : la réponse part par la notification du téléphone
-      final ok = await SnapBridge.reply(room.explicitName ?? '', t);
+    final phoneNet = store.networkOf(room);
+    if (phoneNet != null && phoneNet.viaPhone) {
+      final name = phoneNet.label;
+      if (!SnapBridge.available) {
+        // PC / web : le téléphone l'enverra par la notification à sa prochaine synchro
+        await store.recordSnapReply(room, t, viaPhone: true);
+        if (mounted) toast(context, 'Ton téléphone l\'envoie sur $name dès qu\'il le reçoit');
+        return;
+      }
+      // téléphone : la réponse part par l'action « Répondre » de la notification
+      final ok = await SnapBridge.reply(room.explicitName ?? '', t, net: phoneNet);
       if (ok) {
         await store.recordSnapReply(room, t);
       } else if (mounted) {
-        _text.text = t;
-        toast(context, SnapBridge.available
-            ? 'Snapchat n\'accepte plus de réponse pour ce message : ouvre Snapchat pour répondre.'
-            : 'Pour Snapchat, réponds depuis ton téléphone.');
-        if (SnapBridge.available) SnapBridge.openSnapchat();
+        // plus de notification : le texte est copié, on ouvre l'appli, il n'y a plus qu'à coller
+        await Clipboard.setData(ClipboardData(text: t));
+        if (!mounted) return;
+        toast(context, 'Texte copié : colle-le dans $name (appui long → Coller)');
+        SnapBridge.openApp(phoneNet);
       }
       return;
     }
@@ -243,8 +251,9 @@ class ComposerState extends State<Composer> {
     final t = _text.text.trim();
     if (t.isEmpty) return;
     final room = widget.sendRoom;
-    if (store.networkOf(room) == Network.snapchat) {
-      toast(context, 'Snapchat ne permet pas les messages programmés');
+    final phoneNet = store.networkOf(room);
+    if (phoneNet != null && phoneNet.viaPhone) {
+      toast(context, '${phoneNet.label} ne permet pas les messages programmés');
       return;
     }
     final at = await pickScheduleTime(context);
