@@ -15,11 +15,14 @@ class SmartReplies {
   static final Map<String, List<String>> _cache = {}; // dernier message reçu -> réponses
   static final Map<String, Future<List<String>>> _inFlight = {};
   static DateTime? _offUntil; // service absent : on ne redemande pas tout de suite
+  /// Louis ne veut pas de clé API payante : pas d'appel au serveur, seulement « Demander à Claude ».
+  /// Passer à true si une clé est un jour posée sur le serveur (route /_suggest).
+  static const serverEnabled = false;
 
   /// Réponses prêtes pour ce contact ; null = à demander (dernier message reçu pas encore traité).
   static List<String>? ready(Contact c) {
     final k = _key(c);
-    if (k == null || store.api?.accessToken == null) return const [];
+    if (!serverEnabled || k == null || store.api?.accessToken == null) return const [];
     return _cache[k];
   }
 

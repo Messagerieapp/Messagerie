@@ -152,7 +152,7 @@ class MessageBubble extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 2),
             child: GestureDetector(
               onTap: onSenderTap,
-              child: Text(senderName!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: other)),
+              child: Text(senderName!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: mine ? fg : other)),
             ),
           ),
         if (msg.replyTo != null)

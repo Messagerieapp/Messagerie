@@ -360,9 +360,12 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                       msg: m,
                       room: room,
                       network: net,
-                      senderName: groupChat && !m.mine && (prev == null || prev.sender != m.sender || newDay)
-                          ? store.senderName(room, m.sender)
-                          : null,
+                      // une réponse affiche toujours qui répond (au-dessus de la citation « à qui »)
+                      senderName: m.replyTo != null
+                          ? (m.mine ? 'Toi' : store.senderName(room, m.sender))
+                          : groupChat && !m.mine && (prev == null || prev.sender != m.sender || newDay)
+                              ? store.senderName(room, m.sender)
+                              : null,
                       personColor: groupChat && !m.mine ? senderColor(room, m.sender, myColor(net)) : null,
                       onSenderTap: groupChat && !m.mine ? () => pickSenderColor(context, room, m.sender, myColor(net)) : null,
                       showNetworkLabel: c.rooms.length > 1 && (prev == null || prev.roomId != m.roomId || newDay),

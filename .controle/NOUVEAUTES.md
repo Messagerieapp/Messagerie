@@ -6,8 +6,14 @@ Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en cha
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
 
+
+## 2.9.53
+- Une réponse affiche maintenant qui répond, au-dessus du message cité.
+- « Demander à Claude » s'affiche tout de suite, sans roue qui tourne.
+
 ## 2.9.52
 - Fini l'avalanche de notifications quand tu reconnectes un réseau : seuls les vrais nouveaux messages non lus notifient, l'ancien historique arrive sans bruit.
+
 ## 2.9.51
 - TikTok arrive dans Messagerie : messages privés reçus, et réponse en un geste (Réglages → Mes réseaux)
 - Snapchat et TikTok : tu peux maintenant répondre depuis le PC, ton téléphone envoie le message
