@@ -121,6 +121,8 @@ class AppStore extends ChangeNotifier {
     }
     drafts.clear();
     pendingReceipts.clear();
+    _invites.clear();
+    _dirtyAccount.clear();
     await LocalCache.clear();
     api = null;
     rooms.clear();
@@ -264,8 +266,13 @@ class AppStore extends ChangeNotifier {
 
   void _processSync(Map<String, dynamic> res, {required bool notify}) {
     for (final ev in _list(res['account_data']?['events'])) {
-      if (ev['type'] == ContactsData.type) data = ContactsData.fromJson(ev['content']);
-      if (ev['type'] == AppSettings.type) settings = AppSettings.fromJson(ev['content']);
+      // une modification faite ici et pas encore arrivée au serveur n'est pas écrasée par l'ancienne version
+      if (ev['type'] == ContactsData.type && !_dirtyAccount.containsKey(ContactsData.type) && !_writingAccount.contains(ContactsData.type)) {
+        data = ContactsData.fromJson(ev['content']);
+      }
+      if (ev['type'] == AppSettings.type && !_dirtyAccount.containsKey(AppSettings.type) && !_writingAccount.contains(AppSettings.type)) {
+        settings = AppSettings.fromJson(ev['content']);
+      }
       if (ev['type'] == Outbox.type) {
         outbox = Outbox.fromJson(ev['content']);
         unawaited(_publishOutboxNext());
@@ -333,6 +340,12 @@ class AppStore extends ChangeNotifier {
           }
         }
       });
+    }
+    final invite = res['rooms']?['invite'];
+    if (invite is Map) {
+      for (final id in invite.keys) {
+        _invites.add(id as String);
+      }
     }
     final leave = res['rooms']?['leave'];
     if (leave is Map) {
@@ -457,7 +470,7 @@ class AppStore extends ChangeNotifier {
     var ts = ev['origin_server_ts'] as int? ?? 0;
     var mine = sender == myUserId;
     // SMS du téléphone : heure réelle du SMS (l'import peut arriver plus tard)
-    final smsTime = content['fr.louis.sms.time'];
+    final smsTime = content['fr.louis.sms.time'] ?? content['fr.louis.snap.time'];
     if (smsTime is int && smsTime > 0) ts = smsTime;
     // Snapchat : message reçu, recopié depuis une notification du téléphone
     final snapFrom = content['fr.louis.snap.from'];
@@ -497,6 +510,29 @@ class AppStore extends ChangeNotifier {
           mimetype: content['info'] is Map ? content['info']['mimetype'] : null,
           mine: mine,
           txnId: txn);
+    }
+    // sondage (WhatsApp, Messenger…) : la question et les choix, au lieu de rien du tout
+    if (type == 'org.matrix.msc3381.poll.start' || type == 'm.poll.start') {
+      final poll = content['org.matrix.msc3381.poll.start'] ?? content['m.poll.start'] ?? content['m.poll'];
+      String textOf(dynamic v) {
+        if (v is String) return v;
+        if (v is Map) {
+          final t = v['org.matrix.msc1767.text'] ?? v['m.text'] ?? v['body'];
+          if (t is String) return t;
+          if (t is List && t.isNotEmpty && t.first is Map) return '${t.first['body'] ?? ''}';
+        }
+        return '';
+      }
+
+      final q = poll is Map ? textOf(poll['question']) : '';
+      final answers = poll is Map && poll['answers'] is List
+          ? [for (final a in poll['answers'] as List) textOf(a)].where((a) => a.isNotEmpty).toList()
+          : <String>[];
+      final fallback = textOf(content['org.matrix.msc1767.text'] ?? content['body']);
+      final body = q.isEmpty && fallback.isNotEmpty
+          ? fallback
+          : '📊 Sondage : ${q.isEmpty ? '(sans titre)' : q}${answers.isEmpty ? '' : '\n${answers.map((a) => '• $a').join('\n')}'}';
+      return Msg(eventId: id, roomId: room.id, sender: sender, ts: ts, body: body, msgtype: 'm.text', mine: mine, txnId: txn);
     }
     if (type != 'm.room.message') return null;
     final rel = content['m.relates_to'];
@@ -943,8 +979,42 @@ class AppStore extends ChangeNotifier {
   Future<void> _saveContactsData() async {
     notifyListeners();
     _scheduleSave();
-    await _syncMutedRooms();
-    await api!.setAccountData(ContactsData.type, data.toJson());
+    try {
+      await _syncMutedRooms();
+    } catch (_) {}
+    await _putAccount(ContactsData.type, () => data.toJson());
+  }
+
+  /// Écritures des données de compte, une à la fois et toujours avec la dernière version : deux
+  /// changements rapides (favori ajouté puis retiré) ne peuvent pas arriver dans le désordre au serveur.
+  /// Hors ligne, rien n'est perdu : la dernière version repart après la synchro suivante.
+  final Map<String, Map<String, dynamic> Function()> _dirtyAccount = {};
+  final Set<String> _writingAccount = {};
+
+  Future<void> _putAccount(String type, Map<String, dynamic> Function() content) async {
+    _dirtyAccount[type] = content;
+    if (_writingAccount.contains(type)) return; // l'écriture en cours renverra la dernière version
+    _writingAccount.add(type);
+    try {
+      while (_dirtyAccount.containsKey(type) && api != null) {
+        final next = _dirtyAccount.remove(type)!;
+        try {
+          await api!.setAccountData(type, next());
+        } catch (_) {
+          _dirtyAccount.putIfAbsent(type, () => next); // réessayé après la prochaine synchro
+          Diag.count('reglages_reessai');
+          break;
+        }
+      }
+    } finally {
+      _writingAccount.remove(type);
+    }
+  }
+
+  Future<void> _retryAccountWrites() async {
+    for (final e in _dirtyAccount.entries.toList()) {
+      await _putAccount(e.key, e.value);
+    }
   }
 
   // ---------- E-mail (Gmail) ----------
@@ -983,8 +1053,10 @@ class AppStore extends ChangeNotifier {
   Future<void> saveSettings() async {
     notifyListeners();
     _scheduleSave();
-    await _syncMutedRooms();
-    await api!.setAccountData(AppSettings.type, settings.toJson());
+    try {
+      await _syncMutedRooms();
+    } catch (_) {}
+    await _putAccount(AppSettings.type, () => settings.toJson());
   }
 
   /// Salons à ne jamais notifier, lus par le service d'arrière-plan : les bloqués (« blockedRooms ») et
@@ -1294,8 +1366,8 @@ class AppStore extends ChangeNotifier {
 
   /// [mentions] : « @Jason » -> identifiant. Envoyées comme de vraies mentions (lien matrix.to +
   /// m.mentions) : WhatsApp et Messenger les reçoivent comme des tags, les SMS comme du texte « @Jason ».
-  Future<void> sendText(RoomInfo room, String text, {String? replyTo, Map<String, String>? mentions}) async {
-    final txn = MatrixApi.txnId();
+  Future<void> sendText(RoomInfo room, String text, {String? replyTo, Map<String, String>? mentions, String? txnId}) async {
+    final txn = txnId ?? MatrixApi.txnId();
     final local = _localEcho(room, text, 'm.text', txn, replyTo: replyTo);
     final used = {
       for (final e in (mentions ?? const <String, String>{}).entries)
@@ -1943,7 +2015,7 @@ class AppStore extends ChangeNotifier {
   Future<void> _saveOutbox() async {
     notifyListeners();
     await _publishOutboxNext();
-    await api!.setAccountData(Outbox.type, outbox.toJson());
+    await _putAccount(Outbox.type, () => outbox.toJson());
   }
 
   /// Heure du prochain message programmé, lue par le service d'arrière-plan : il l'envoie à l'heure
@@ -2083,8 +2155,53 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  /// Invitations reçues et pas encore acceptées. Une passerelle (Messenger, WhatsApp…) qui crée une
+  /// nouvelle conversation invite le compte : si son acceptation automatique côté serveur échoue, la
+  /// conversation n'apparaîtrait jamais. L'appli accepte donc elle-même (serveur privé : seules les
+  /// passerelles et les proches du serveur peuvent inviter).
+  final Set<String> _invites = {};
+  final Map<String, int> _inviteTries = {};
+
+  Future<void> acceptInvites({bool force = false}) async {
+    if (_invites.isEmpty || api == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final id in _invites.toList()) {
+      // un échec (serveur occupé…) : nouvel essai plus tard, de plus en plus espacé
+      final tries = _inviteTries[id] ?? 0;
+      final last = _inviteTries['$id#at'] ?? 0;
+      if (!force && tries > 0 && now - last < 30000 * (1 << tries.clamp(0, 6))) continue;
+      try {
+        await api!.joinRoom(id);
+        _invites.remove(id);
+        _inviteTries.remove(id);
+        _inviteTries.remove('$id#at');
+        Diag.count('invitation_acceptee');
+      } on MatrixException catch (e) {
+        // invitation retirée, salon disparu : rien à faire
+        if (e.status == 403 || e.status == 404) {
+          _invites.remove(id);
+          Diag.count('invitation_perimee');
+        } else {
+          _inviteTries[id] = tries + 1;
+          _inviteTries['$id#at'] = now;
+        }
+      } catch (_) {
+        _inviteTries[id] = tries + 1;
+        _inviteTries['$id#at'] = now;
+      }
+    }
+  }
+
   Future<void> _afterSync() async {
     unawaited(_repairPlaceholders());
+    try {
+      await acceptInvites();
+    } catch (_) {}
+    if (_dirtyAccount.isNotEmpty) {
+      try {
+        await _retryAccountWrites();
+      } catch (_) {}
+    }
     try {
       await _syncMutedRooms();
     } catch (_) {}
@@ -2109,8 +2226,9 @@ class AppStore extends ChangeNotifier {
       outbox.items.removeWhere((x) => due.any((d) => d.id == x.id));
       await _saveOutbox();
       for (final d in due) {
-        final room = rooms[d.roomId];
-        if (room != null) await sendText(room, d.text, replyTo: d.replyTo);
+        // même numéro de transaction que le service de fond : jamais envoyé deux fois par ce téléphone
+        final room = rooms[d.roomId] ?? RoomInfo(d.roomId);
+        await sendText(room, d.text, replyTo: d.replyTo, txnId: 'sched-${d.id}');
       }
     } catch (_) {
     } finally {

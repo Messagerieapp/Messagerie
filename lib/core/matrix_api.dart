@@ -387,6 +387,11 @@ class MatrixApi {
     }
   }
 
+  /// Accepte une invitation (salon créé par une passerelle, un proche…).
+  Future<void> joinRoom(String roomId) async {
+    await _request('POST', '/_matrix/client/v3/join/${_enc(roomId)}', body: {});
+  }
+
   Future<void> leaveAndForget(String roomId) async {
     await _request('POST', '/_matrix/client/v3/rooms/${_enc(roomId)}/leave', body: {});
     try {

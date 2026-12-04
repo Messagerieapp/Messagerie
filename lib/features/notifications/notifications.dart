@@ -836,7 +836,7 @@ class _BackgroundSync extends TaskHandler {
     final since = p.getString('bgSince');
     final filter = jsonEncode({
       'room': {
-        'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker']},
+        'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker', 'org.matrix.msc3381.poll.start']},
         'state': {'lazy_load_members': true, 'types': ['m.room.member', 'm.room.name', 'm.bridge']},
         'ephemeral': {'types': ['m.receipt']},
         'account_data': {'not_types': ['*']},
@@ -860,10 +860,43 @@ class _BackgroundSync extends TaskHandler {
     if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
     final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     blockedRooms = mutedRoomsNow(p, DateTime.now());
+    final accepted = await _acceptInvites(data, hs, token);
     if (since != null) await _clearRead(data);
     if (since != null && !_appInForeground && !await Dnd.active()) await _notify(data, me);
     await p.setString('bgSince', data['next_batch'] as String);
+    // conversation tout juste rejointe : ses messages arrivent à la synchro suivante, faite tout de suite
+    if (accepted > 0 && !_afterInvite) {
+      _afterInvite = true;
+      try {
+        await syncOnce(p, longPoll: false);
+      } finally {
+        _afterInvite = false;
+      }
+    }
     return true;
+  }
+
+  bool _afterInvite = false;
+
+  /// Nouvelle conversation créée par une passerelle (invitation) : acceptée tout de suite, même appli
+  /// fermée, pour que ses messages arrivent et notifient (sinon elle resterait invisible).
+  Future<int> _acceptInvites(Map<String, dynamic> data, String hs, String token) async {
+    final invite = data['rooms']?['invite'];
+    if (invite is! Map) return 0;
+    var ok = 0;
+    for (final id in invite.keys) {
+      try {
+        final r = await _http
+            .post(Uri.parse('$hs/_matrix/client/v3/join/${Uri.encodeComponent('$id')}'),
+                headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'}, body: '{}')
+            .timeout(const Duration(seconds: 20));
+        if (r.statusCode == 200) ok++;
+        Diag.count(r.statusCode == 200 ? 'invitation_acceptee_fond' : 'invitation_echec_fond');
+      } catch (_) {
+        Diag.count('invitation_echec_fond');
+      }
+    }
+    return ok;
   }
 
   /// Conversation lue ailleurs (appli, autre appareil, WhatsApp…) : on retire sa notification.
@@ -956,7 +989,7 @@ class _BackgroundSync extends TaskHandler {
       }
       final events = fresh[entry.key]!;
       final msgs = events.where((e) =>
-          (e['type'] == 'm.room.message' || e['type'] == 'm.sticker') &&
+          (e['type'] == 'm.room.message' || e['type'] == 'm.sticker' || e['type'] == 'org.matrix.msc3381.poll.start') &&
           e['sender'] != me &&
           e['content'] is Map &&
           e['content']['m.relates_to']?['rel_type'] != 'm.replace');
@@ -966,6 +999,7 @@ class _BackgroundSync extends TaskHandler {
           AppStore.cleanName(names[sender] ?? roomName ?? sender.split(':').first.substring(1));
       String textOf(Map e) {
         if (e['type'] == 'm.sticker') return 'Autocollant';
+        if (e['type'] == 'org.matrix.msc3381.poll.start') return '📊 Sondage';
         final content = e['content'] as Map;
         return notifText(content['msgtype']?.toString(), content['body']?.toString() ?? '');
       }
@@ -1007,7 +1041,14 @@ class _BackgroundSync extends TaskHandler {
     if (s.contains('whatsapp')) return 'WhatsApp';
     if (s.contains('gmessages')) return 'SMS';
     if (s.contains('instagram')) return 'Instagram';
-    if (s.contains('meta') || s.contains('facebook')) return 'Messenger';
+    if (s.contains('meta') || s.contains('facebook') || s.contains('messenger')) return 'Messenger';
+    for (final n in const [
+      Network.telegram, Network.signal, Network.discord, Network.slack, Network.bluesky,
+      Network.linkedin, Network.snapchat, Network.tiktok,
+    ]) {
+      if (s.contains(n.name)) return n.label;
+    }
+    if (s.contains('twitter')) return Network.twitter.label;
     return 'Message';
   }
 }

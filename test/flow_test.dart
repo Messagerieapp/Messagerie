@@ -53,6 +53,47 @@ void main() {
     await hs.stop();
   });
 
+  test('invitation d\'une passerelle : acceptée seule, la conversation apparaît', () async {
+    const benoit = '@meta_2002:test.local';
+    hs.invite('!fbnew:test.local', protocol: 'meta', people: {benoit: 'Benoît Test'}, messages: [(benoit, 'Coucou !')]);
+    await until(() => hs.joined.contains('!fbnew:test.local'), 'invitation acceptée');
+    await until(() => s.contacts().any((c) => c.name == 'Benoît Test'), 'conversation visible');
+    final c = s.contacts().firstWhere((c) => c.name == 'Benoît Test');
+    expect(c.rooms.single.timeline.last.body, 'Coucou !');
+  });
+
+  test('invitation : réessayée si le serveur refuse une fois', () async {
+    hs.failJoins = 1;
+    const ana = '@whatsapp_33677777777:test.local';
+    hs.invite('!wanew:test.local', protocol: 'whatsapp', people: {ana: 'Ana Test'}, messages: [(ana, 'Hello')]);
+    await until(() => hs.requests.where((r) => r.contains('/join/')).length == 1, 'premier essai');
+    expect(hs.joined, isEmpty);
+    await s.acceptInvites(force: true);
+    await until(() => s.contacts().any((c) => c.name == 'Ana Test'), 'conversation visible après nouvel essai');
+  });
+
+  test('hors ligne : un favori n\'est jamais perdu, il part à la synchro suivante', () async {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    hs.failAccountWrites = true;
+    await s.toggleFavorite(loic.key); // ne plante pas
+    expect(s.isFavorite(loic.key), true);
+    hs.failAccountWrites = false;
+    hs.push('!grp:test.local', jason, 'On joue à 20h');
+    await until(() => (hs.accountData[ContactsData.type]?['favorites'] as List?)?.contains(loic.key) == true,
+        'favori enregistré sur le serveur');
+  });
+
+  test('deux changements rapides arrivent dans l\'ordre au serveur', () async {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    final a = s.toggleFavorite(loic.key);
+    final b = s.toggleFavorite(loic.key);
+    final c = s.toggleFavorite(loic.key);
+    await Future.wait([a, b, c]);
+    await until(() => hs.accountData[ContactsData.type] != null);
+    expect((hs.accountData[ContactsData.type]!['favorites'] as List).contains(loic.key), true);
+    expect(s.isFavorite(loic.key), true);
+  });
+
   test('mauvais mot de passe refusé', () async {
     final other = AppStore();
     await expectLater(other.login(hs.url, 'moi', 'faux'), throwsA(anything));

@@ -18,6 +18,9 @@ class FakeMatrix {
   final sent = <Map<String, dynamic>>[]; // messages envoyés
   bool failReceipts = false;
   bool failSends = false;
+  bool failAccountWrites = false;
+  final joined = <String>[]; // invitations acceptées par l'appli
+  int failJoins = 0; // nombre de /join refusés avant d'accepter (serveur occupé)
   int _batch = 0;
   final _pending = <Map<String, dynamic>>[];
   Completer<void>? _wake;
@@ -115,6 +118,31 @@ class FakeMatrix {
     _wake = null;
   }
 
+  /// Prochaine synchro : une invitation (salon créé par une passerelle, pas encore rejoint).
+  /// Une fois acceptée, le salon et ses messages arrivent à la synchro suivante.
+  void invite(String roomId,
+      {required String protocol, required Map<String, String> people, List<(String, String)> messages = const []}) {
+    addRoom(roomId, protocol: protocol, people: people, messages: messages, unread: messages.length);
+    _invited[roomId] = rooms.remove(roomId)!;
+    _pending.add({
+      'rooms': {
+        'invite': {
+          roomId: {
+            'invite_state': {
+              'events': [
+                {'type': 'm.room.member', 'state_key': me, 'sender': people.keys.first, 'content': {'membership': 'invite'}}
+              ]
+            }
+          }
+        }
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
+  final _invited = <String, Map<String, dynamic>>{};
+
   Future<void> _handle(HttpRequest req) async {
     final path = req.uri.path;
     requests.add('${req.method} $path');
@@ -140,7 +168,9 @@ class FakeMatrix {
       }
     } else if (path.contains('/account_data/')) {
       final type = Uri.decodeComponent(path.split('/').last);
-      if (req.method == 'PUT') {
+      if (req.method == 'PUT' && failAccountWrites) {
+        status = 502;
+      } else if (req.method == 'PUT') {
         accountData[type] = Map<String, dynamic>.from(jsonDecode(body));
       } else if (accountData[type] != null) {
         out = accountData[type];
@@ -161,6 +191,27 @@ class FakeMatrix {
     } else if (path.contains('/send/')) {
       sent.add({...Map<String, dynamic>.from(jsonDecode(body)), '_path': path});
       out = {'event_id': '\$envoye${DateTime.now().microsecondsSinceEpoch}'};
+    } else if (path.startsWith('/_matrix/client/v3/join/')) {
+      final id = Uri.decodeComponent(path.split('/').last);
+      if (failJoins > 0) {
+        failJoins--;
+        status = 502;
+      } else if (_invited.containsKey(id)) {
+        joined.add(id);
+        final room = _invited.remove(id)!;
+        rooms[id] = room;
+        _pending.add({
+          'rooms': {
+            'join': {id: room}
+          }
+        });
+        _wake?.complete();
+        _wake = null;
+        out = {'room_id': id};
+      } else {
+        status = 404;
+        out = {'errcode': 'M_NOT_FOUND'};
+      }
     } else if (path.endsWith('/messages')) {
       out = {'chunk': [], 'start': 'debut'};
     }
