@@ -16,6 +16,7 @@ import '../settings/settings_page.dart';
 import '../snapchat/snap.dart';
 import 'quick_replies.dart';
 import 'schedule.dart';
+import 'smart_replies.dart';
 
 enum _Panel { none, emoji, gif }
 
@@ -45,6 +46,8 @@ class Composer extends StatefulWidget {
 class ComposerState extends State<Composer> {
   final _text = TextEditingController();
   final focus = FocusNode();
+  static bool get _desktop => const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}
+      .contains(defaultTargetPlatform);
   /// mentions choisies dans ce message : « @Jason » -> identifiant
   final Map<String, String> _mentions = {};
   _Panel _panel = _Panel.none;
@@ -60,7 +63,20 @@ class ComposerState extends State<Composer> {
       setState(() {});
       if (_text.text != store.draftFor(widget.contact.key)) store.setDraft(widget.contact.key, _text.text);
     });
-    focus.addListener(() => setState(() {}));
+    focus.addListener(() {
+      setState(() {});
+      if (focus.hasFocus) _loadSmart();
+    });
+    // sur ordinateur : Entrée envoie, Maj+Entrée va à la ligne
+    focus.onKeyEvent = (node, e) {
+      if (!_desktop || e is! KeyDownEvent) return KeyEventResult.ignored;
+      if (e.logicalKey != LogicalKeyboardKey.enter && e.logicalKey != LogicalKeyboardKey.numpadEnter) {
+        return KeyEventResult.ignored;
+      }
+      if (HardwareKeyboard.instance.isShiftPressed || _text.value.composing.isValid) return KeyEventResult.ignored;
+      if (_text.text.trim().isNotEmpty) _sendText();
+      return KeyEventResult.handled;
+    };
     _recorder.addListener(() => setState(() {}));
     QuickReplies.load().then((_) {
       if (mounted) setState(() {});
@@ -97,6 +113,16 @@ class ComposerState extends State<Composer> {
   }
 
   String? get _replyId => widget.replyTo?.eventId;
+
+  bool _smartLoading = false;
+
+  /// réponses proposées par Claude pour le dernier message reçu (en plus des réponses rapides)
+  Future<void> _loadSmart() async {
+    if (SmartReplies.ready(widget.contact) != null || _smartLoading) return;
+    setState(() => _smartLoading = true);
+    await SmartReplies.fetch(widget.contact);
+    if (mounted) setState(() => _smartLoading = false);
+  }
 
   Future<void> _sendText() async {
     final t = _text.text.trim();
@@ -324,10 +350,39 @@ class ComposerState extends State<Composer> {
               ]),
             ),
           // réponses rapides : champ vide, en un toucher (modifiables avec « Modifier »)
-          if (focus.hasFocus && !hasText && !_recording && _suggestions.isEmpty && reply == null)
+          if (focus.hasFocus && !hasText && !_recording && _suggestions.isEmpty && reply == null) ...[
+            if (!_smartLoading && SmartReplies.ready(widget.contact) == null)
+              Builder(builder: (_) {
+                // nouveau message reçu pendant que le clavier est ouvert
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _loadSmart();
+                });
+                return const SizedBox.shrink();
+              }),
             SizedBox(
               height: 44,
               child: ListView(scrollDirection: Axis.horizontal, children: [
+                if (_smartLoading)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6, top: 4),
+                    child: Chip(
+                        avatar: Icon(Icons.auto_awesome, size: 16),
+                        label: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))),
+                  ),
+                for (final q in SmartReplies.ready(widget.contact) ?? const <String>[])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6, top: 4),
+                    child: ActionChip(
+                      avatar: Icon(Icons.auto_awesome, size: 16, color: color),
+                      label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 260),
+                          child: Text(q, overflow: TextOverflow.ellipsis)),
+                      onPressed: () {
+                        _text.text = q;
+                        _text.selection = TextSelection.collapsed(offset: q.length);
+                      },
+                    ),
+                  ),
                 for (final q in QuickReplies.cache)
                   Padding(
                     padding: const EdgeInsets.only(right: 6, top: 4),
@@ -352,6 +407,7 @@ class ComposerState extends State<Composer> {
                 ),
               ]),
             ),
+          ],
           const SizedBox(height: 4),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             IconButton(

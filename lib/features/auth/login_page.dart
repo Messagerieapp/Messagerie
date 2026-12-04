@@ -26,6 +26,12 @@ class _LoginPageState extends State<LoginPage> {
     super.initState();
     // le dernier serveur utilisé est retenu sur l'appareil (jamais écrit dans le code)
     SharedPreferences.getInstance().then((p) {
+      // l'identifiant du dernier compte est prérempli (jamais le mot de passe)
+      final last = p.getString('lastUser');
+      if (last != null && last.isNotEmpty && _user.text.isEmpty && mounted) {
+        _user.text = last;
+        _pass.clear();
+      }
       final hs = p.getString('hs');
       if (hs != null && hs.isNotEmpty && mounted) {
         setState(() {

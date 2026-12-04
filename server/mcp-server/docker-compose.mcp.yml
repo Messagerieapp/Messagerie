@@ -8,6 +8,10 @@ services:
     restart: unless-stopped
     environment:
       SYNAPSE_URL: http://synapse:8008
+      # réponses suggérées par Claude (/_suggest) : clé dans le .env du serveur, jamais dans git
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SUGGEST_MODEL: ${SUGGEST_MODEL:-claude-opus-5-5}
+      SUGGEST_USERS: ${SUGGEST_USERS:-}
     networks: [default, traefik]
     labels:
       - traefik.enable=true
@@ -17,6 +21,11 @@ services:
       - traefik.http.routers.mu-mcp.tls=true
       - traefik.http.routers.mu-mcp.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.routers.mu-mcp.service=mu-mcp
+      - traefik.http.routers.mu-suggest.rule=Host(`${DOMAIN}`) && Path(`/_suggest`)
+      - traefik.http.routers.mu-suggest.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-suggest.tls=true
+      - traefik.http.routers.mu-suggest.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.mu-suggest.service=mu-mcp
       - traefik.http.services.mu-mcp.loadbalancer.server.port=8090
 
 networks:

@@ -437,10 +437,131 @@ async def prepare_delete_forever(contact: str) -> str:
 # ---------------------------------------------------------------- Application HTTP
 
 
+# ---------------------------------------------------------------- Réponses suggérées par Claude
+# POST /_suggest  (Authorization: Bearer <jeton Matrix de l'appli>)
+# corps : {"name": "Benoit", "messages": [{"me": false, "text": "..."}, ...]}  ->  {"replies": ["...", "...", "..."]}
+# La clé Anthropic reste sur le serveur (variable ANTHROPIC_API_KEY) ; sans elle, 503 et l'appli garde ses réponses rapides.
+
+SUGGEST_MODEL = os.environ.get("SUGGEST_MODEL", "claude-opus-5-5")
+SUGGEST_PER_HOUR = int(os.environ.get("SUGGEST_PER_HOUR", "120"))
+# comptes autorisés, séparés par des virgules (ex. « @louis:messagerie.local ») ; vide = tous les comptes du serveur
+SUGGEST_USERS = {u.strip() for u in os.environ.get("SUGGEST_USERS", "").split(",") if u.strip()}
+_whoami: dict[str, tuple[float, str]] = {}
+_quota: dict[str, list[float]] = {}
+_claude = None
+
+SUGGEST_SYSTEM = (
+    "Tu proposes des réponses courtes qu'une personne pourrait envoyer, dans une messagerie, au dernier message reçu. "
+    "Écris exactement comme elle : même langue, même tutoiement ou vouvoiement, même ton, même longueur habituelle, "
+    "mêmes emojis ou absence d'emojis (inspire-toi de ses propres messages, notés « Moi »). "
+    "Donne 3 réponses vraiment différentes (par exemple : oui, non ou plus tard, une question), chacune en une phrase "
+    "courte, sans guillemets ni signature. N'invente aucun fait précis (heure, lieu, montant) absent de la conversation."
+)
+
+
+async def _matrix_user(token: str) -> str | None:
+    hit = _whoami.get(token)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{SYNAPSE}/_matrix/client/v3/account/whoami", headers={"Authorization": f"Bearer {token}"})
+    if r.status_code != 200:
+        return None
+    user = r.json().get("user_id")
+    _whoami[token] = (time.time() + 600, user)
+    return user
+
+
+async def _suggest(body: dict) -> list[str]:
+    global _claude
+    from anthropic import AsyncAnthropic
+
+    if _claude is None:
+        _claude = AsyncAnthropic()
+    msgs = [m for m in body.get("messages") or [] if isinstance(m, dict) and str(m.get("text", "")).strip()][-30:]
+    name = str(body.get("name") or "le contact")[:80]
+    lines = "\n".join(f"{'Moi' if m.get('me') else name} : {str(m['text'])[:600]}" for m in msgs)
+    kw: dict[str, Any] = {}
+    if not SUGGEST_MODEL.startswith("claude-haiku"):
+        kw = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+    r = await _claude.beta.messages.create(
+        model=SUGGEST_MODEL,
+        max_tokens=2000,
+        system=SUGGEST_SYSTEM,
+        output_config={
+            "effort": "low",
+            "format": {
+                "type": "json_schema",
+                "schema": {
+                    "type": "object",
+                    "properties": {"replies": {"type": "array", "items": {"type": "string"}}},
+                    "required": ["replies"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        messages=[{"role": "user", "content": f"Conversation avec {name} :\n{lines}\n\nPropose mes 3 réponses."}],
+        **kw,
+    )
+    if r.stop_reason == "refusal":
+        return []
+    text = next((b.text for b in r.content if b.type == "text"), "")
+    replies = json.loads(text).get("replies") or []
+    return [str(x).strip() for x in replies if str(x).strip()][:3]
+
+
+async def _suggest_http(scope, receive, send) -> None:
+    async def reply(status: int, data: dict) -> None:
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"cache-control", b"no-store")]})
+        await send({"type": "http.response.body", "body": json.dumps(data, ensure_ascii=False).encode()})
+
+    if scope.get("method") != "POST":
+        await reply(405, {"error": "POST"})
+        return
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        await reply(503, {"error": "not_configured"})
+        return
+    auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode()
+    token = auth[7:] if auth.lower().startswith("bearer ") else ""
+    user = await _matrix_user(token) if token else None
+    if not user:
+        await reply(401, {"error": "unauthorized"})
+        return
+    if SUGGEST_USERS and user not in SUGGEST_USERS:
+        await reply(503, {"error": "not_enabled"})
+        return
+    now = time.time()
+    recent = [t for t in _quota.get(user, []) if t > now - 3600]
+    if len(recent) >= SUGGEST_PER_HOUR:
+        await reply(429, {"error": "quota"})
+        return
+    _quota[user] = recent + [now]
+    raw = b""
+    while True:
+        ev = await receive()
+        raw += ev.get("body", b"")
+        if len(raw) > 200_000:
+            await reply(413, {"error": "too_large"})
+            return
+        if not ev.get("more_body"):
+            break
+    try:
+        replies = await _suggest(json.loads(raw or b"{}"))
+    except Exception as e:  # noqa: BLE001 - l'appli garde ses réponses rapides
+        print("suggest:", type(e).__name__, str(e)[:200], flush=True)
+        await reply(502, {"error": "upstream"})
+        return
+    await reply(200, {"replies": replies})
+
+
 def build_app():
     inner = mcp.streamable_http_app()
 
     async def app(scope, receive, send):
+        if scope["type"] == "http" and scope["path"].rstrip("/") == "/_suggest":
+            await _suggest_http(scope, receive, send)
+            return
         # /mcp/<jeton>[/...]  ->  /mcp, le jeton est gardé pour les appels au serveur Matrix
         if scope["type"] == "http":
             m = re.match(r"^/mcp/([A-Za-z0-9_\-.~]+)/?$", scope["path"])

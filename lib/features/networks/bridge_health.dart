@@ -14,7 +14,11 @@ class BridgeHealth {
   static DateTime _last = DateTime(2000);
 
   static bool _ok(Map l) {
-    final st = (l['state'] as Map?)?['state_event']?.toString() ?? '';
+    final state = l['state'] as Map?;
+    final st = state?['state_event']?.toString() ?? '';
+    // « connecté » mais avec une erreur (ex. Messenger après une révocation de Meta : plus rien n'arrive)
+    final err = state?['error']?.toString() ?? '';
+    if (st == 'CONNECTED' && err.isNotEmpty) return false;
     return st.isEmpty || st == 'CONNECTED' || st == 'CONNECTING' || st == 'BACKFILLING' || st == 'TRANSIENT_DISCONNECT';
   }
 

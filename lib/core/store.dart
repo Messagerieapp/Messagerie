@@ -96,6 +96,7 @@ class AppStore extends ChangeNotifier {
     await p.setString('hs', a.homeserver);
     await p.setString('token', a.accessToken!);
     await p.setString('userId', a.userId!);
+    await p.setString('lastUser', a.userId!.split(':').first.replaceFirst('@', ''));
     if (a.deviceId != null) await p.setString('deviceId', a.deviceId!);
     _startSync();
     notifyListeners();
