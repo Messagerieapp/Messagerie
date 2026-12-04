@@ -42,7 +42,7 @@ final List<SettingsEntry> settingsIndex = [
   SettingsEntry('Couleur de chaque réseau', 'Réglages', Icons.color_lens_outlined,
       ['couleur', 'reseau', 'whatsapp', 'messenger', 'instagram', 'sms'], section: 'Couleur de chaque réseau'),
   SettingsEntry('Mes réseaux', 'Réglages › Messageries', Icons.hub_outlined,
-      ['reseau', 'connecter', 'whatsapp', 'instagram', 'messenger', 'facebook', 'sms', 'telegram', 'signal', 'snapchat', 'discord', 'slack', 'compte'],
+      ['reseau', 'connecter', 'whatsapp', 'instagram', 'messenger', 'facebook', 'sms', 'telegram', 'signal', 'snapchat', 'tiktok', 'discord', 'slack', 'compte'],
       page: () => const NetworksPage()),
   SettingsEntry('E-mail', 'Réglages › Messageries', Icons.mail_outline, ['mail', 'gmail', 'boite', 'imap', 'courriel', 'outlook'],
       page: () => const MailAccountsPage()),

@@ -351,7 +351,7 @@ class Notifications with WidgetsBindingObserver {
       body: group ? '$who : $text' : text,
       roomId: room.id,
       eventId: m.eventId,
-      canReply: net != Network.snapchat,
+      canReply: !net.viaPhone,
       lines: [NotifLine(who: who, key: m.sender, text: text, ts: m.ts)],
       network: net.label,
       groupName: group ? c.name : null,
@@ -953,7 +953,7 @@ class _BackgroundSync extends TaskHandler {
         body: '${group ? '$who : ' : ''}$body${count > 1 ? '  (+${count - 1})' : ''}',
         roomId: entry.key as String,
         eventId: last['event_id'] as String?,
-        canReply: protocol != 'snapchat',
+        canReply: protocol != 'snapchat' && protocol != 'tiktok',
         lines: [
           for (final e in msgs)
             NotifLine(

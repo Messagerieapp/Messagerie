@@ -502,6 +502,7 @@ class AppStore extends ChangeNotifier {
         mine: mine,
         txnId: txn,
         smsToSend: content['fr.louis.sms.pending'] == true,
+        relayPending: content['fr.louis.relay.pending'] == true,
         width: (info['w'] as num?)?.toInt(),
         height: (info['h'] as num?)?.toInt());
   }
@@ -652,6 +653,7 @@ class AppStore extends ChangeNotifier {
     ('bluesky', Network.bluesky),
     ('linkedin', Network.linkedin),
     ('snapchat', Network.snapchat), // salons créés par l'appli à partir des notifications Snapchat
+    ('tiktok', Network.tiktok), // idem pour TikTok
   ];
 
   static bool _isBot(String localpart) =>
@@ -714,7 +716,7 @@ class AppStore extends ChangeNotifier {
     if (name.trim().isEmpty) return sent;
     for (final r in c.rooms.where(isGroup)) {
       final net = networkOf(r);
-      if (net == null || net == Network.sms || net == Network.snapchat) continue;
+      if (net == null || net == Network.sms || net.viaPhone) continue;
       try {
         await api!.setRoomName(r.id, name.trim());
         sent.add(net);
@@ -1962,10 +1964,12 @@ class AppStore extends ChangeNotifier {
   /// Tâches à lancer après chaque synchro (ex. recopier les notifications Snapchat).
   final List<Future<void> Function()> afterSyncHooks = [];
 
-  /// Salon Snapchat d'une conversation (créé au premier message), puis le message y est recopié.
-  Future<void> ingestSnap({required String conversation, required String sender, required String text, required int time}) async {
+  /// Salon Snapchat / TikTok d'une conversation (créé au premier message), puis le message y est recopié.
+  Future<void> ingestSnap(
+      {required String conversation, required String sender, required String text, required int time, String protocol = 'snapchat'}) async {
+    final label = protocol == 'tiktok' ? 'TikTok' : 'Snapchat';
     var room = rooms.values
-        .where((r) => r.bridgeProtocol == 'snapchat' && r.explicitName == conversation)
+        .where((r) => r.bridgeProtocol == protocol && r.explicitName == conversation)
         .firstOrNull;
     String roomId;
     if (room == null) {
@@ -1976,9 +1980,9 @@ class AppStore extends ChangeNotifier {
         'initial_state': [
           {
             'type': 'm.bridge',
-            'state_key': 'fr.louis.snapchat/$conversation',
+            'state_key': 'fr.louis.$protocol/$conversation',
             'content': {
-              'protocol': {'id': 'snapchat', 'displayname': 'Snapchat'},
+              'protocol': {'id': protocol, 'displayname': label},
               'channel': {'id': conversation},
             },
           },
@@ -1986,7 +1990,7 @@ class AppStore extends ChangeNotifier {
       });
       room = rooms.putIfAbsent(roomId, () => RoomInfo(roomId))
         ..explicitName = conversation
-        ..bridgeProtocol = 'snapchat';
+        ..bridgeProtocol = protocol;
     } else {
       roomId = room.id;
     }
@@ -1998,11 +2002,16 @@ class AppStore extends ChangeNotifier {
     });
   }
 
-  /// Ma réponse Snapchat (partie par la notification du téléphone) : gardée dans l'historique.
-  Future<void> recordSnapReply(RoomInfo room, String text) async {
+  /// Ma réponse Snapchat / TikTok (partie par la notification du téléphone) : gardée dans l'historique.
+  /// [viaPhone] : écrite sur le PC ou le web, le téléphone l'enverra à sa prochaine synchro.
+  Future<void> recordSnapReply(RoomInfo room, String text, {bool viaPhone = false}) async {
     final txn = MatrixApi.txnId();
     final local = _localEcho(room, text, 'm.text', txn);
-    await _sendWithEcho(room, local, () async => {'msgtype': 'm.text', 'body': text});
+    await _sendWithEcho(room, local, () async => {
+          'msgtype': 'm.text',
+          'body': text,
+          if (viaPhone) 'fr.louis.relay.pending': true,
+        });
   }
 
   bool _placeholdersRepaired = false;
