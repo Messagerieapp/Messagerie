@@ -188,7 +188,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           if (e.page != null) {
                             _push(e.page!());
                           } else {
-                            setState(() => _search.clear());
+                            if (mounted) setState(() => _search.clear());
                             FocusScope.of(context).unfocus();
                             _goToSection(e.section!);
                           }
@@ -206,7 +206,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       myName.isEmpty ? '' : myName[0].toUpperCase() + myName.substring(1),
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                     ),
-                    subtitle: Text(store.api?.homeserver.replaceFirst('https://', '') ?? ''),
+                    subtitle: Text('Identifiant : ${(store.myUserId ?? '').split(':').first.replaceFirst('@', '')}'),
                   ),
                 ],
               ),

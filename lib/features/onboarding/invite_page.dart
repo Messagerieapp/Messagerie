@@ -31,9 +31,9 @@ class _InvitePageState extends State<InvitePage> {
     });
     try {
       final t = await store.api!.createInvite();
-      setState(() => _invite = Invite(store.api!.homeserver, t, gifKey: store.settings.gifApiKey));
+      if (mounted) setState(() => _invite = Invite(store.api!.homeserver, t, gifKey: store.settings.gifApiKey));
     } catch (e) {
-      setState(() => _error = e.toString().contains('M_FORBIDDEN')
+      if (mounted) setState(() => _error = e.toString().contains('M_FORBIDDEN')
           ? 'Seul le compte administrateur peut inviter quelqu\'un.'
           : 'Impossible de créer l\'invitation. Vérifie ta connexion.');
     }

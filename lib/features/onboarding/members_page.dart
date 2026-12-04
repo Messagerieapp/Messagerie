@@ -34,9 +34,9 @@ class _MembersPageState extends State<MembersPage> {
         return !RegExp(r'^(whatsapp|gmessages|meta|facebook|instagram|signal|telegram)').hasMatch(local) &&
             !local.endsWith('bot');
       }).toList();
-      setState(() => _users = people);
+      if (mounted) setState(() => _users = people);
     } catch (e) {
-      setState(() => _error = 'Liste indisponible (réservé au compte administrateur).');
+      if (mounted) setState(() => _error = 'Liste indisponible (réservé au compte administrateur).');
     }
   }
 

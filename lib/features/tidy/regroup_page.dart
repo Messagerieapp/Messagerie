@@ -40,7 +40,7 @@ class _RegroupPageState extends State<RegroupPage> {
       if (mounted) toast(context, 'Regroupement impossible, réessaie une fois connecté');
     }
     if (mounted) {
-      setState(() => _busy = false);
+      if (mounted) setState(() => _busy = false);
       _refresh();
     }
   }

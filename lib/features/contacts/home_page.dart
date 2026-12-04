@@ -164,7 +164,7 @@ class _HomePageState extends State<HomePage> {
       if (t != null) await store.setTags(c.key, t);
     }
     if (v == 'pick' && mounted) {
-      setState(() {
+      if (mounted) setState(() {
         _picking = true;
         _picked.add(c.key);
       });
@@ -173,7 +173,7 @@ class _HomePageState extends State<HomePage> {
 
   void _open(String key) {
     if (_wide) {
-      setState(() => _selected = key);
+      if (mounted) setState(() => _selected = key);
     } else {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: key)));
     }
@@ -213,7 +213,7 @@ class _HomePageState extends State<HomePage> {
       'script' => r.script,
       _ => r.weird,
     };
-    setState(() => _picked.addAll(items.map((i) => i.contact.key)));
+    if (mounted) setState(() => _picked.addAll(items.map((i) => i.contact.key)));
     if (items.isEmpty) toast(context, 'Aucune conversation dans cette catégorie');
   }
 

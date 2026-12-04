@@ -51,7 +51,7 @@ class _DndTileState extends State<DndTile> {
     super.initState();
     Dnd.load().then((v) {
       if (mounted) {
-        setState(() {
+        if (mounted) setState(() {
           _on = v.$1;
           _start = v.$2;
           _end = v.$3;
@@ -71,7 +71,7 @@ class _DndTileState extends State<DndTile> {
       builder: (ctx, child) => MediaQuery(data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true), child: child!),
     );
     if (t == null) return;
-    setState(() => start ? _start = t.hour * 60 + t.minute : _end = t.hour * 60 + t.minute);
+    if (mounted) setState(() => start ? _start = t.hour * 60 + t.minute : _end = t.hour * 60 + t.minute);
     await _save();
   }
 

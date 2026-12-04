@@ -159,17 +159,17 @@ class _VoicePlayerState extends State<VoicePlayer> {
         _player = p;
       } catch (_) {
         if (mounted) toast(context, 'Impossible de lire ce message vocal');
-        setState(() => _loading = false);
+        if (mounted) setState(() => _loading = false);
         return;
       }
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
     if (_playing) {
       await _player!.pause();
     } else {
       await _player!.resume();
     }
-    setState(() => _playing = !_playing);
+    if (mounted) setState(() => _playing = !_playing);
   }
 
   double _speed = 1;
@@ -182,7 +182,7 @@ class _VoicePlayerState extends State<VoicePlayer> {
     if (_player == null || _totalMs == 0) return;
     final ms = (fraction.clamp(0.0, 1.0) * _totalMs).round();
     await _player!.seek(Duration(milliseconds: ms));
-    setState(() => _pos = Duration(milliseconds: ms));
+    if (mounted) setState(() => _pos = Duration(milliseconds: ms));
   }
 
   Future<void> _cycleSpeed() async {
@@ -218,7 +218,7 @@ class _VoicePlayerState extends State<VoicePlayer> {
                 onHorizontalDragUpdate: (d) => setState(() => _dragFraction = frac(d.localPosition)),
                 onHorizontalDragEnd: (_) {
                   final f = _dragFraction;
-                  setState(() => _dragFraction = null);
+                  if (mounted) setState(() => _dragFraction = null);
                   if (f != null) _seekTo(f);
                 },
                 child: SizedBox(

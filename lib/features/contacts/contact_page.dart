@@ -48,7 +48,7 @@ class _ContactPageState extends State<ContactPage> {
       _card[e.key] = e.value.text.trim();
     }
     await store.saveCard(contactKey, _card);
-    setState(() => _editing = false);
+    if (mounted) setState(() => _editing = false);
   }
 
   /// E-mails échangés avec ce contact (Gmail relié), sinon l'appli e-mail du téléphone.
@@ -100,7 +100,7 @@ class _ContactPageState extends State<ContactPage> {
       other[field] = store.cardList(owner.key, field).where((x) => ContactsData.cardValueKey(field, x['v']) != k).toList();
       await store.saveCard(owner.key, other);
     }
-    setState(() => _card[field] = [...list, {'v': v.trim()}]);
+    if (mounted) setState(() => _card[field] = [...list, {'v': v.trim()}]);
   }
 
   @override
@@ -185,7 +185,7 @@ class _ContactPageState extends State<ContactPage> {
                     onPro: !store.proSplit ? null : (v) {
                       phones[i]['pro'] = v;
                       if (_editing) {
-                        setState(() => _card['phones'] = phones);
+                        if (mounted) setState(() => _card['phones'] = phones);
                       } else {
                         store.saveCard(c.key, {...store.cardOf(c.key), 'phones': phones});
                       }
@@ -213,7 +213,7 @@ class _ContactPageState extends State<ContactPage> {
                     onPro: !store.proSplit ? null : (v) {
                       emails[i]['pro'] = v;
                       if (_editing) {
-                        setState(() => _card['emails'] = emails);
+                        if (mounted) setState(() => _card['emails'] = emails);
                       } else {
                         store.saveCard(c.key, {...store.cardOf(c.key), 'emails': emails});
                       }

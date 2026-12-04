@@ -104,7 +104,7 @@ class ComposerState extends State<Composer> {
   }
 
   void _toggle(_Panel p) {
-    setState(() => _panel = _panel == p ? _Panel.none : p);
+    if (mounted) setState(() => _panel = _panel == p ? _Panel.none : p);
     if (_panel == _Panel.none) {
       focus.requestFocus();
     } else {

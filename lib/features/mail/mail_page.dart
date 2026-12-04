@@ -131,9 +131,9 @@ class _MailPageState extends State<MailPage> {
     setState(_picked.clear);
     final ok = await mailAct(context, mails, action);
     if (ok && (action == 'trash' || action == 'archive') && mounted) {
-      setState(() => _items?.removeWhere(mails.contains));
+      if (mounted) setState(() => _items?.removeWhere(mails.contains));
     } else if (mounted) {
-      setState(() {});
+      if (mounted) setState(() {});
     }
   }
   bool _ready = false;
@@ -189,7 +189,7 @@ class _MailPageState extends State<MailPage> {
     }));
     if (!mounted) return;
     final items = [for (final r in results) ...r]..sort((x, y) => y.date.compareTo(x.date));
-    setState(() {
+    if (mounted) setState(() {
       _items = items;
       // « tout marche sauf X » : on affiche ce qui a répondu, et on dit ce qui manque
       _error = failed.isEmpty
@@ -213,7 +213,7 @@ class _MailPageState extends State<MailPage> {
       body = const Center(child: CircularProgressIndicator());
     } else if (_account() == null) {
       body = MailSetup(onDone: () {
-        setState(() {});
+        if (mounted) setState(() {});
         _load();
       });
     } else {
@@ -228,7 +228,7 @@ class _MailPageState extends State<MailPage> {
               onChanged: _typed,
               textInputAction: TextInputAction.search,
               onSubmitted: (_) {
-                setState(() => _items = null);
+                if (mounted) setState(() => _items = null);
                 _load();
               },
               decoration: InputDecoration(
@@ -287,7 +287,7 @@ class _MailPageState extends State<MailPage> {
                 .push(MaterialPageRoute(builder: (_) => const MailAccountsPage()))
                 .then((_) {
               if (mounted) {
-                setState(() => _items = null);
+                if (mounted) setState(() => _items = null);
                 _load();
               }
             }),
@@ -368,7 +368,7 @@ class _MailSetupState extends State<MailSetup> {
       widget.onDone();
     } catch (_) {
       if (mounted) {
-        setState(() => _error = _preset?.appPasswordUrl != null
+        if (mounted) setState(() => _error = _preset?.appPasswordUrl != null
             ? 'Connexion refusée. Vérifie l\'adresse et recopie le code d\'application.'
             : 'Connexion refusée. Vérifie l\'adresse et le mot de passe.');
       }
@@ -780,7 +780,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
         final bytes = await f.xFile.readAsBytes();
         _files.add(MailAttachment(f.name, bytes, f.xFile.mimeType ?? 'application/octet-stream'));
       }
-      setState(() {});
+      if (mounted) setState(() {});
     } catch (_) {
       if (mounted) toast(context, 'Impossible de joindre ce fichier');
     }
@@ -802,7 +802,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
       Navigator.pop(context);
     } catch (_) {
       if (mounted) {
-        setState(() => _sending = false);
+        if (mounted) setState(() => _sending = false);
         toast(context, 'Envoi impossible, réessaie dans un instant');
       }
     }

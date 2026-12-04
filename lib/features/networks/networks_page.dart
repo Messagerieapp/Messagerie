@@ -344,11 +344,11 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
       final r = await store.api!.bridge(b.id, 'GET', '/v3/login/flows');
       final flows = List<Map<String, dynamic>>.from(r['flows'] ?? const []);
       flows.sort((x, y) => _score(y['id']).compareTo(_score(x['id'])));
-      setState(() => _flows = flows);
+      if (mounted) setState(() => _flows = flows);
       // moins de clics : on lance directement la méthode la plus simple (« Autre méthode » reste possible)
       if (flows.isNotEmpty && !_chooseManually) _start(flows.first);
     } catch (e) {
-      setState(() => _error = 'Impossible de joindre ${b.label} sur ton serveur.');
+      if (mounted) setState(() => _error = 'Impossible de joindre ${b.label} sur ton serveur.');
     }
   }
 
@@ -413,7 +413,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
 
   void _fail(Object e) {
     final s = e.toString();
-    setState(() {
+    if (mounted) setState(() {
       _busy = false;
       _error = s.contains('Timeout') || s.contains('timed out')
           ? 'Trop long : recommence.'
@@ -427,7 +427,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
       if (mounted) Navigator.pop(context, true);
       return;
     }
-    setState(() {
+    if (mounted) setState(() {
       _step = r;
       _busy = false;
     });
@@ -473,7 +473,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
               const SizedBox(height: 8),
               OutlinedButton(
                   onPressed: () {
-                    setState(() {
+                    if (mounted) setState(() {
                       _step = null;
                       _error = null;
                       _chooseManually = true;

@@ -93,7 +93,7 @@ class _VoiceTranscriptState extends State<VoiceTranscript> {
       if (mounted) setState(() => _text = t);
     } catch (e) {
       if (mounted) {
-        setState(() => _error = '$e'.contains('model')
+        if (mounted) setState(() => _error = '$e'.contains('model')
             ? 'Préparation du modèle vocal impossible, réessaie en Wi-Fi'
             : 'Transcription impossible');
       }

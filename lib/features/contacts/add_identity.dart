@@ -296,7 +296,7 @@ class _MetaSearchDialogState extends State<_MetaSearchDialog> {
       _info = '${_net == 'meta' ? 'Messenger' : 'Instagram'} n\'est pas connecté, ou la recherche est indisponible. Vérifie dans Réglages → Mes réseaux.';
     }
     if (mounted) {
-      setState(() {
+      if (mounted) setState(() {
         _busy = false;
         _results = out;
       });
@@ -320,7 +320,7 @@ class _MetaSearchDialogState extends State<_MetaSearchDialog> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() {
+        if (mounted) setState(() {
           _busy = false;
           _info = 'La conversation n\'a pas pu être ouverte. Réessaie dans un instant.';
         });

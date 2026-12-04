@@ -184,7 +184,7 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
       unawaited(_journal());
     }
     if (mounted) {
-      setState(() {
+      if (mounted) setState(() {
         _u = u;
         _auto = auto;
       });
@@ -213,7 +213,7 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
     }
     if (_auto == true && _stage == 0) {
       // « Installer maintenant » : téléchargement puis installation sans attendre ; l'appli se ferme un instant
-      setState(() => _stage = 1);
+      if (mounted) setState(() => _stage = 1);
       try {
         await _ch.invokeMethod('autoUpdateInstallNow');
       } catch (_) {}

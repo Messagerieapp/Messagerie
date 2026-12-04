@@ -12,6 +12,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/app.dart';
 import 'package:messagerie/features/chat/conversation.dart';
 import 'package:messagerie/features/notifications/notifications.dart';
+import 'package:messagerie/features/ai/ai_access_page.dart';
+import 'package:messagerie/features/chat/quick_replies.dart';
+import 'package:messagerie/features/contacts/blocked_page.dart';
+import 'package:messagerie/features/contacts/contact_page.dart';
+import 'package:messagerie/features/contacts/tags.dart';
+import 'package:messagerie/features/contacts/trash_page.dart';
+import 'package:messagerie/features/help/guide_page.dart';
+import 'package:messagerie/features/networks/networks_page.dart';
+import 'package:messagerie/features/onboarding/invite_page.dart';
+import 'package:messagerie/features/onboarding/members_page.dart';
+import 'package:messagerie/features/search/search_page.dart';
+import 'package:messagerie/features/settings/my_apps_page.dart';
+import 'package:messagerie/features/settings/permissions_page.dart';
+import 'package:messagerie/features/settings/settings_page.dart';
+import 'package:messagerie/features/tidy/tidy_page.dart';
+import 'package:messagerie/features/update/release_notes.dart';
 import 'package:messagerie/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -102,6 +118,38 @@ void main() {
             builder: (_) => ConversationView(contactKey: loicKey, onKeyChanged: (_) {}, standalone: true)));
         await tester.pump(const Duration(seconds: 1));
         await shot(tester, '${label}_conversation');
+
+        // toutes les autres pages, une par une
+        final pages = <String, Widget Function()>{
+          'reglages': () => const SettingsPage(),
+          'reseaux': () => const NetworksPage(),
+          'fiche_contact': () => ContactPage(contactKey: loicKey, onKeyChanged: (_) {}),
+          'mes_applis': () => const MyAppsPage(),
+          'etiquettes': () => const TagsPage(),
+          'corbeille': () => TrashPage(onOpen: (_) {}),
+          'bloques': () => const BlockedPage(),
+          'notes_version': () => const ReleaseNotesPage(),
+          'reponses_rapides': () => const QuickRepliesPage(),
+          'guide': () => const GuidePage(),
+          'recherche': () => SearchPage(onOpen: (_) {}),
+          'connexion_ia': () => const AiAccessPage(),
+          'ranger': () => const TidyPage(),
+          'membres': () => const MembersPage(),
+          'inviter': () => const InvitePage(),
+          'autorisations': () => const PermissionsPage(),
+        };
+        for (final e in pages.entries) {
+          appNavigatorKey.currentState!.popUntil((r) => r.isFirst);
+          await tester.pump(const Duration(milliseconds: 400));
+          try {
+            appNavigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => e.value()));
+            await tester.pump(const Duration(seconds: 1));
+            await shot(tester, '${label}_${e.key}');
+          } catch (err) {
+            // ignore: avoid_print
+            print('PAGE ${e.key} : $err');
+          }
+        }
 
         await tester.runAsync(() async {
           await store.logout();

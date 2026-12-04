@@ -356,7 +356,7 @@ class _TidyPageState extends State<TidyPage> {
                     ? null
                     : () async {
                         await store.dismissAll(_phoneSel.map((id) => 'tidy:phone:$id'));
-                        setState(_phoneSel.clear);
+                        if (mounted) setState(_phoneSel.clear);
                       },
                 child: Text('Garder (${_phoneSel.length})'),
               ),

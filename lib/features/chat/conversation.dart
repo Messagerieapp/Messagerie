@@ -172,7 +172,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   }
 
   void _reply(Msg m) {
-    setState(() {
+    if (mounted) setState(() {
       _replyTo = m;
       _sendRoomId = m.roomId; // la réponse part sur le même réseau
     });
@@ -337,7 +337,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
             onDragEntered: (_) => setState(() => _dragging = true),
             onDragExited: (_) => setState(() => _dragging = false),
             onDragDone: (d) {
-              setState(() => _dragging = false);
+              if (mounted) setState(() => _dragging = false);
               _sendDropped(d.files, sendRoom);
             },
             child: Stack(children: [

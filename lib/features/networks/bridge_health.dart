@@ -61,7 +61,7 @@ class _BridgeHealthBannerState extends State<BridgeHealthBanner> with WidgetsBin
     SharedPreferences.getInstance().then((p) {
       final until = p.getInt('bridgeBannerHiddenUntil') ?? 0;
       if (DateTime.now().millisecondsSinceEpoch < until && mounted) {
-        setState(() => _hidden = (p.getStringList('bridgeBannerHidden') ?? const []).toSet());
+        if (mounted) setState(() => _hidden = (p.getStringList('bridgeBannerHidden') ?? const []).toSet());
       }
     });
     Future.delayed(const Duration(seconds: 5), BridgeHealth.check);

@@ -30,9 +30,9 @@ class _AiAccessPageState extends State<AiAccessPage> {
   Future<void> _refresh() async {
     try {
       final d = await store.api!.devices();
-      setState(() => _devices = d.where((x) => (x['display_name'] ?? '').toString().startsWith('Accès IA')).toList());
+      if (mounted) setState(() => _devices = d.where((x) => (x['display_name'] ?? '').toString().startsWith('Accès IA')).toList());
     } catch (_) {
-      setState(() => _devices = []);
+      if (mounted) setState(() => _devices = []);
     }
   }
 
@@ -60,11 +60,11 @@ class _AiAccessPageState extends State<AiAccessPage> {
   Future<void> _create() async {
     final pass = await _askPassword('Créer un accès pour l\'IA');
     if (pass == null || pass.isEmpty) return;
-    setState(() => _busy = true);
+    if (mounted) setState(() => _busy = true);
     try {
       final a = MatrixApi(store.api!.homeserver);
       await a.login(store.myUserId!.split(':').first.substring(1), pass, deviceName: _aiDeviceName);
-      setState(() => _newUrl = '${store.api!.homeserver}/mcp/${a.accessToken}');
+      if (mounted) setState(() => _newUrl = '${store.api!.homeserver}/mcp/${a.accessToken}');
       await _refresh();
     } catch (e) {
       if (mounted) toast(context, 'Mot de passe incorrect ou serveur injoignable');
@@ -78,7 +78,7 @@ class _AiAccessPageState extends State<AiAccessPage> {
     if (pass == null || pass.isEmpty) return;
     try {
       await store.api!.deleteDevice(d['device_id'], pass);
-      setState(() => _newUrl = null);
+      if (mounted) setState(() => _newUrl = null);
       await _refresh();
       if (mounted) toast(context, 'Accès coupé : l\'IA ne peut plus rien lire');
     } catch (_) {

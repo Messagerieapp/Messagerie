@@ -55,7 +55,7 @@ class _QuickRepliesPageState extends State<QuickRepliesPage> {
     );
     final t = v?.trim() ?? '';
     if (t.isEmpty) return;
-    setState(() => i == null ? _l.add(t) : _l[i] = t);
+    if (mounted) setState(() => i == null ? _l.add(t) : _l[i] = t);
     await _save();
   }
 
@@ -82,7 +82,7 @@ class _QuickRepliesPageState extends State<QuickRepliesPage> {
           child: ReorderableListView(
             padding: const EdgeInsets.only(bottom: 96),
             onReorder: (a, b) {
-              setState(() {
+              if (mounted) setState(() {
                 if (b > a) b--;
                 _l.insert(b, _l.removeAt(a));
               });
@@ -99,7 +99,7 @@ class _QuickRepliesPageState extends State<QuickRepliesPage> {
                     tooltip: 'Supprimer',
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () {
-                      setState(() => _l.removeAt(i));
+                      if (mounted) setState(() => _l.removeAt(i));
                       _save();
                     },
                   ),

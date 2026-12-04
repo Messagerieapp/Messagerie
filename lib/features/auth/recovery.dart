@@ -92,7 +92,7 @@ class _RecoveryEmailPageState extends State<RecoveryEmailPage> {
         Navigator.pop(context);
         return;
       }
-      setState(() {
+      if (mounted) setState(() {
         _sid = null;
         _secret = MatrixApi.clientSecret();
         _attempt = 1;
@@ -100,7 +100,7 @@ class _RecoveryEmailPageState extends State<RecoveryEmailPage> {
       });
       _reload();
     } catch (e) {
-      setState(() => _error = _explain(e));
+      if (mounted) setState(() => _error = _explain(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -243,7 +243,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       toast(context, 'Mot de passe changé. Tu peux te connecter.');
       Navigator.pop(context);
     } catch (e) {
-      setState(() => _error = _explain(e));
+      if (mounted) setState(() => _error = _explain(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
