@@ -7,6 +7,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+
+## 2.9.54
+- PC : fermer la fenêtre range Messagerie près de l'horloge (clic droit sur l'icône → Quitter). Elle quitte la barre des tâches.
+- PC et web : glisse une photo ou un fichier dans une conversation pour l'envoyer.
 ## 2.9.53
 - Une réponse affiche maintenant qui répond, au-dessus du message cité.
 - « Demander à Claude » s'affiche tout de suite, sans roue qui tourne.

@@ -4,11 +4,13 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_windows
+  desktop_drop
   emoji_picker_flutter
   file_selector_windows
   flutter_inappwebview_windows
   record_windows
   screen_retriever_windows
+  tray_manager
   url_launcher_windows
   window_manager
 )

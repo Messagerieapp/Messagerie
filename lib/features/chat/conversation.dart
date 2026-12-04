@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'sender_colors.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -179,6 +180,39 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   }
 
   /// Résumé d'un groupe : les derniers messages partent, en un toucher, dans l'appli Claude.
+  bool _dragging = false;
+
+  static const _mimes = {
+    'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'gif': 'image/gif', 'webp': 'image/webp',
+    'heic': 'image/heic', 'bmp': 'image/bmp', 'pdf': 'application/pdf', 'mp4': 'video/mp4', 'mov': 'video/quicktime',
+    'mp3': 'audio/mpeg', 'm4a': 'audio/mp4', 'ogg': 'audio/ogg', 'txt': 'text/plain', 'zip': 'application/zip',
+    'doc': 'application/msword', 'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xls': 'application/vnd.ms-excel', 'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'csv': 'text/csv',
+  };
+
+  Future<void> _sendDropped(List<DropItem> files, RoomInfo room) async {
+    final replyTo = _replyTo?.eventId;
+    if (_replyTo != null) setState(() => _replyTo = null);
+    for (final f in files) {
+      try {
+        if (f is DropItemDirectory) continue;
+        final name = f.name;
+        final bytes = await f.readAsBytes();
+        if (bytes.isEmpty) continue;
+        final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+        final String mime = _mimes[ext] ?? f.mimeType ?? 'application/octet-stream';
+        if (mime.startsWith('image/') && mime != 'image/heic') {
+          await store.sendImage(room, bytes, mime, name, replyTo: replyTo);
+        } else {
+          await store.sendFile(room, bytes, mime, name, replyTo: replyTo);
+        }
+      } catch (_) {
+        if (mounted) toast(context, 'Impossible d\'envoyer ce fichier (un dossier ?)');
+      }
+    }
+  }
+
   Future<void> _summarize(Contact c) async {
     String hm(int ts) {
       final d = DateTime.fromMillisecondsSinceEpoch(ts);
@@ -298,7 +332,16 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
               ),
             ],
           ),
-          body: Column(children: [
+          // PC et web : glisser une photo ou un fichier depuis l'explorateur pour l'envoyer
+          body: DropTarget(
+            onDragEntered: (_) => setState(() => _dragging = true),
+            onDragExited: (_) => setState(() => _dragging = false),
+            onDragDone: (d) {
+              setState(() => _dragging = false);
+              _sendDropped(d.files, sendRoom);
+            },
+            child: Stack(children: [
+          Column(children: [
             Expanded(
               child: ListView.builder(
                 controller: _scroll,
@@ -396,6 +439,24 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
               roomLabel: (r) => _roomLabel(c, r),
             ),
           ]),
+          if (_dragging)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  margin: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Theme.of(context).colorScheme.primary, width: 2),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text('Dépose ici pour envoyer à ${c.name}',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ),
+            ]),
+          ),
         );
       },
     );

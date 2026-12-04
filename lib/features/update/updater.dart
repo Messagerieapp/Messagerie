@@ -42,6 +42,13 @@ class Updater {
       if (v != null && _newer(v, current)) return (version: v, url: '$hs/app/Messagerie.apk');
       if (v != null) return null;
     }
+    // PC Windows : l'installateur est publié sur le serveur à côté de l'APK
+    if (Platform.isWindows) {
+      final v = await serverVersion();
+      final hs = (store.api?.homeserver ?? '').replaceAll(RegExp(r'/+$'), '');
+      if (v != null && _newer(v, current)) return (version: v, url: '$hs/app/Messagerie-Installation.exe');
+      if (v != null) return null;
+    }
     try {
       final r = await http.get(Uri.parse(_latest), headers: {'Accept': 'application/vnd.github+json'}).timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) return null;

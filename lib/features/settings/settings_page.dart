@@ -675,7 +675,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 const Padding(
                   padding: EdgeInsets.fromLTRB(32, 8, 32, 0),
                   child: Text(
-                    'Fermer la fenêtre garde Messagerie dans la barre des tâches pour recevoir tes notifications.',
+                    'Fermer la fenêtre range Messagerie près de l\'horloge (icône en bas à droite) pour recevoir tes notifications. Clic droit sur l\'icône : Quitter.',
                     style: TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                 ),
