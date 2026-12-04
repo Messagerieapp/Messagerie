@@ -92,6 +92,10 @@ class UpdateDone : android.content.BroadcastReceiver() {
         if (intent.action != android.content.Intent.ACTION_MY_PACKAGE_REPLACED) return
         val flutter = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         if (flutter.getString("flutter.token", null) == null) return
+        // « Ok Claude » activé : l'écoute reprend tout de suite après la mise à jour (sinon une notification le dit)
+        if (WakeWordService.enabled(ctx)) {
+            try { WakeWordService.start(ctx) } catch (_: Throwable) {}
+        }
         val pending = goAsync()
         Thread {
             try { PushWake.run(ctx) } catch (_: Throwable) {}

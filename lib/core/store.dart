@@ -107,6 +107,12 @@ class AppStore extends ChangeNotifier {
     await api?.logout();
     final p = await SharedPreferences.getInstance();
     await p.remove('token');
+    // rien du compte ne reste sur le téléphone : brouillons, widget, envois en attente
+    for (final k in const ['drafts', 'widgetData', 'outboxNext', 'outboxFailed', 'bgSince', 'transcripts']) {
+      await p.remove(k);
+    }
+    drafts.clear();
+    pendingReceipts.clear();
     await LocalCache.clear();
     api = null;
     rooms.clear();

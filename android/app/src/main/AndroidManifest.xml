@@ -87,6 +87,12 @@
         <receiver android:name=".UpdateResult" android:exported="false" />
         <receiver android:name=".UpdateNight" android:exported="false" />
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <!-- « Me le rappeler » : rappels reposés après un redémarrage du téléphone -->
+        <receiver android:name=".RemindersAfterBoot" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".HomeWidget" android:label="Messagerie" android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

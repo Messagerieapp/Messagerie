@@ -42,6 +42,8 @@ class Transcripts {
     await f.writeAsBytes(bytes);
     try {
       final text = (await _ch.invokeMethod<String>('transcribe', {'path': f.path}))?.trim() ?? '';
+      // un résultat vide (bruit, ou modèle pas prêt) n'est pas gardé : on pourra réessayer
+      if (text.isEmpty) return text;
       final m = await _load();
       m[msg.eventId] = text;
       // au plus 300 textes gardés

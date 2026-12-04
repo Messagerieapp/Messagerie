@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import org.json.JSONObject
 
 /** « Me le rappeler » : une alarme du téléphone, puis une notification à l'heure choisie (appli fermée aussi). */
 object Reminder {
@@ -21,13 +22,36 @@ object Reminder {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+    // Android efface les alarmes au redémarrage : on les garde ici pour les reposer (RemindersAfterBoot)
+    private fun saved(ctx: Context) = ctx.getSharedPreferences("rappels", Context.MODE_PRIVATE)
+
     fun set(ctx: Context, id: Int, at: Long, title: String, body: String) {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi(ctx, id, title, body))
+        try {
+            saved(ctx).edit().putString(id.toString(),
+                JSONObject().put("at", at).put("title", title).put("body", body).toString()).apply()
+        } catch (_: Throwable) {}
     }
 
     fun cancel(ctx: Context, id: Int) {
         ctx.getSystemService(AlarmManager::class.java)?.cancel(pi(ctx, id))
+        forget(ctx, id)
+    }
+
+    fun forget(ctx: Context, id: Int) {
+        try { saved(ctx).edit().remove(id.toString()).apply() } catch (_: Throwable) {}
+    }
+
+    /** Après un redémarrage : chaque rappel est reposé (un rappel déjà passé s'affiche tout de suite). */
+    fun restoreAll(ctx: Context) {
+        for ((k, v) in saved(ctx).all) {
+            try {
+                val j = JSONObject(v as String)
+                val at = maxOf(j.getLong("at"), System.currentTimeMillis() + 5_000)
+                set(ctx, k.toInt(), at, j.optString("title", "Rappel"), j.optString("body", ""))
+            } catch (_: Throwable) {}
+        }
     }
 
     fun show(ctx: Context, id: Int, title: String, body: String) {
@@ -50,8 +74,18 @@ object Reminder {
     }
 }
 
+class RemindersAfterBoot : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        Reminder.restoreAll(ctx)
+        // la vérification des mises à jour de la nuit (alarme effacée elle aussi par le redémarrage)
+        try { AutoUpdate.scheduleNight(ctx) } catch (_: Throwable) {}
+    }
+}
+
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        Reminder.forget(ctx, intent.getIntExtra("id", 0))
         Reminder.show(
             ctx,
             intent.getIntExtra("id", 0),

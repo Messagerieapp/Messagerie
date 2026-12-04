@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/features/mail/mail_models.dart';
 
-MailItem m(int uid, String subject, {int? thread, int day = 1}) => MailItem(
-    uid: uid, fromName: 'x', fromEmail: 'x@y.z', subject: subject, date: DateTime(2026, 12, day), seen: true, thread: thread);
+MailItem m(int uid, String subject, {int? thread, int day = 1, String from = 'x@y.z'}) => MailItem(
+    uid: uid, fromName: 'x', fromEmail: from, subject: subject, date: DateTime(2026, 12, day), seen: true, thread: thread);
 
 void main() {
   test('sujets Re/TR et numéros changeants : une seule conversation', () {
@@ -23,5 +23,25 @@ void main() {
     final t = groupMailThreads([m(1, 'Bonjour', thread: 9), m(2, 'Autre sujet', thread: 9, day: 2)]);
     expect(t.length, 1);
     expect(t.first.items.length, 2);
+  });
+
+  test('même sujet, expéditeurs différents : pas mélangés', () {
+    final t = groupMailThreads([
+      m(1, 'Votre facture', from: 'factures@edf.fr', day: 1),
+      m(2, 'Votre facture', from: 'client@orange.fr', day: 2),
+      m(3, 'Votre facture', from: 'factures@edf.fr', day: 3),
+    ]);
+    expect(t.length, 2);
+    expect(t.firstWhere((x) => x.latest.uid == 3).items.length, 2);
+  });
+
+  test('échange Re: entre deux personnes : une seule conversation', () {
+    final t = groupMailThreads([
+      m(1, 'Dîner samedi', from: 'moi@mail.fr', day: 1),
+      m(2, 'Re: Dîner samedi', from: 'ami@autre.fr', day: 2),
+      m(3, 'Re: Re: Dîner samedi', from: 'moi@mail.fr', day: 3),
+    ]);
+    expect(t.length, 1);
+    expect(t.first.items.length, 3);
   });
 }

@@ -592,7 +592,8 @@ Future<void> publishWidget({MethodChannel ch = const MethodChannel('fr.louis.mes
   try {
     final unread = store.contacts().where((c) => c.isUnread && !store.hiddenInAll(c) && !store.tagMuted(c)).toList();
     final items = [
-      for (final c in unread.take(3)) '${c.name} : ${(c.lastMsg?.body ?? '').replaceAll('\n', ' ')}',
+      // photo, vocal, fichier : « 📷 Photo » plutôt que le nom du fichier
+      for (final c in unread.take(3)) '${c.name} : ${notifText(c.lastMsg?.msgtype, c.lastMsg?.body ?? '').replaceAll('\n', ' ')}',
     ];
     final json = jsonEncode({'unread': unread.length, 'items': items});
     final p = await SharedPreferences.getInstance();
@@ -637,6 +638,80 @@ Future<void> pushWake() async {
     } catch (_) {
       again = false;
     }
+  }
+}
+
+/// Messages programmés arrivés à l'heure : envoyés d'ici, même appli fermée. La liste est partagée
+/// (compte Matrix) : on retire d'abord les messages de la liste, puis on envoie, pour qu'un seul
+/// appareil les envoie. Le numéro de transaction fixe évite tout doublon avec l'appli.
+/// Un envoi qui échoue (réseau coupé…) est remis dans la liste : il repart au passage suivant, jamais perdu.
+Future<void> sendDueOutbox(http.Client client, SharedPreferences p, String hs, String token, String? me,
+    {DateTime? now}) async {
+  final next = p.getInt('outboxNext');
+  final t = (now ?? DateTime.now()).millisecondsSinceEpoch;
+  if (next == null || next > t || me == null) return;
+  final h = {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
+  final url = Uri.parse('$hs/_matrix/client/v3/user/${Uri.encodeComponent(me)}/account_data/${Outbox.type}');
+  Future<void> publishNext(Outbox box) async {
+    final rest = box.items.map((x) => x.at).whereType<int>().toList()..sort();
+    rest.isEmpty ? await p.remove('outboxNext') : await p.setInt('outboxNext', rest.first);
+  }
+
+  try {
+    final r = await client.get(url, headers: h).timeout(const Duration(seconds: 20));
+    if (r.statusCode == 404) {
+      await p.remove('outboxNext');
+      return;
+    }
+    if (r.statusCode != 200) return;
+    final box = Outbox.fromJson(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+    final stash = p.getString('outboxFailed');
+    if (stash != null) {
+      try {
+        final old = Outbox.fromJson(jsonDecode(stash) as Map);
+        box.items.addAll(old.items.where((f) => !box.items.any((x) => x.id == f.id)));
+      } catch (_) {}
+    }
+    final due = box.items.where((x) => x.at != null && x.at! <= t).toList();
+    box.items.removeWhere((x) => due.any((d) => d.id == x.id));
+    await publishNext(box);
+    if (due.isEmpty) return;
+    final put = await client.put(url, headers: h, body: jsonEncode(box.toJson())).timeout(const Duration(seconds: 20));
+    if (put.statusCode != 200) return;
+    if (stash != null) await p.remove('outboxFailed');
+    final failed = <OutboxItem>[];
+    for (final d in due) {
+      final content = <String, dynamic>{'msgtype': 'm.text', 'body': d.text};
+      if (d.replyTo != null) {
+        content['m.relates_to'] = {
+          'm.in_reply_to': {'event_id': d.replyTo}
+        };
+      }
+      final send = Uri.parse(
+          '$hs/_matrix/client/v3/rooms/${Uri.encodeComponent(d.roomId)}/send/m.room.message/sched-${Uri.encodeComponent(d.id)}');
+      var ok = false;
+      try {
+        final s = await client.put(send, headers: h, body: jsonEncode(content)).timeout(const Duration(seconds: 30));
+        ok = s.statusCode == 200;
+      } catch (_) {}
+      Diag.count(ok ? 'programme_envoye_fond' : 'programme_echec_fond');
+      if (!ok) failed.add(d);
+    }
+    if (failed.isEmpty) return;
+    // remis dans la liste (relue : un autre appareil a pu la changer entre-temps)
+    try {
+      final again = await client.get(url, headers: h).timeout(const Duration(seconds: 20));
+      final latest = again.statusCode == 200 ? Outbox.fromJson(jsonDecode(utf8.decode(again.bodyBytes)) as Map) : box;
+      latest.items.addAll(failed.where((f) => !latest.items.any((x) => x.id == f.id)));
+      await client.put(url, headers: h, body: jsonEncode(latest.toJson())).timeout(const Duration(seconds: 20));
+      await publishNext(latest);
+    } catch (_) {
+      // dernier recours (réseau coupé) : gardés sur le téléphone, remis dans la liste au prochain passage
+      await p.setString('outboxFailed', jsonEncode(Outbox(failed).toJson()));
+      await p.setInt('outboxNext', failed.map((f) => f.at!).reduce((a, b) => a < b ? a : b));
+    }
+  } catch (e, st) {
+    Diag.error('programme_fond', e, st);
   }
 }
 
@@ -757,7 +832,7 @@ class _BackgroundSync extends TaskHandler {
     final hs = p.getString('hs') ?? kDefaultHomeserver;
     final me = p.getString('userId');
     if (token == null) return true;
-    await _sendDueOutbox(p, hs, token, me);
+    await sendDueOutbox(_http, p, hs, token, me);
     final since = p.getString('bgSince');
     final filter = jsonEncode({
       'room': {
@@ -789,47 +864,6 @@ class _BackgroundSync extends TaskHandler {
     if (since != null && !_appInForeground && !await Dnd.active()) await _notify(data, me);
     await p.setString('bgSince', data['next_batch'] as String);
     return true;
-  }
-
-  /// Messages programmés arrivés à l'heure : envoyés d'ici, même appli fermée. La liste est partagée
-  /// (compte Matrix) : on retire d'abord les messages de la liste, puis on envoie, pour qu'un seul
-  /// appareil les envoie. Le numéro de transaction fixe évite tout doublon avec l'appli.
-  Future<void> _sendDueOutbox(SharedPreferences p, String hs, String token, String? me) async {
-    final next = p.getInt('outboxNext');
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (next == null || next > now || me == null) return;
-    final h = {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
-    final url = Uri.parse('$hs/_matrix/client/v3/user/${Uri.encodeComponent(me)}/account_data/${Outbox.type}');
-    try {
-      final r = await _http.get(url, headers: h).timeout(const Duration(seconds: 20));
-      if (r.statusCode == 404) {
-        await p.remove('outboxNext');
-        return;
-      }
-      if (r.statusCode != 200) return;
-      final box = Outbox.fromJson(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
-      final due = box.items.where((x) => x.at != null && x.at! <= now).toList();
-      box.items.removeWhere((x) => due.any((d) => d.id == x.id));
-      final rest = box.items.map((x) => x.at).whereType<int>().toList()..sort();
-      rest.isEmpty ? await p.remove('outboxNext') : await p.setInt('outboxNext', rest.first);
-      if (due.isEmpty) return;
-      final put = await _http.put(url, headers: h, body: jsonEncode(box.toJson())).timeout(const Duration(seconds: 20));
-      if (put.statusCode != 200) return;
-      for (final d in due) {
-        final content = <String, dynamic>{'msgtype': 'm.text', 'body': d.text};
-        if (d.replyTo != null) {
-          content['m.relates_to'] = {
-            'm.in_reply_to': {'event_id': d.replyTo}
-          };
-        }
-        final send = Uri.parse(
-            '$hs/_matrix/client/v3/rooms/${Uri.encodeComponent(d.roomId)}/send/m.room.message/sched-${Uri.encodeComponent(d.id)}');
-        final s = await _http.put(send, headers: h, body: jsonEncode(content)).timeout(const Duration(seconds: 30));
-        Diag.count(s.statusCode == 200 ? 'programme_envoye_fond' : 'programme_echec_fond');
-      }
-    } catch (e, st) {
-      Diag.error('programme_fond', e, st);
-    }
   }
 
   /// Conversation lue ailleurs (appli, autre appareil, WhatsApp…) : on retire sa notification.

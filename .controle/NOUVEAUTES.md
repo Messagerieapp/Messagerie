@@ -5,6 +5,11 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.45
+- Messages programmés : un envoi raté (réseau coupé) repart tout seul, il n'est plus jamais perdu
+- Rappels et vérification des mises à jour gardés après un redémarrage du téléphone ; « Ok Claude » reprend après une mise à jour
+- E-mails : deux « Facture » d'expéditeurs différents ne sont plus mélangés ; recherche des Réglages plus futée
+
 ## 2.9.44
 - Plus de notification « Messagerie connectée » : les messages arrivent par push, mises à jour la nuit et sans bandeau
 - Nouveau : réponses rapides perso, épingler, « Me le rappeler », brouillons, widget, transcription des vocaux, résumé de groupe par Claude

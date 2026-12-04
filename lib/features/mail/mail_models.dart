@@ -52,26 +52,41 @@ class MailThread {
 }
 
 /// Regroupe les e-mails par conversation (fil Gmail, sinon même sujet), la plus récente en haut.
+/// Même sujet mais expéditeurs différents (« Facture » d'EDF et d'Orange) : conversations séparées,
+/// sauf pour un échange (« Re: », « TR: ») où chacun répond à l'autre.
 List<MailThread> groupMailThreads(List<MailItem> items) {
   final sorted = [...items]..sort((x, y) => y.date.compareTo(x.date));
   final byThread = <String, MailThread>{};
-  final bySubject = <String, MailThread>{};
+  final bySender = <String, MailThread>{}; // compte | sujet | domaine de l'expéditeur
+  final bySubject = <String, MailThread>{}; // compte | sujet (échanges seulement)
+  final exchanges = <MailThread>{};
+  final replyRe = RegExp(r'^\s*(re|tr|fw|fwd|réf|ref|aw|wg)\s*(\[\d+\])?\s*:', caseSensitive: false);
   final out = <MailThread>[];
   for (final m in sorted) {
+    final subject = mailSubjectKey(m.subject);
+    final domain = m.fromEmail.toLowerCase().split('@').last;
     final tk = m.thread == null ? null : '${m.account}|${m.thread}';
-    final sk = '${m.account}|${mailSubjectKey(m.subject)}';
-    final t = (tk == null ? null : byThread[tk]) ?? (mailSubjectKey(m.subject).isEmpty ? null : bySubject[sk]);
-    if (t != null) {
-      t.items.add(m);
-    } else {
-      final n = MailThread([m]);
-      out.add(n);
-      if (mailSubjectKey(m.subject).isNotEmpty) bySubject[sk] = n;
-      if (tk != null) byThread[tk] = n;
-      continue;
+    final sk = '${m.account}|$subject';
+    final dk = '$sk|$domain';
+    final reply = replyRe.hasMatch(m.subject);
+    MailThread? t = tk == null ? null : byThread[tk];
+    if (t == null && subject.isNotEmpty) {
+      t = bySender[dk];
+      final any = bySubject[sk];
+      if (t == null && any != null && (reply || exchanges.contains(any))) t = any;
     }
-    if (tk != null) byThread.putIfAbsent(tk, () => t);
-    bySubject.putIfAbsent(sk, () => t);
+    if (t == null) {
+      t = MailThread([m]);
+      out.add(t);
+    } else {
+      t.items.add(m);
+    }
+    if (reply) exchanges.add(t);
+    if (tk != null) byThread.putIfAbsent(tk, () => t!);
+    if (subject.isNotEmpty) {
+      bySender.putIfAbsent(dk, () => t!);
+      bySubject.putIfAbsent(sk, () => t!);
+    }
   }
   return out;
 }

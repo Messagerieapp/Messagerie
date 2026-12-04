@@ -37,7 +37,7 @@ final List<SettingsEntry> settingsIndex = [
   SettingsEntry('Suggestions Pub', 'Accueil › ⋮', Icons.campaign_outlined, ['pub', 'publicite', 'promo', 'spam', 'marketing'],
       page: () => const PubSuggestionsPage()),
   SettingsEntry('Thème, couleurs et bulles', 'Réglages › Apparence', Icons.palette_outlined,
-      ['theme', 'sombre', 'clair', 'nuit', 'dark', 'couleur', 'accent', 'bulle', 'apparence', 'fond', 'style', 'police', 'taille'],
+      ['theme', 'mode', 'sombre', 'clair', 'nuit', 'dark', 'couleur', 'accent', 'bulle', 'apparence', 'fond', 'style', 'police', 'taille'],
       section: 'Apparence'),
   SettingsEntry('Couleur de chaque réseau', 'Réglages', Icons.color_lens_outlined,
       ['couleur', 'reseau', 'whatsapp', 'messenger', 'instagram', 'sms'], section: 'Couleur de chaque réseau'),
@@ -63,7 +63,7 @@ final List<SettingsEntry> settingsIndex = [
       section: 'Notifications'),
   SettingsEntry('Une seule notification', 'Réglages › Notifications', Icons.notifications_paused_outlined,
       ['doublon', 'double', 'notification', 'deux fois'], page: () => const DuplicatesPage()),
-  SettingsEntry('Montre connectée', 'Réglages › Notifications', Icons.watch_outlined, ['montre', 'watch', 'wear', 'galaxy'],
+  SettingsEntry('Montre connectée', 'Réglages › Notifications', Icons.watch_outlined, ['montre', 'watch', 'wear', 'galaxy', 'garmin', 'notification', 'notif'],
       page: () => const WatchPage()),
   SettingsEntry('Autorisations', 'Réglages', Icons.verified_user_outlined,
       ['autorisation', 'permission', 'batterie', 'optimisation', 'arriere-plan', 'acces'], page: () => const PermissionsPage()),
@@ -94,14 +94,23 @@ List<SettingsEntry> searchSettings(String query) {
   final q = AppStore.normalize(query).trim();
   if (q.length < 2) return const [];
   final scored = <(int, SettingsEntry)>[];
+  // plusieurs mots (« mode sombre », « notif montre ») : chacun doit trouver sa place
+  final tokens = q.split(' ').where((x) => x.length >= 2).toList();
   for (final e in settingsIndex) {
     final t = AppStore.normalize(e.title);
+    // synonymes écrits comme on les tape (« arrière-plan », « week-end ») : comparés sans accents ni tirets
+    final words = e.words.map(AppStore.normalize).toList();
+    final all = {...t.split(' '), for (final w in words) ...w.split(' ')};
+    bool tokenOk(String k) => all.any((w) => w.startsWith(k) || (k.length >= 4 && k.startsWith(w) && w.length >= 3));
     var score = 0;
     if (t.startsWith(q)) {
       score = 3;
     } else if (t.contains(q)) {
       score = 2;
-    } else if (e.words.any((w) => w.startsWith(q) || (q.length >= 4 && q.startsWith(w)))) {
+    } else if (tokens.length > 1) {
+      // plusieurs mots : tous doivent correspondre (« mode sombre » ne doit pas trouver « mode pro »)
+      if (tokens.every(tokenOk)) score = 1;
+    } else if (words.any((w) => w.startsWith(q) || (q.length >= 4 && q.startsWith(w)))) {
       score = 1;
     }
     if (score > 0) scored.add((score, e));

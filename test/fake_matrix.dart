@@ -17,6 +17,7 @@ class FakeMatrix {
   final requests = <String>[];
   final sent = <Map<String, dynamic>>[]; // messages envoyés
   bool failReceipts = false;
+  bool failSends = false;
   int _batch = 0;
   final _pending = <Map<String, dynamic>>[];
   Completer<void>? _wake;
@@ -117,7 +118,15 @@ class FakeMatrix {
         receipts[Uri.decodeComponent(parts[5])] = Uri.decodeComponent(parts.last);
       }
     } else if (path.contains('/account_data/')) {
-      if (req.method == 'PUT') accountData[Uri.decodeComponent(path.split('/').last)] = Map<String, dynamic>.from(jsonDecode(body));
+      final type = Uri.decodeComponent(path.split('/').last);
+      if (req.method == 'PUT') {
+        accountData[type] = Map<String, dynamic>.from(jsonDecode(body));
+      } else if (accountData[type] != null) {
+        out = accountData[type];
+      } else {
+        status = 404;
+        out = {'errcode': 'M_NOT_FOUND'};
+      }
     } else if (path == '/_matrix/client/v3/search') {
       out = {
         'search_categories': {
@@ -126,8 +135,10 @@ class FakeMatrix {
           }
         }
       };
+    } else if (path.contains('/send/') && failSends) {
+      status = 502;
     } else if (path.contains('/send/')) {
-      sent.add(Map<String, dynamic>.from(jsonDecode(body)));
+      sent.add({...Map<String, dynamic>.from(jsonDecode(body)), '_path': path});
       out = {'event_id': '\$envoye${DateTime.now().microsecondsSinceEpoch}'};
     } else if (path.endsWith('/messages')) {
       out = {'chunk': [], 'start': 'debut'};
