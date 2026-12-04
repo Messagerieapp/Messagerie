@@ -102,6 +102,50 @@ void main() {
     expect(s.rooms['!grp:test.local']!.timeline.last.body, 'On commence à 19h');
   });
 
+  test('photo MMS : « Waiting for attachment » remplacé par la photo, sans « modifié »', () async {
+    const room = '!wa1:test.local';
+    hs.pushEvent(room, {
+      'type': 'm.room.message',
+      'event_id': r'$mms1',
+      'sender': loicWa,
+      'content': {'msgtype': 'm.notice', 'body': 'Waiting for attachment 8444.jpg'},
+    });
+    await until(() => s.rooms[room]!.findMsg(r'$mms1') != null);
+    for (final url in ['mxc://test.local/mini', 'mxc://test.local/grande']) {
+      hs.pushEvent(room, {
+        'type': 'm.room.message',
+        'event_id': '\$edit-$url',
+        'sender': loicWa,
+        'content': {
+          'msgtype': 'm.image',
+          'body': '* 8444.jpg',
+          'url': url,
+          'm.new_content': {'msgtype': 'm.image', 'body': '8444.jpg', 'url': url, 'info': {'mimetype': 'image/jpeg', 'w': 800, 'h': 600}},
+          'm.relates_to': {'rel_type': 'm.replace', 'event_id': r'$mms1'},
+        },
+      });
+      await until(() => s.rooms[room]!.findMsg(r'$mms1')!.mxc == url, 'photo $url');
+    }
+    final m = s.rooms[room]!.findMsg(r'$mms1')!;
+    expect(m.msgtype, 'm.image');
+    expect(m.isImage, true);
+    expect(m.edited, false);
+    expect(m.width, 800);
+    // une vraie modification de texte garde « modifié »
+    hs.pushEvent(room, {
+      'type': 'm.room.message',
+      'event_id': r'$txt-edit',
+      'sender': loicWa,
+      'content': {
+        'msgtype': 'm.text',
+        'body': '* Super !',
+        'm.new_content': {'msgtype': 'm.text', 'body': 'Super !'},
+        'm.relates_to': {'rel_type': 'm.replace', 'event_id': s.rooms[room]!.timeline.firstWhere((x) => x.body == 'Super').eventId},
+      },
+    });
+    await until(() => s.rooms[room]!.timeline.any((x) => x.body == 'Super !' && x.edited));
+  });
+
   test('recherche : trouve partout, sauf chez les contacts bloqués', () async {
     var r = await s.searchMessages('PIZZA');
     expect(r.length, 3, reason: 'Loïc, le groupe et le vendeur');

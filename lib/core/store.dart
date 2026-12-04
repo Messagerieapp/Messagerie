@@ -375,6 +375,43 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  /// Modifications arrivées avant leur message d'origine : salon|id -> (expéditeur, nouveau contenu).
+  final Map<String, (String, Map<String, dynamic>)> _pendingEdits = {};
+
+  /// Applique une modification (m.replace) en entier : texte, mais aussi type et média. Les passerelles
+  /// s'en servent pour remplacer « Waiting for attachment… » par la vraie photo (MMS) : ce n'est pas
+  /// une vraie modification, donc pas de mention « modifié » quand un média arrive.
+  Msg _withEdit(RoomInfo room, Msg old, Map<String, dynamic> nc) {
+    final p = _parseMessage(room, {
+      'type': 'm.room.message',
+      'event_id': old.eventId,
+      'sender': old.sender,
+      'origin_server_ts': old.ts,
+      'content': nc,
+    });
+    if (p == null) return old;
+    return Msg(
+        eventId: old.eventId,
+        roomId: old.roomId,
+        sender: old.sender,
+        ts: old.ts,
+        body: p.body,
+        msgtype: p.msgtype,
+        mxc: p.mxc,
+        mimetype: p.mimetype,
+        durationMs: p.durationMs,
+        voice: p.voice,
+        replyTo: p.replyTo ?? old.replyTo,
+        mine: old.mine,
+        pending: old.pending,
+        failed: old.failed,
+        deleted: old.deleted,
+        edited: p.mxc != null ? old.edited : true,
+        txnId: old.txnId,
+        width: p.width,
+        height: p.height);
+  }
+
   Msg? _parseMessage(RoomInfo room, Map<String, dynamic> ev) {
     final type = ev['type'];
     final content = ev['content'];
@@ -527,17 +564,26 @@ class AppStore extends ChangeNotifier {
       final rel = content['m.relates_to'];
       if (rel is Map && rel['rel_type'] == 'm.replace') {
         final nc = content['m.new_content'];
-        final m = room.findMsg(rel['event_id'] ?? '');
-        if (m != null && nc is Map && nc['body'] is String) {
-          m.body = nc['body'];
-          m.edited = true;
+        final target = rel['event_id']?.toString() ?? '';
+        if (nc is Map) {
+          final m = room.findMsg(target);
+          if (m == null) {
+            // l'original n'est pas encore là (historique pas chargé) : appliqué à son arrivée
+            _pendingEdits['${room.id}|$target'] = (ev['sender']?.toString() ?? '', Map<String, dynamic>.from(nc));
+          } else if (ev['sender'] == m.sender) {
+            final i = room.timeline.indexOf(m);
+            if (i >= 0) room.timeline[i] = _withEdit(room, m, Map<String, dynamic>.from(nc));
+          }
         }
         return null;
       }
     }
     if (ev['unsigned'] is Map && ev['unsigned']['redacted_because'] != null) return null;
-    final msg = _parseMessage(room, ev);
-    if (msg == null) return null;
+    final parsed = _parseMessage(room, ev);
+    if (parsed == null) return null;
+    final pendingEdit = _pendingEdits.remove('${room.id}|${parsed.eventId}');
+    final Msg msg =
+        pendingEdit != null && pendingEdit.$1 == parsed.sender ? _withEdit(room, parsed, pendingEdit.$2) : parsed;
     final known = room.findMsg(msg.eventId);
     if (known != null) {
       // mon envoi déjà confirmé : on remplace l'écho local par la version du serveur (photo, dimensions…)
@@ -1958,7 +2004,41 @@ class AppStore extends ChangeNotifier {
     await _sendWithEcho(room, local, () async => {'msgtype': 'm.text', 'body': text});
   }
 
+  bool _placeholdersRepaired = false;
+
+  /// Photos MMS reçues avant la 2.9.47 : restées « Waiting for attachment… » dans la copie locale.
+  /// Une fois par lancement, on va chercher leur dernière version (la vraie photo) sur le serveur.
+  Future<void> _repairPlaceholders() async {
+    if (_placeholdersRepaired || api == null) return;
+    _placeholdersRepaired = true;
+    var changed = false;
+    for (final room in rooms.values) {
+      for (final m in [...room.timeline]) {
+        // avis de passerelle (m.notice) « Waiting for attachment… », ou déjà renommé « photo.jpg · modifié »
+        final placeholder = m.body.startsWith('Waiting for attachment') || (m.msgtype == 'm.notice' && m.edited);
+        if (m.mxc != null || m.mine || !placeholder) continue;
+        try {
+          final r = await api!.edits(room.id, m.eventId);
+          for (final ev in (r['chunk'] as List? ?? const [])) {
+            final nc = ev is Map && ev['content'] is Map ? ev['content']['m.new_content'] : null;
+            if (nc is! Map || ev['sender'] != m.sender) continue;
+            final i = room.timeline.indexOf(m);
+            if (i >= 0) room.timeline[i] = _withEdit(room, m, Map<String, dynamic>.from(nc));
+            changed = true;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+    if (changed) {
+      _stamp++;
+      notifyListeners();
+      _scheduleSave();
+    }
+  }
+
   Future<void> _afterSync() async {
+    unawaited(_repairPlaceholders());
     try {
       await _syncMutedRooms();
     } catch (_) {}

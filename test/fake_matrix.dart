@@ -94,6 +94,26 @@ class FakeMatrix {
     _wake = null;
   }
 
+  /// Prochaine synchro : un évènement brut (ex. une modification m.replace).
+  void pushEvent(String roomId, Map<String, dynamic> event) {
+    _pending.add({
+      'rooms': {
+        'join': {
+          roomId: {
+            'timeline': {
+              'limited': false,
+              'events': [
+                {'origin_server_ts': DateTime.now().millisecondsSinceEpoch, ...event}
+              ]
+            },
+          }
+        }
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
   Future<void> _handle(HttpRequest req) async {
     final path = req.uri.path;
     requests.add('${req.method} $path');

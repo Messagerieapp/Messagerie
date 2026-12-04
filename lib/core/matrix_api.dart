@@ -326,6 +326,11 @@ class MatrixApi {
     });
   }
 
+  /// Modifications (m.replace) d'un message, la plus récente en premier.
+  Future<Map<String, dynamic>> edits(String roomId, String eventId) => _request(
+      'GET', '/_matrix/client/v1/rooms/${_enc(roomId)}/relations/${_enc(eventId)}/m.replace',
+      query: {'dir': 'b', 'limit': '5'});
+
   /// Recherche plein texte côté serveur, dans toutes les conversations.
   Future<List<Map<String, dynamic>>> search(String term) async {
     final res = await _request('POST', '/_matrix/client/v3/search', body: {
