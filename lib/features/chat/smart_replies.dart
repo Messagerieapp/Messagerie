@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app.dart';
 import '../../core/models.dart';
@@ -18,6 +21,39 @@ class SmartReplies {
     final k = _key(c);
     if (k == null || store.api?.accessToken == null) return const [];
     return _cache[k];
+  }
+
+  /// Le dernier message vient de l'autre personne : une réponse est attendue.
+  static bool awaitsReply(Contact c) => _key(c) != null;
+
+  /// Sans clé sur le serveur : la conversation part dans l'appli Claude (ton abonnement, aucun coût en plus).
+  /// Claude propose 3 réponses et peut envoyer celle que tu choisis avec le connecteur Messagerie, après ton « oui ».
+  static Future<bool> askClaude(Contact c) async {
+    final msgs = store.mergedTimeline(c).where((m) => !m.deleted && m.body.trim().isNotEmpty && !m.pending).toList();
+    final last = msgs.length > 20 ? msgs.sublist(msgs.length - 20) : msgs;
+    String line(Msg m) {
+      final t = m.isAudio ? '(message vocal)' : m.isImage ? '(photo)' : m.body.replaceAll('\n', ' ');
+      return '${m.mine ? 'Moi' : c.name} : ${t.length > 300 ? '${t.substring(0, 300)}…' : t}';
+    }
+
+    final lines = last.map(line).toList();
+    // l'adresse claude.ai a une longueur limitée : on garde les messages les plus récents
+    while (lines.length > 3 && lines.join('\n').length > 4000) {
+      lines.removeAt(0);
+    }
+    final text = 'Propose-moi 3 réponses courtes et différentes au dernier message de ${c.name}, '
+        'écrites comme moi (même ton, même tutoiement, mêmes emojis que mes messages « Moi »). '
+        'Quand j\'en choisis une, envoie-la à ${c.name} avec le connecteur Messagerie, après mon accord.\n\n'
+        '${lines.join('\n')}';
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        return await const MethodChannel('fr.louis.messagerie/snap').invokeMethod<bool>('shareToClaude', {'text': text}) ??
+            false;
+      } catch (_) {}
+    }
+    // PC et web : nouvelle conversation claude.ai déjà remplie (copie aussi dans le presse-papiers par sécurité)
+    await Clipboard.setData(ClipboardData(text: text));
+    return launchUrl(Uri.https('claude.ai', '/new', {'q': text}), mode: LaunchMode.externalApplication);
   }
 
   static String? _key(Contact c) {

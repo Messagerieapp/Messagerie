@@ -369,6 +369,17 @@ class ComposerState extends State<Composer> {
                         avatar: Icon(Icons.auto_awesome, size: 16),
                         label: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))),
                   ),
+                if (!_smartLoading &&
+                    SmartReplies.awaitsReply(widget.contact) &&
+                    (SmartReplies.ready(widget.contact)?.isEmpty ?? false))
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6, top: 4),
+                    child: ActionChip(
+                      avatar: Icon(Icons.auto_awesome, size: 16, color: color),
+                      label: const Text('Demander à Claude'),
+                      onPressed: () => SmartReplies.askClaude(widget.contact),
+                    ),
+                  ),
                 for (final q in SmartReplies.ready(widget.contact) ?? const <String>[])
                   Padding(
                     padding: const EdgeInsets.only(right: 6, top: 4),

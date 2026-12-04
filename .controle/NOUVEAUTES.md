@@ -5,6 +5,9 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.50
+- Bouton « Demander à Claude » au-dessus du clavier : Claude propose 3 réponses dans ton style et peut envoyer celle que tu choisis (avec ton abonnement Claude, sans frais en plus).
+
 ## 2.9.49
 - Sur PC : Entrée envoie le message, Maj + Entrée passe à la ligne. Ton identifiant est prérempli à la connexion.
 - Réponses proposées par Claude au-dessus du clavier, d'après le dernier message reçu (dès que le serveur est prêt).
