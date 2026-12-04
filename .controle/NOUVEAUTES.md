@@ -5,6 +5,9 @@ Chaque fil qui change l'appli ajoute ici 1 à 3 lignes **courtes, simples, sans 
 Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en charge : Telegram », « Notifications plus fiables ».
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
+## 2.9.48
+- Appli PC Windows : lien direct de l'installateur dans Réglages → Mes applis (à côté de l'APK)
+
 ## 2.9.47
 - Photos MMS (SMS) de nouveau visibles : elles ne restent plus « photo.jpg · modifié », même les anciennes
 

@@ -21,6 +21,8 @@ class MyAppsPage extends StatelessWidget {
     final links = <(IconData, String, String, String)>[
       (Icons.language, 'Version web (PC, tablette, Mac…)', 'Ouvre ce lien dans n\'importe quel navigateur.', '$hs/app/'),
       (Icons.android, 'Appli Android', 'À envoyer à quelqu\'un pour qu\'il installe Messagerie.', '$hs/app/Messagerie.apk'),
+      (Icons.desktop_windows_outlined, 'Appli PC Windows', 'Télécharge l\'installateur et lance-le (pas besoin d\'être administrateur).',
+          '$hs/app/Messagerie-Installation.exe'),
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('Mes applis')),

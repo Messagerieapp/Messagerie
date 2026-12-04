@@ -176,6 +176,11 @@ def install(version: str, notes: str, files: dict) -> list[str]:
                 apk_version = prev.get("apk") or prev["version"]
             except Exception:
                 pass
+        # installateur Windows, à côté de l'APK : lien direct /app/Messagerie-Installation.exe
+        exe = files.get("exe")
+        if exe and exe.stat().st_size > 1_000_000 and open(exe, "rb").read(2) == b"MZ":
+            shutil.copy2(exe, staging / "Messagerie-Installation.exe")
+            done.append("windows")
         (staging / "version.json").write_text(json.dumps(
             {"app_name": "messagerie", "version": apk_version, "apk": apk_version, "web": version,
              "notes": notes, "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, ensure_ascii=False))
@@ -276,7 +281,10 @@ def release_text(version: str, notes: str, done: list[str]) -> str:
         lines.append(f"Téléphone : {PUBLIC_URL}/app/Messagerie.apk")
     if "web" in done and PUBLIC_URL:
         lines.append(f"Version web : {PUBLIC_URL}/app/")
-    lines.append("PC Windows : l'appli propose la mise à jour au prochain lancement.")
+    if "windows" in done and PUBLIC_URL:
+        lines.append(f"PC Windows : {PUBLIC_URL}/app/Messagerie-Installation.exe (ou mise à jour proposée au lancement)")
+    else:
+        lines.append("PC Windows : l'appli propose la mise à jour au prochain lancement.")
     return "\n".join(lines)
 
 
