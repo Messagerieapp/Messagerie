@@ -86,6 +86,11 @@ class Msg {
   /// Dimensions de la photo (info.w / info.h), pour réserver la place.
   int? width;
   int? height;
+  /// Vidéo : miniature (mxc) et légende envoyées par le réseau.
+  String? thumb;
+  String? caption;
+  /// Aperçu de lien fourni par la passerelle (com.beeper.linkpreviews) : url, title, image, site.
+  Map<String, String>? preview;
 
   Msg({
     required this.eventId,
@@ -109,6 +114,9 @@ class Msg {
     this.relayPending = false,
     this.width,
     this.height,
+    this.thumb,
+    this.caption,
+    this.preview,
   });
 
   bool get isImage => msgtype == 'm.image';
@@ -130,6 +138,9 @@ class Msg {
         if (deleted) 'del': 1,
         if (edited) 'ed': 1,
         if (relayPending) 'rp': 1,
+        if (thumb != null) 'th': thumb,
+        if (caption != null) 'ca': caption,
+        if (preview != null) 'pv': preview,
       };
 
   static Msg fromJson(Map<String, dynamic> j) => Msg(
@@ -148,6 +159,9 @@ class Msg {
         deleted: j['del'] == 1,
         edited: j['ed'] == 1,
         relayPending: j['rp'] == 1,
+        thumb: j['th'],
+        caption: j['ca'],
+        preview: j['pv'] is Map ? Map<String, String>.from((j['pv'] as Map).map((k, v) => MapEntry('$k', '$v'))) : null,
       );
 }
 

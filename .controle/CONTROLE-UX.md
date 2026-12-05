@@ -14,6 +14,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Pas d'avalanche de notifications quand un réseau se reconnecte et rapatrie l'historique `[garde]` (flow_test « historique rapatrié »).
 - Photos MMS / WhatsApp affichées en photo, jamais « Waiting for attachment » ni un nom de fichier `[garde]` (flow_test « photo MMS »).
 - Réseau déconnecté (ou « connecté » avec erreur) → bandeau « Reconnecter » sur l'accueil — bridge_health.dart.
+- Vidéo partagée (Reel, YouTube, TikTok) ou reçue : grande vignette façon Messenger (source en haut, ▶, légende, partager), repli sombre si pas d'image `[garde]` (flow_test « vidéo partagée », captures *_videos).
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.

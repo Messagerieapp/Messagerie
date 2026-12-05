@@ -11,6 +11,8 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.61
+- Vidéos partagées affichées comme dans Messenger : grande vignette, source, bouton lecture, légende et bouton partager.
 ## 2.9.60
 - Connexion Messenger : si ton code est refusé, l'appli te le dit en français avec le nombre d'essais restants.
 ## 2.9.59

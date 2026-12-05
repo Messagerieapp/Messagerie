@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:messagerie/core/models.dart';
 import 'package:messagerie/core/store.dart';
 import 'package:messagerie/features/notifications/notifications.dart';
 import 'package:messagerie/features/update/updater.dart';
@@ -107,6 +108,43 @@ void main() {
     await until(() => r.timeline.any((m) => m.body == 'Toujours là ?'), 'message suivant bien reçu');
     expect(s.syncError, isNull);
     expect(r.findMsg(r'$bizarre')?.body, '📷 Photo', reason: 'la photo bizarre est quand même montrée');
+  });
+
+  test('vidéo partagée : aperçu de la passerelle et légende de vidéo gardés', () async {
+    hs.pushEvent('!fb1:test.local', {
+      'type': 'm.room.message',
+      'sender': loicFb,
+      'event_id': r'$reel',
+      'content': {
+        'msgtype': 'm.text',
+        'body': 'https://www.facebook.com/reel/42',
+        'com.beeper.linkpreviews': [
+          {'matched_url': 'https://www.facebook.com/reel/42', 'og:title': 'Drôle', 'og:image': 'mxc://x/y', 'og:site_name': 'Drôles Vidéos'}
+        ],
+      },
+    });
+    hs.pushEvent('!fb1:test.local', {
+      'type': 'm.room.message',
+      'sender': loicFb,
+      'event_id': r'$vid',
+      'content': {
+        'msgtype': 'm.video',
+        'body': 'Regarde',
+        'filename': 'v.mp4',
+        'url': 'mxc://x/v',
+        'info': {'thumbnail_url': 'mxc://x/t'}
+      },
+    });
+    final r = s.rooms['!fb1:test.local']!;
+    await until(() => r.timeline.any((m) => m.eventId == r'$vid'), 'vidéo reçue');
+    final reel = r.timeline.firstWhere((m) => m.eventId == r'$reel');
+    expect(reel.preview?['image'], 'mxc://x/y');
+    expect(reel.preview?['site'], 'Drôles Vidéos');
+    final vid = r.timeline.firstWhere((m) => m.eventId == r'$vid');
+    expect(vid.caption, 'Regarde');
+    expect(vid.thumb, 'mxc://x/t');
+    // gardés dans la copie locale
+    expect(Msg.fromJson(reel.toJson()).preview?['title'], 'Drôle');
   });
 
   test('mauvais mot de passe refusé', () async {

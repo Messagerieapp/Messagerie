@@ -63,10 +63,33 @@ class MessageBubble extends StatelessWidget {
     final maxW = (screenW * 0.78).clamp(0.0, 520.0);
     final reactions = room.reactionsFor(msg.eventId);
     final reply = msg.replyTo == null ? null : room.findMsg(msg.replyTo!);
-    final isMedia = (msg.isImage && msg.mxc != null && !msg.deleted);
+    // message qui n'est qu'un lien vers une vidéo (partage de Reel, YouTube…) : grande vignette, sans bulle
+    final given = LinkPreview.fromMap(msg.preview);
+    final link = msg.deleted || msg.mxc != null ? null : (given?.url ?? firstUrl(msg.body));
+    // le texte n'apporte rien de plus que l'aperçu (juste le lien, ou titre + lien) : on n'affiche que la vignette
+    final rest = link == null ? '' : msg.body.replaceAll(link, '').replaceAll(given?.title ?? '\u0000', '').trim();
+    // vidéo partagée (avec éventuellement une phrase) : tout passe sur la vignette, comme dans Messenger
+    final videoOnly = link != null && rest.length <= 200 && isVideoLink(link);
+    final isVideoFile = msg.msgtype == 'm.video' && msg.mxc != null && !msg.deleted;
+    final isMedia = (msg.isImage && msg.mxc != null && !msg.deleted) || videoOnly || isVideoFile;
 
     Widget content;
-    if (isMedia) {
+    if (videoOnly) {
+      content = LinkPreview(url: link, fg: fg, maxWidth: maxW.toDouble() - 60, alone: true, given: given, caption: rest);
+    } else if (isVideoFile) {
+      // vidéo reçue (Reel, vidéo WhatsApp…) : vignette façon Messenger ; toucher = l'enregistrer
+      final name = msg.body.replaceFirst(RegExp(r'^(📎|🎬)\s*'), '');
+      content = VideoCard(
+        url: msg.mxc!,
+        info: LinkInfo(msg.mxc!, title: msg.caption, image: msg.thumb, video: true),
+        loading: false,
+        maxWidth: maxW.toDouble() - 60,
+        share: false,
+        onTap: kIsWeb
+            ? () => toast(context, 'Vidéo à ouvrir depuis l\'appli téléphone ou PC')
+            : () => saveMedia(context, msg.mxc!, name.contains('.') ? name : 'video-${msg.ts}.mp4'),
+      );
+    } else if (isMedia) {
       final group = photoGroup != null && photoGroup!.length > 1 ? photoGroup! : [msg];
       content = PhotoPile(photos: group, maxWidth: maxW.toDouble(), fallbackColor: fg);
     } else if (msg.isAudio && msg.mxc != null && !msg.deleted) {
@@ -106,7 +129,7 @@ class MessageBubble extends StatelessWidget {
         height: 1.3,
         fontStyle: msg.deleted || msg.msgtype == 'm.notice' ? FontStyle.italic : null,
       );
-      final url = msg.deleted ? null : firstUrl(msg.body);
+      final url = link;
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Text.rich(TextSpan(style: style, children: [
           for (final (s, link) in parts)
@@ -118,7 +141,7 @@ class MessageBubble extends StatelessWidget {
                   )
                 : (msg.deleted ? TextSpan(text: s) : TextSpan(children: phoneSpans(context, s))),
         ])),
-        if (url != null) LinkPreview(url: url, fg: fg, maxWidth: maxW.toDouble() - 24),
+        if (url != null) LinkPreview(url: url, fg: fg, maxWidth: maxW.toDouble() - 24, given: given),
       ]);
     }
 

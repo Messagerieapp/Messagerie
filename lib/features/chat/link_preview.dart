@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
@@ -36,7 +37,8 @@ class LinkInfo {
   final String? site;
   final String? image; // http(s) ou mxc://
   final bool video;
-  const LinkInfo(this.url, {this.title, this.site, this.image, this.video = false});
+  final String? author; // page ou compte qui a publié (ex. « Drôles Vidéos »)
+  const LinkInfo(this.url, {this.title, this.site, this.image, this.video = false, this.author});
 }
 
 final _cache = <String, Future<LinkInfo?>>{};
@@ -45,6 +47,9 @@ String? youtubeId(String url) {
   final m = RegExp(r'(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})').firstMatch(url);
   return m?.group(1);
 }
+
+/// Lien vers une vidéo (YouTube, TikTok, Reels, Facebook…) : affiché en grande vignette.
+bool isVideoLink(String url) => _isVideoHost(url);
 
 bool _isVideoHost(String host) => RegExp(
         r'(youtube\.com|youtu\.be|tiktok\.com|vm\.tiktok|instagram\.com/(reel|p)|fb\.watch|facebook\.com/(watch|reel|share/(r|v))|vimeo\.com|dailymotion\.com|twitch\.tv)')
@@ -65,13 +70,14 @@ Future<LinkInfo?> _fetch(String url) async {
   if (yt != null) {
     image = 'https://i.ytimg.com/vi/$yt/hqdefault.jpg';
     final o = await api.getPublicJson(Uri.https('www.youtube.com', '/oembed', {'url': url, 'format': 'json'}));
-    return LinkInfo(url, title: o?['title'] as String?, site: 'YouTube', image: image, video: true);
+    return LinkInfo(url, title: o?['title'] as String?, site: 'YouTube', image: image, video: true, author: o?['author_name'] as String?);
   }
   // 2. TikTok : oEmbed public
   if (host.contains('tiktok.com')) {
     final o = await api.getPublicJson(Uri.https('www.tiktok.com', '/oembed', {'url': url}));
     if (o != null) {
-      return LinkInfo(url, title: o['title'] as String?, site: 'TikTok', image: o['thumbnail_url'] as String?, video: true);
+      return LinkInfo(url,
+          title: o['title'] as String?, site: 'TikTok', image: o['thumbnail_url'] as String?, video: true, author: o['author_name'] as String?);
     }
   }
   // 3. Aperçu calculé par ton serveur Matrix
@@ -111,66 +117,242 @@ String? _unescape(String? s) => s
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>');
 
-/// Carte d'aperçu sous un message : miniature (▶ si vidéo), titre, site. Un toucher ouvre le lien
-/// dans l'appli concernée (YouTube, TikTok, Facebook…) ou le navigateur.
+/// Carte d'aperçu sous un message. Une vidéo s'affiche comme dans Messenger : grande vignette arrondie,
+/// source en haut, ▶ au centre, légende sur l'image, bouton partager à côté. Les autres liens : image en haut,
+/// titre et site dessous. Un toucher ouvre le lien dans l'appli concernée (YouTube, TikTok, Facebook…).
 class LinkPreview extends StatelessWidget {
   final String url;
   final Color fg;
   final double maxWidth;
-  const LinkPreview({super.key, required this.url, required this.fg, required this.maxWidth});
+
+  /// Le message ne contient que ce lien : le lien s'affiche seul tant que l'aperçu n'est pas là (ou s'il échoue).
+  final bool alone;
+
+  /// Aperçu déjà fourni par la passerelle (Messenger, Instagram…) : pas besoin d'aller chercher la page.
+  final LinkInfo? given;
+
+  /// Texte écrit avec le lien (affiché sur la vignette, au-dessus du titre de la vidéo).
+  final String caption;
+  const LinkPreview(
+      {super.key, required this.url, required this.fg, required this.maxWidth, this.alone = false, this.given, this.caption = ''});
+
+  /// Aperçu fourni avec le message (com.beeper.linkpreviews).
+  static LinkInfo? fromMap(Map<String, String>? p) {
+    final url = p?['url'];
+    if (p == null || url == null) return null;
+    return LinkInfo(url, title: p['title'] ?? p['desc'], site: p['site'], image: p['image'], video: isVideoLink(url));
+  }
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<LinkInfo?>(
-      future: fetchLinkInfo(url),
+      future: given != null && (given!.image != null || given!.title != null) ? Future.value(given) : fetchLinkInfo(url),
+      initialData: given,
       builder: (context, snap) {
         final info = snap.data;
-        if (info == null || (info.title == null && info.image == null && !info.video)) return const SizedBox.shrink();
-        final w = maxWidth.clamp(160.0, 300.0);
-        Widget? img;
-        if (info.image != null) {
-          img = info.image!.startsWith('mxc://')
-              ? MxcImage(info.image!, thumbSize: 640, width: w, height: w * 9 / 16)
-              : Image.network(info.image!, width: w, height: w * 9 / 16, fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => SizedBox(width: w, height: 0));
-        } else if (info.video) {
-          img = Container(width: w, height: w * 9 / 16, color: Colors.black12);
+        final video = info?.video ?? isVideoLink(url);
+        if (video && alone) {
+          return VideoCard(
+              url: url, info: info, caption: caption, loading: snap.connectionState != ConnectionState.done, maxWidth: maxWidth);
         }
-        return GestureDetector(
-          onTap: () => openUrl(context, Uri.parse(info.url)),
-          child: Container(
-            width: w,
-            margin: const EdgeInsets.only(top: 6),
-            decoration: BoxDecoration(color: fg.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
-            clipBehavior: Clip.antiAlias,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              if (img != null)
-                Stack(alignment: Alignment.center, children: [
-                  img,
-                  if (info.video)
-                    Container(
-                      width: 52,
-                      height: 52,
-                      decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
-                    ),
-                ]),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (info.title != null)
-                    Text(info.title!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 14)),
-                  if (info.site != null)
-                    Text(info.site!, style: TextStyle(color: fg.withValues(alpha: 0.7), fontSize: 12)),
-                ]),
-              ),
+        if (info == null || (info.title == null && info.image == null && !info.video)) {
+          return alone ? _rawLink(context) : const SizedBox.shrink();
+        }
+        if (info.video) return VideoCard(url: url, info: info, loading: false, maxWidth: maxWidth, share: false);
+        return _card(context, info);
+      },
+    );
+  }
+
+  Widget _rawLink(BuildContext context) => GestureDetector(
+        onTap: () => openUrl(context, Uri.parse(url)),
+        child: Text(url, style: TextStyle(color: fg, fontSize: 15.5, decoration: TextDecoration.underline)),
+      );
+
+  Widget _card(BuildContext context, LinkInfo info) {
+    final w = maxWidth.clamp(160.0, 300.0);
+    Widget? img;
+    if (info.image != null) {
+      img = info.image!.startsWith('mxc://')
+          ? MxcImage(info.image!, thumbSize: 640, width: w, height: w * 9 / 16)
+          : Image.network(info.image!, width: w, height: w * 9 / 16, fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => SizedBox(width: w, height: 0));
+    }
+    return GestureDetector(
+      onTap: () => openUrl(context, Uri.parse(info.url)),
+      child: Container(
+        width: w,
+        margin: const EdgeInsets.only(top: 6),
+        decoration: BoxDecoration(color: fg.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          ?img,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (info.title != null)
+                Text(info.title!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 14)),
+              if (info.site != null) Text(info.site!, style: TextStyle(color: fg.withValues(alpha: 0.7), fontSize: 12)),
             ]),
           ),
-        );
-      },
+        ]),
+      ),
+    );
+  }
+}
+
+/// Vignette de vidéo façon Messenger. Sans image (vidéo privée, site qui bloque) : fond sombre avec ▶ et titre,
+/// toujours touchable.
+class VideoCard extends StatelessWidget {
+  final String url;
+  final LinkInfo? info;
+  final bool loading;
+  final double maxWidth;
+  final bool share;
+
+  /// Toucher (par défaut : ouvrir le lien). Pour une vidéo reçue en fichier : l'enregistrer.
+  final VoidCallback? onTap;
+  final String caption;
+  const VideoCard(
+      {super.key,
+      required this.url,
+      required this.info,
+      required this.loading,
+      required this.maxWidth,
+      this.share = true,
+      this.onTap,
+      this.caption = ''});
+
+  static const _white = TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6, color: Colors.black54)]);
+
+  @override
+  Widget build(BuildContext context) {
+    final w = maxWidth.clamp(180.0, 280.0);
+    final source = info?.author ?? info?.site ?? (url.startsWith('http') ? Uri.tryParse(url)?.host.replaceFirst('www.', '') : null) ?? '';
+    final image = info?.image;
+    final title = [caption.trim(), info?.title?.trim() ?? ''].where((t) => t.isNotEmpty).toSet().join('\n');
+    // sans vignette : format vertical (comme un Reel), assez haut pour que la légende ne touche pas le ▶
+    final fallback = Container(
+      width: w,
+      height: w * (title.isEmpty ? 1.0 : 1.25),
+      decoration: const BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2B2D42), Color(0xFF111111)])),
+    );
+    Widget img;
+    if (image == null) {
+      img = fallback;
+    } else if (image.startsWith('mxc://')) {
+      img = MxcImage(image, thumbSize: 640, width: w, height: w * 1.25, fallback: fallback);
+    } else {
+      // format d'origine (vertical pour un Reel, horizontal pour YouTube), limité en hauteur
+      img = ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: w * 1.6, minHeight: w * 9 / 16),
+        child: Image.network(image, width: w, fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback),
+      );
+    }
+    final card = GestureDetector(
+      onTap: onTap ?? () => openUrl(context, Uri.parse(url)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: SizedBox(
+          width: w,
+          child: Stack(alignment: Alignment.center, children: [
+            img,
+            // dégradés pour lire la source et la légende sur n'importe quelle image
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.black.withValues(alpha: 0.45), Colors.transparent, Colors.transparent, Colors.black.withValues(alpha: 0.6)],
+                    stops: const [0, 0.25, 0.6, 1],
+                  ),
+                ),
+              ),
+            ),
+            if (source.isNotEmpty)
+              Positioned(
+                left: 12,
+                right: 12,
+                top: 10,
+                child: Row(children: [
+                  if (url.startsWith('http')) ...[_SiteIcon(url: url, size: 22), const SizedBox(width: 8)],
+                  Expanded(
+                      child: Text(source,
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: _white.copyWith(fontSize: 14, fontWeight: FontWeight.w600))),
+                ]),
+              ),
+            loading
+                ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                : Container(
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
+                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
+                  ),
+            if (title.isNotEmpty)
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 10,
+                child: Text(title, maxLines: 4, overflow: TextOverflow.ellipsis, style: _white.copyWith(fontSize: 14.5, height: 1.25)),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (!share) return Padding(padding: const EdgeInsets.only(top: 6), child: card);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Flexible(child: card),
+      const SizedBox(width: 8),
+      Material(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        shape: const CircleBorder(),
+        child: IconButton(
+          tooltip: 'Partager',
+          icon: const Icon(Icons.shortcut_rounded),
+          onPressed: () => shareLink(context, url),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// Partager un lien : feuille de partage Android, sinon copie (PC, web).
+Future<void> shareLink(BuildContext context, String url) async {
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    try {
+      await const MethodChannel('fr.louis.messagerie/snap').invokeMethod('shareText', {'text': url});
+      return;
+    } catch (_) {}
+  }
+  await Clipboard.setData(ClipboardData(text: url));
+  if (context.mounted) toast(context, 'Lien copié');
+}
+
+/// Petite icône du site (favicon) ; rien si elle ne charge pas.
+class _SiteIcon extends StatelessWidget {
+  final String url;
+  final double size;
+  const _SiteIcon({required this.url, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    final host = Uri.tryParse(url)?.host;
+    if (host == null || host.isEmpty) return const SizedBox.shrink();
+    return ClipOval(
+      child: Container(
+        width: size,
+        height: size,
+        color: Colors.white,
+        padding: const EdgeInsets.all(3),
+        child: Image.network('https://$host/favicon.ico',
+            fit: BoxFit.contain, errorBuilder: (_, _, _) => Icon(Icons.play_circle_fill, size: size - 6, color: Colors.black87)),
+      ),
     );
   }
 }

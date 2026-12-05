@@ -174,6 +174,41 @@ void main() {
           }
         }
 
+        // aperçus de vidéos (façon Messenger) : lien seul, lien avec aperçu de la passerelle, vidéo reçue
+        appNavigatorKey.currentState!.popUntil((r) => r.isFirst);
+        await tester.runAsync(() async {
+          hs.pushEvent('!wa:test.local', {
+            'type': 'm.room.message',
+            'sender': loic,
+            'event_id': r'$v1',
+            'content': {
+              'msgtype': 'm.text',
+              'body': 'Une bonne action pour nos amis vegans\nhttps://www.facebook.com/reel/123456',
+              'com.beeper.linkpreviews': [
+                {'matched_url': 'https://www.facebook.com/reel/123456', 'og:title': 'J\'étais pas prêt 😭 #humour #vegan', 'og:site_name': 'Drôles Vidéos'}
+              ],
+            },
+          });
+          hs.pushEvent('!wa:test.local', {
+            'type': 'm.room.message',
+            'sender': loic,
+            'event_id': r'$v2',
+            'content': {'msgtype': 'm.video', 'body': 'Regarde ça', 'filename': 'video.mp4', 'url': 'mxc://test.local/vid', 'info': {'mimetype': 'video/mp4'}},
+          });
+          hs.pushEvent('!wa:test.local', {
+            'type': 'm.room.message',
+            'sender': FakeMatrix.me,
+            'event_id': r'$v3',
+            'content': {'msgtype': 'm.text', 'body': 'Et un article https://www.lemonde.fr/article'},
+          });
+          await Future.delayed(const Duration(seconds: 2));
+        });
+        appNavigatorKey.currentState!.push(MaterialPageRoute(
+            builder: (_) => ConversationView(contactKey: loicKey, onKeyChanged: (_) {}, standalone: true)));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        await shot(tester, '${label}_videos');
+
         await tester.runAsync(() async {
           await store.logout();
           await hs.stop();

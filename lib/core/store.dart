@@ -595,6 +595,25 @@ class AppStore extends ChangeNotifier {
     }
     final info = content['info'] is Map ? content['info'] as Map : const {};
     final voice = content['org.matrix.msc3245.voice'] != null;
+    // légende d'une vidéo : le corps n'est pas le nom du fichier
+    final fname = _str(content['filename']);
+    final caption = msgtype == 'm.video' && fname != null && body.trim().isNotEmpty && body != fname ? body.trim() : null;
+    final thumbInfo = info['thumbnail_url'];
+    Map<String, String>? preview;
+    final lp = content['com.beeper.linkpreviews'];
+    if (lp is List && lp.isNotEmpty && lp.first is Map) {
+      final m = lp.first as Map;
+      final url = _str(m['matched_url']) ?? _str(m['og:url']);
+      if (url != null) {
+        preview = {
+          'url': url,
+          if (_str(m['og:title']) != null) 'title': _str(m['og:title'])!,
+          if (_str(m['og:image']) != null) 'image': _str(m['og:image'])!,
+          if (_str(m['og:site_name']) != null) 'site': _str(m['og:site_name'])!,
+          if (_str(m['og:description']) != null) 'desc': _str(m['og:description'])!,
+        };
+      }
+    }
     switch (msgtype) {
       case 'm.image':
         body = (info['mimetype'] == 'image/gif') ? 'GIF' : '📷 Photo';
@@ -625,7 +644,10 @@ class AppStore extends ChangeNotifier {
         smsToSend: content['fr.louis.sms.pending'] == true,
         relayPending: content['fr.louis.relay.pending'] == true,
         width: _int(info['w']),
-        height: _int(info['h']));
+        height: _int(info['h']),
+        thumb: _str(thumbInfo),
+        caption: caption,
+        preview: preview);
   }
 
   String _stripReplyFallback(String body) {
