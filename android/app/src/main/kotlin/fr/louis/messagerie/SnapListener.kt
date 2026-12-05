@@ -36,6 +36,7 @@ class SnapListener : NotificationListenerService() {
         private const val QUEUE = "queue"
         private const val SEEN = "seen"
         const val CLEAR = "auto_clear" // applis dont on efface les notifications en double
+        const val MESSAGES_CHANNEL = "messages_popup" // canal des messages de Messagerie (notifications.dart)
 
         fun setAutoClear(ctx: Context, packages: List<String>) {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet(CLEAR, packages.toSet()).apply()
@@ -124,23 +125,64 @@ class SnapListener : NotificationListenerService() {
         instance = this
     }
 
-    override fun onListenerDisconnected() {
-        if (instance === this) instance = null
+    private fun isMessagesChannel(n: Notification?): Boolean =
+        n != null && android.os.Build.VERSION.SDK_INT >= 26 && n.channelId == MESSAGES_CHANNEL
+
+    private fun clearSet(): Set<String> =
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(CLEAR, emptySet()) ?: emptySet()
+
+    /** Jamais les appels, ni les notifications permanentes (services, envoi en cours…). */
+    private fun isPlainMessage(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification ?: return false
+        val isCall = n.category == Notification.CATEGORY_CALL || n.category == Notification.CATEGORY_MISSED_CALL
+        return !isCall && !sbn.isOngoing && (n.flags and Notification.FLAG_FOREGROUND_SERVICE) == 0
+    }
+
+    /** Nom de la conversation, comparable entre les applis (« Marie · SMS » → « marie »). */
+    private fun convName(n: Notification?): String? {
+        val t = n?.let { titleOf(it) } ?: return null
+        return t.substringBefore(" · ").trim().lowercase().ifEmpty { null }
+    }
+
+    /** Même conversation (noms égaux, ou l'un commence par l'autre : « Marie » / « Marie Dupont »). */
+    private fun same(a: String?, b: String?) = a != null && b != null && (a == b || a.startsWith(b) || b.startsWith(a))
+
+    /** Messagerie affiche déjà, depuis moins de 3 min, la notification de cette conversation. */
+    private fun messagerieShowsRecent(orig: StatusBarNotification): Boolean = try {
+        val now = System.currentTimeMillis()
+        val name = convName(orig.notification)
+        // résumé de groupe (sans nom de conversation) : effacé si Messagerie a une notification récente
+        val summary = (orig.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        activeNotifications?.any {
+            it.packageName == packageName && isMessagesChannel(it.notification) && now - it.postTime < 180_000 &&
+                (summary || same(convName(it.notification), name))
+        } == true
+    } catch (_: Exception) { false }
+
+    /** La notification de Messagerie est là : on retire les doubles de la même conversation. */
+    private fun clearDuplicates(mine: StatusBarNotification) {
+        val clear = clearSet()
+        if (clear.isEmpty()) return
+        val name = convName(mine.notification) ?: return
+        try {
+            activeNotifications?.filter { it.packageName in clear && isPlainMessage(it) && same(convName(it.notification), name) }
+                ?.forEach { try { cancelNotification(it.key) } catch (_: Exception) {} }
+        } catch (_: Exception) {}
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        // doubles notifications : on efface celle de l'appli d'origine (Messagerie a déjà la sienne)
+        // doubles notifications : on n'efface celle de l'appli d'origine QUE si Messagerie a déjà la sienne.
+        // Sinon (passerelle en retard, réseau lent) on la garde : un message n'est jamais silencieux.
+        // Quand celle de Messagerie arrive ensuite, les doubles restées affichées sont effacées.
         instance = this
+        if (sbn.packageName == packageName) {
+            if (isMessagesChannel(sbn.notification) && !sbn.isOngoing) clearDuplicates(sbn)
+            return
+        }
         val net = APPS[sbn.packageName]
         if (net == null) {
-            val clear = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(CLEAR, emptySet()) ?: emptySet()
-            if (sbn.packageName in clear) {
-                val n = sbn.notification
-                val isCall = n?.category == Notification.CATEGORY_CALL || n?.category == Notification.CATEGORY_MISSED_CALL
-                // jamais les appels, ni les notifications permanentes (services, envoi en cours…)
-                if (n != null && !isCall && !sbn.isOngoing && (n.flags and Notification.FLAG_FOREGROUND_SERVICE) == 0) {
-                    try { cancelNotification(sbn.key) } catch (_: Exception) {}
-                }
+            if (sbn.packageName in clearSet() && isPlainMessage(sbn) && messagerieShowsRecent(sbn)) {
+                try { cancelNotification(sbn.key) } catch (_: Exception) {}
             }
             return
         }

@@ -11,6 +11,8 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.63
+- Notifications : un SMS ou message n'est plus jamais silencieux, même si sa copie dans Messagerie arrive en retard.
 ## 2.9.62
 - Photos : on passe de l'une à l'autre en glissant, sans attendre ; double-toucher pour zoomer.
 - Notifications plus fiables quand l'appli est fermée.

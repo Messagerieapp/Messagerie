@@ -78,4 +78,10 @@ void main() {
     expect(s, contains('ResizeImage('));
     expect(s, contains('NeverScrollableScrollPhysics'));
   });
+
+  test('doubles notifications : celle de l\'appli d\'origine n\'est effacée que si Messagerie a déjà la sienne', () {
+    final s = src('android/app/src/main/kotlin/fr/louis/messagerie/SnapListener.kt');
+    expect(s, contains('messagerieShowsRecent(sbn)'));
+    expect(s, contains('clearDuplicates(sbn)'));
+  });
 }
