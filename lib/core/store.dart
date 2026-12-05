@@ -43,7 +43,7 @@ final kPushRules = <(String, Map<String, dynamic>)>[
     'fr.louis.edits',
     {
       'conditions': [
-        {'kind': 'event_match', 'key': r'content.m\.relates_to.rel_type', 'pattern': 'm.replace'},
+        {'kind': 'event_property_is', 'key': r'content.m\.relates_to.rel_type', 'value': 'm.replace'},
       ],
       'actions': <dynamic>[],
     }
