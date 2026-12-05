@@ -17,6 +17,9 @@ class Desktop with WindowListener, TrayListener {
   bool _tray = false;
   bool _hidden = false; // rangée près de l'horloge (retirée de la barre des tâches)
 
+  /// Fenêtre rangée près de l'horloge : rien n'est « à l'écran » (pas de lu automatique, notifications normales).
+  static bool get inTray => instance._hidden;
+
   Future<void> init() async {
     if (!isWindows) return;
     await windowManager.ensureInitialized();
@@ -63,6 +66,7 @@ class Desktop with WindowListener, TrayListener {
   }
 
   Future<void> show() async {
+    if (!isWindows) return;
     _hidden = false;
     await windowManager.setSkipTaskbar(false);
     await windowManager.show();

@@ -11,6 +11,7 @@ import '../common/widgets.dart';
 import '../contacts/contact_page.dart';
 import '../contacts/add_identity.dart';
 import '../contacts/reach.dart';
+import '../desktop/desktop.dart';
 import 'composer.dart';
 import 'message_actions.dart';
 import 'message_bubble.dart';
@@ -88,6 +89,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     if (!mounted) return;
     final st = WidgetsBinding.instance.lifecycleState;
     if (st == AppLifecycleState.hidden || st == AppLifecycleState.paused || st == AppLifecycleState.detached) return;
+    if (Desktop.inTray) return; // PC : fenêtre rangée près de l'horloge
     final c = store.contactByKey(widget.contactKey);
     if (c != null) store.markRead(c);
   }

@@ -161,6 +161,13 @@ void main() {
             await tester.pump(const Duration(seconds: 1));
             await tester.pump(const Duration(seconds: 1)); // fin de l'animation d'ouverture
             await shot(tester, '${label}_${e.key}');
+            // pages longues : la suite, écran par écran
+            final scroll = find.byType(Scrollable);
+            for (var n = 2; n <= 6 && scroll.evaluate().isNotEmpty; n++) {
+              await tester.drag(scroll.first, Offset(0, -size.height * 0.8), warnIfMissed: false);
+              await tester.pump(const Duration(milliseconds: 600));
+              await shot(tester, '${label}_${e.key}_$n');
+            }
           } catch (err) {
             // ignore: avoid_print
             print('PAGE ${e.key} : $err');

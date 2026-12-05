@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/app.dart';
 import '../../core/diag.dart';
 import '../chat/conversation.dart';
+import '../desktop/desktop.dart';
 import 'dnd.dart';
 import 'watch.dart';
 
@@ -317,6 +318,7 @@ class Notifications with WidgetsBindingObserver {
       return;
     }
     if (roomId == kWatchTestRoom) return;
+    await Desktop.instance.show(); // PC : la fenêtre revient si elle était rangée près de l'horloge
     await openRoom(roomId);
   }
 
@@ -336,7 +338,7 @@ class Notifications with WidgetsBindingObserver {
     if (!_ready) return;
     // appli fermée sur Android : c'est le service d'arrière-plan qui notifie
     if (isAndroid && !_foreground && await backgroundEnabled()) return;
-    if (_foreground && store.visibleRooms.contains(room.id)) return;
+    if (_foreground && !Desktop.inTray && store.visibleRooms.contains(room.id)) return;
     if (store.isRoomMuted(room, contactKey: c.key)) return; // pro coupé (mode Off travail)
     if (store.tagMuted(c)) return; // étiquette « Pas de notifications » (ex. Pub)
     if (await Dnd.active()) return; // « Ne pas déranger »

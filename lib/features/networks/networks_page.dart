@@ -320,6 +320,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
   final Map<String, TextEditingController> _inputs = {};
   bool _cancelled = false;
   bool _chooseManually = false;
+  String? _fieldError; // code PIN mal tapé : affiché sous le champ, sans « Recommencer »
 
   BridgeDef get b => widget.bridge;
   bool get _isPhone => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -530,31 +531,63 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
     switch (s['type']) {
       case 'user_input':
         final fields = List<Map<String, dynamic>>.from((s['user_input'] as Map)['fields'] ?? const []);
-        for (final f in fields) {
-          final c = _inputs.putIfAbsent(f['id'].toString(), () => TextEditingController());
+        final selects = fields.where((f) => f['type'] == 'select').toList();
+        final texts = fields.where((f) => f['type'] != 'select').toList();
+        for (final f in texts) {
+          final id = f['id'].toString();
+          final c = _inputs.putIfAbsent(id, () => TextEditingController());
+          final pin = _digitsOnly(f);
           out.add(Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: TextField(
               controller: c,
               obscureText: f['type'] == 'password',
-              keyboardType: f['type'] == 'phone_number' ? TextInputType.phone : null,
+              keyboardType: f['type'] == 'phone_number' || pin != null ? (pin != null ? TextInputType.number : TextInputType.phone) : null,
+              maxLength: pin,
+              textInputAction: TextInputAction.go,
+              onSubmitted: _busy || selects.isNotEmpty ? null : (_) => _sendInputs(fields),
               decoration: InputDecoration(
-                labelText: f['type'] == 'phone_number' ? 'Ton numéro (ex. +33 6 12 34 56 78)' : (f['name'] ?? f['id']).toString(),
-                helperText: f['type'] == 'phone_number' ? null : f['description']?.toString(),
+                labelText: f['type'] == 'phone_number'
+                    ? 'Ton numéro (ex. +33 6 12 34 56 78)'
+                    : s['step_id'] == 'fi.mau.meta.history_pin'
+                        ? 'Code à 6 chiffres'
+                        : (f['name'] ?? f['id']).toString(),
+                helperText: f['type'] == 'phone_number'
+                    ? null
+                    : s['step_id'] == 'fi.mau.meta.history_pin'
+                        ? 'Le code à 6 chiffres de ton stockage sécurisé Messenger'
+                        : f['description']?.toString(),
+                helperMaxLines: 3,
+                errorText: pin != null ? _fieldError : null,
                 border: const OutlineInputBorder(),
               ),
             ),
           ));
         }
+        if (selects.isNotEmpty) {
+          // Choix proposés par la passerelle : des boutons, le premier (ou « restore ») mis en avant.
+          for (final f in selects) {
+            final opts = _options(f);
+            for (final o in opts) {
+              final main = o.$1 == 'restore' || (!opts.any((x) => x.$1 == 'restore') && o == opts.first);
+              final label = _optionLabel(o.$1, o.$2);
+              void pick() {
+                _inputs.putIfAbsent(f['id'].toString(), () => TextEditingController()).text = o.$1;
+                if (selects.length == 1) _sendInputs(fields);
+              }
+              out.add(Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: main
+                    ? FilledButton(onPressed: _busy ? null : pick, child: Padding(padding: const EdgeInsets.all(12), child: Text(label)))
+                    : OutlinedButton(onPressed: _busy ? null : pick, child: Padding(padding: const EdgeInsets.all(12), child: Text(label))),
+              ));
+            }
+          }
+          if (_busy) out.add(const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator())));
+          if (selects.length == 1) break;
+        }
         out.add(FilledButton(
-          onPressed: _busy
-              ? null
-              : () => _submit('user_input', {
-                    for (final f in fields)
-                      f['id'].toString(): f['type'] == 'phone_number'
-                          ? _inputs[f['id'].toString()]!.text.replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^0'), '+33')
-                          : _inputs[f['id'].toString()]!.text.trim(),
-                  }),
+          onPressed: _busy ? null : () => _sendInputs(fields),
           child: Padding(
               padding: const EdgeInsets.all(12),
               child: _busy
@@ -601,6 +634,46 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
     return out;
   }
 
+  /// Champ « chiffres seulement » (ex. code PIN ^[0-9]{6}$) : renvoie le nombre de chiffres attendu.
+  static int? _digitsOnly(Map<String, dynamic> f) {
+    final p = f['pattern']?.toString() ?? '';
+    final m = RegExp(r'^\^?(?:\[0-9\]|\\d)\{(\d+)\}\$?$').firstMatch(p);
+    return m == null ? null : int.tryParse(m.group(1)!);
+  }
+
+  /// Options d'un champ « select » : chaînes simples ou {value, label}.
+  static List<(String, String)> _options(Map<String, dynamic> f) => [
+        for (final o in (f['options'] as List?) ?? const [])
+          if (o is Map)
+            ((o['value'] ?? o['id'] ?? '').toString(), (o['label'] ?? o['name'] ?? o['value'] ?? '').toString())
+          else
+            (o.toString(), o.toString()),
+      ];
+
+  static String _optionLabel(String value, String label) => switch (value) {
+        'restore' => 'Récupérer mon historique',
+        'skip' => 'Passer',
+        _ => label.isEmpty ? value : label,
+      };
+
+  void _sendInputs(List<Map<String, dynamic>> fields) {
+    for (final f in fields) {
+      final pin = _digitsOnly(f);
+      final v = _inputs[f['id'].toString()]?.text.trim() ?? '';
+      if (pin != null && v.isNotEmpty && !RegExp('^[0-9]{$pin}\$').hasMatch(v)) {
+        setState(() => _fieldError = 'Il faut exactement $pin chiffres.');
+        return;
+      }
+    }
+    _fieldError = null;
+    _submit('user_input', {
+      for (final f in fields)
+        f['id'].toString(): f['type'] == 'phone_number'
+            ? (_inputs[f['id'].toString()]?.text ?? '').replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^0'), '+33')
+            : (_inputs[f['id'].toString()]?.text ?? '').trim(),
+    });
+  }
+
   /// Des explications simples, en français, pour les étapes connues.
   String? _help(Map<String, dynamic> s) {
     final d = s['display_and_wait'] as Map?;
@@ -626,7 +699,14 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
     }
     if (b.id == 'bluesky' && s['type'] == 'user_input') {
       return 'Ton identifiant Bluesky (ex. louis.bsky.social) et ton mot de passe.';
-    }    if (s['type'] == 'cookies') {
+    }
+    if (s['step_id'] == 'fi.mau.meta.history_restore') {
+      return 'Récupérer tes anciens messages Messenger ? Il faudra ensuite le code à 6 chiffres de ton stockage sécurisé Messenger.';
+    }
+    if (s['step_id'] == 'fi.mau.meta.history_pin') {
+      return 'Tape le code à 6 chiffres de ton stockage sécurisé Messenger (celui que Messenger te demande sur un nouvel appareil).';
+    }
+    if (s['type'] == 'cookies') {
       return 'Une page ${b.label} va s\'ouvrir : connecte-toi normalement. L\'appli récupère la connexion toute seule.';
     }
     return null;
