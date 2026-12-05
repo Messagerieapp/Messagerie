@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/models.dart';
 import 'package:messagerie/core/store.dart';
@@ -214,6 +216,19 @@ void main() {
     expect(back.isImportantSender('A@b.fr'), true);
     expect(back.notifyReactions, false);
     expect(AppSettings.fromJson(null).mailNotify, 'off', reason: 'rien d\'activé sans l\'utilisateur');
+  });
+
+  test('notifications : noms de l\'appli, jamais un identifiant technique', () async {
+    expect(AppStore.friendlyId('@meta_1500336220:test.local'), 'Contact Messenger');
+    expect(AppStore.friendlyId('@whatsapp_lid-70094017265714:test.local'), 'Contact WhatsApp');
+    expect(AppStore.friendlyId('@whatsapp_33612345678:test.local'), '+33612345678');
+    expect(AppStore.friendlyId('@jason:test.local'), 'jason');
+    final j = jsonDecode(s.notifNamesJson()) as Map;
+    // conversation à deux : le nom du contact fusionné ; groupe : son nom, et chaque membre par son nom
+    expect((j['r'] as Map)['!wa1:test.local'][0], startsWith('Loïc Martin'));
+    expect((j['r'] as Map)['!grp:test.local'], ['Foot du jeudi', 1, 'WhatsApp']);
+    expect((j['s'] as Map)[jason], 'Jason');
+    expect((j['s'] as Map).values.any((v) => '$v'.contains('_')), false);
   });
 
   test('mauvais mot de passe refusé', () async {

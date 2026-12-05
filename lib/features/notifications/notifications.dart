@@ -958,6 +958,7 @@ class _BackgroundSync extends TaskHandler {
     if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
     final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     blockedRooms = mutedRoomsNow(p, DateTime.now());
+    _loadAppNames(p, hs, token);
     final accepted = await _acceptInvites(data, hs, token);
     if (since != null) await _clearRead(data);
     if (since != null && !_appInForeground && !await Dnd.active()) {
@@ -984,6 +985,41 @@ class _BackgroundSync extends TaskHandler {
   }
 
   bool _afterInvite = false;
+
+  // Noms tels que l'appli les affiche (contacts fusionnés, renommés), écrits par l'appli : jamais d'identifiant.
+  Map<String, List> _appRooms = {};
+  Map<String, String> _appPeople = {};
+  final Map<String, String> _fetchedNames = {};
+  String _hs = '';
+  String _token = '';
+
+  void _loadAppNames(SharedPreferences p, String hs, String token) {
+    _hs = hs;
+    _token = token;
+    try {
+      final j = jsonDecode(p.getString('notifNames') ?? '{}') as Map;
+      _appRooms = {for (final e in ((j['r'] as Map?) ?? const {}).entries) '${e.key}': e.value as List};
+      _appPeople = {for (final e in ((j['s'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
+    } catch (_) {}
+  }
+
+  /// Nom d'une personne : celui de l'appli, sinon celui de la conversation (évènements reçus), sinon
+  /// demandé au serveur, sinon un nom de secours lisible (« Contact Messenger », numéro).
+  Future<String> _personName(String roomId, String userId, Map<String, String> fromSync) async {
+    final known = _appPeople[userId] ?? fromSync[userId] ?? _fetchedNames[userId];
+    if (known != null && known.isNotEmpty) return AppStore.cleanName(known);
+    try {
+      final r = await _http
+          .get(
+              Uri.parse(
+                  '$_hs/_matrix/client/v3/rooms/${Uri.encodeComponent(roomId)}/state/m.room.member/${Uri.encodeComponent(userId)}'),
+              headers: {'Authorization': 'Bearer $_token'})
+          .timeout(const Duration(seconds: 10));
+      final dn = r.statusCode == 200 ? (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['displayname'] : null;
+      if (dn is String && dn.trim().isNotEmpty) return AppStore.cleanName(_fetchedNames[userId] = dn);
+    } catch (_) {}
+    return AppStore.friendlyId(userId);
+  }
 
   /// E-mails (réglage « E-mails » : aucun, importants, tous), au plus toutes les 4 min. Fait après les messages,
   /// pour ne jamais retarder leurs notifications.
@@ -1041,20 +1077,14 @@ class _BackgroundSync extends TaskHandler {
         final t = jsonDecode(utf8.decode(target.bodyBytes));
         if (t is! Map || t['sender'] != me) continue; // seulement les réactions à MES messages
         final sender = ev['sender'] as String;
-        var who = AppStore.cleanName(sender.split(':').first.substring(1));
-        try {
-          final m = await _http
-              .get(Uri.parse('$hs/_matrix/client/v3/rooms/$r/state/m.room.member/${Uri.encodeComponent(sender)}'), headers: h)
-              .timeout(const Duration(seconds: 15));
-          final dn = m.statusCode == 200 ? (jsonDecode(utf8.decode(m.bodyBytes)) as Map)['displayname'] : null;
-          if (dn is String && dn.isNotEmpty) who = AppStore.cleanName(dn);
-        } catch (_) {}
+        final who = await _personName(roomId, sender, const {});
+        final app = _appRooms[roomId];
         final c = t['content'] is Map ? t['content'] as Map : const {};
-        final net = _networkLabel(null, sender);
+        final net = app != null && app.length > 2 && '${app[2]}'.isNotEmpty ? '${app[2]}' : _networkLabel(null, sender);
         await showMessageNotification(
           _plugin,
           id: '$roomId|r'.hashCode,
-          title: '$who · $net',
+          title: '${app != null ? app[0] : who} · $net',
           body: reactionText(who, '${rel['key'] ?? ''}', notifText(c['msgtype']?.toString(), c['body']?.toString() ?? '')),
           roomId: roomId,
           canReply: false,
@@ -1202,8 +1232,6 @@ class _BackgroundSync extends TaskHandler {
           e['content']['m.relates_to']?['rel_type'] != 'm.replace');
       if (msgs.isEmpty) return;
       final last = msgs.last;
-      String nameOf(String sender) =>
-          AppStore.cleanName(names[sender] ?? roomName ?? (sender.length > 1 ? sender.split(':').first.substring(1) : 'Nouveau message'));
       String textOf(Map e) {
         if (e['type'] == 'm.sticker') return 'Autocollant';
         if (e['type'] == 'org.matrix.msc3381.poll.start' || e['type'] == 'm.poll.start') return '📊 Sondage';
@@ -1212,16 +1240,25 @@ class _BackgroundSync extends TaskHandler {
       }
 
       final sender = last['sender'] as String;
+      // noms résolus d'abord (appli, conversation, serveur), jamais d'identifiant technique
+      final people = <String, String>{};
+      for (final e in msgs) {
+        final u = e['sender'] as String;
+        people[u] ??= await _personName(entry.key as String, u, names);
+      }
+      String nameOf(String u) => people[u] ?? AppStore.friendlyId(u);
+      final app = _appRooms[entry.key];
       final who = nameOf(sender);
-      final net = _networkLabel(protocol, sender);
+      final net = app != null && app.length > 2 && '${app[2]}'.isNotEmpty ? '${app[2]}' : _networkLabel(protocol, sender);
       final body = textOf(last);
       final count = msgs.length;
-      final group = roomName != null && AppStore.cleanName(roomName) != who;
+      final group = app != null ? app[1] == 1 : roomName != null && AppStore.cleanName(roomName) != who;
+      final title = app != null ? '${app[0]}' : (group ? AppStore.cleanName(roomName!) : who);
       final unreadN = room['unread_notifications']?['notification_count'];
       await showMessageNotification(
         _plugin,
         id: (entry.key as String).hashCode,
-        title: group ? '${AppStore.cleanName(roomName)} · $net' : '$who · $net',
+        title: '$title · $net',
         body: '${group ? '$who : ' : ''}$body${count > 1 ? '  (+${count - 1})' : ''}',
         roomId: entry.key as String,
         eventId: last['event_id'] is String ? last['event_id'] as String : null,
@@ -1229,14 +1266,14 @@ class _BackgroundSync extends TaskHandler {
         lines: [
           for (final e in msgs)
             NotifLine(
-              who: nameOf(e['sender'] as String),
+              who: group ? nameOf(e['sender'] as String) : title,
               key: e['sender'] as String,
               text: textOf(e),
               ts: (e['origin_server_ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
             ),
         ],
         network: net,
-        groupName: group ? AppStore.cleanName(roomName) : null,
+        groupName: group ? title : null,
         unread: unreadN is num ? unreadN.toInt() : null,
       );
       Diag.count('notif_affichee_fond');

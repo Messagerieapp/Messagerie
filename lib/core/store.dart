@@ -1002,9 +1002,52 @@ class AppStore extends ChangeNotifier {
   }
 
   /// « @jason:serveur » → « jason » (jamais d'erreur sur un identifiant vide ou bizarre).
-  static String _localName(String userId) {
-    final l = userId.split(':').first;
-    return l.startsWith('@') ? l.substring(1) : (l.isEmpty ? 'Quelqu\'un' : l);
+  static String _localName(String userId) => friendlyId(userId);
+
+  /// Nom de secours, jamais un identifiant technique : « @whatsapp_33612345678:x » → « +33612345678 »,
+  /// « @meta_1500336220:x » → « Contact Messenger », « @jason:x » → « jason ».
+  static String friendlyId(String userId) {
+    final l0 = userId.split(':').first;
+    final l = l0.startsWith('@') ? l0.substring(1) : l0;
+    if (l.isEmpty) return 'Quelqu\'un';
+    final m = RegExp(r'^(whatsapp|meta|facebook|messenger|instagram|gmessages|signal|telegram|discord|slack|twitter|bluesky|linkedin)_(.+)$')
+        .firstMatch(l.toLowerCase());
+    if (m == null) return l;
+    final rest = m.group(2)!;
+    final phone = RegExp(r'^\+?(\d{8,15})$').firstMatch(rest);
+    if (phone != null && m.group(1) != 'meta' && m.group(1) != 'instagram') return '+${phone.group(1)}';
+    final label = switch (m.group(1)) {
+      'whatsapp' => 'WhatsApp',
+      'meta' || 'facebook' || 'messenger' => 'Messenger',
+      'instagram' => 'Instagram',
+      'gmessages' => 'SMS',
+      final x => '${x![0].toUpperCase()}${x.substring(1)}',
+    };
+    return 'Contact $label';
+  }
+
+  /// Noms tels que l'appli les affiche, pour les notifications faites appli fermée :
+  /// {r: {salon: [titre, groupe 0/1, réseau]}, s: {personne: nom}}.
+  String notifNamesJson() {
+    final rr = <String, List<Object>>{};
+    final ss = <String, String>{};
+    for (final c in contacts(includeTrash: true, focus: false)) {
+      for (final r in c.rooms) {
+        final group = isGroup(r);
+        rr[r.id] = [group ? roomName(r) : c.name, group ? 1 : 0, networkOf(r)?.label ?? ''];
+        for (final e in r.displayNames.entries) {
+          if (ss.length > 5000) break;
+          if (e.key != myUserId) ss[e.key] = cleanName(e.value);
+        }
+        // conversation à deux : la personne porte le nom du contact (fusionné, renommé)
+        if (!group) {
+          for (final u in _otherPeople(r)) {
+            ss[u] = c.name;
+          }
+        }
+      }
+    }
+    return jsonEncode({'r': rr, 's': ss});
   }
 
   static String cleanName(String n) => n
@@ -1281,7 +1324,8 @@ class AppStore extends ChangeNotifier {
         ..sort();
     }
     final rule = jsonEncode(settings.proRule);
-    final notif = '${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}';
+    final names = notifNamesJson();
+    final notif = '${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}|${names.hashCode}';
     final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule|$notif';
     if (stamp == _mutedStamp) return;
     _mutedStamp = stamp;
@@ -1293,6 +1337,7 @@ class AppStore extends ChangeNotifier {
     await p.setBool('notifyReactions', settings.notifyReactions);
     await p.setString('mailNotify', settings.mailNotify);
     await p.setStringList('importantSenders', settings.importantSenders);
+    await p.setString('notifNames', names);
   }
 
   Future<void> linkRoom(String contactKey, String roomId) async {
