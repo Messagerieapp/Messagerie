@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.58
+- Réception plus fiable : une nouvelle conversation ouverte par un réseau apparaît toute seule, et un message bizarre ne bloque plus les autres.
+- Connexion Messenger : récupération de l'ancien historique. Favoris et réglages jamais perdus hors connexion.
+- PC et web : notifications quand l'appli est rangée ou l'onglet caché, mode sombre plus lisible, Entrée passe au champ suivant à la connexion.
 ## 2.9.57
 - Accueil : tire la liste vers le bas pour actualiser tes conversations.
 ## 2.9.56
