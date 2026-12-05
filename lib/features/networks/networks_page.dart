@@ -308,6 +308,9 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
 class ConnectFlowPage extends StatefulWidget {
   final BridgeDef bridge;
   const ConnectFlowPage({super.key, required this.bridge});
+
+  /// Erreur de la passerelle traduite (testée à part).
+  static String? bridgeErrorText(String? stepId, String instructions) => _ConnectFlowPageState.bridgeErrorText(stepId, instructions);
   @override
   State<ConnectFlowPage> createState() => _ConnectFlowPageState();
 }
@@ -509,6 +512,13 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
     final instructions = (s['instructions'] as String?) ?? '';
     final help = _help(s);
     final out = <Widget>[
+      if (_bridgeError(s) case final err?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(err,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.error)),
+        ),
       if (help != null) Text(help, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
       if (help == null && instructions.isNotEmpty) Text(instructions, textAlign: TextAlign.center),
       const SizedBox(height: 16),
@@ -599,7 +609,9 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
             padding: const EdgeInsets.only(top: 8),
             child: TextButton(
                 onPressed: _busy ? null : () => _sendInputs(fields, skip: true),
-                child: const Text('Je n\'ai pas de code, passer')),
+                child: Text((pinAttemptsLeft((s['instructions'] as String?) ?? '') ?? 99) <= 2
+                    ? 'Passer (ne pas risquer de bloquer ma sauvegarde)'
+                    : 'Je n\'ai pas de code, passer')),
           ));
         }
       case 'display_and_wait':
@@ -696,6 +708,40 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
             : (_inputs[f['id'].toString()]?.text ?? '').trim(),
     });
   }
+
+  /// Essais restants annoncés par Messenger pour le code (null si inconnu).
+  static int? pinAttemptsLeft(String instructions) {
+    final m = RegExp(r'(\d+) attempts? remaining', caseSensitive: false).firstMatch(instructions);
+    return m == null ? null : int.tryParse(m.group(1)!);
+  }
+
+  /// Erreur renvoyée par la passerelle sur une étape connue (même étape, texte d'erreur) : traduite, en rouge.
+  /// Sans ça, notre texte fixe masquerait « code refusé » et l'utilisateur épuiserait ses essais.
+  static String? bridgeErrorText(String? stepId, String instructions) {
+    if (stepId != 'fi.mau.meta.history_pin' && stepId != 'fi.mau.meta.history_restore') return null;
+    final first = instructions.trim().split('\n').first.trim();
+    final lower = first.toLowerCase();
+    final isError = lower.startsWith("couldn't") ||
+        lower.startsWith('could not') ||
+        lower.contains("hasn't confirmed") ||
+        lower.contains('attempt') ||
+        lower.contains('failed') ||
+        lower.contains('error');
+    if (!isError) return null;
+    final n = pinAttemptsLeft(first);
+    if (lower.contains('verify your pin') || n != null) {
+      final base = n == null ? 'Code refusé par Messenger.' : 'Code refusé par Messenger : il reste $n essai${n > 1 ? 's' : ''}.';
+      return n != null && n <= 2 ? '$base Si tu n\'es pas sûr du code, touche « Passer » pour ne pas bloquer ta sauvegarde.' : base;
+    }
+    if (lower.contains('restore encrypted history')) return 'Impossible de récupérer l\'historique, tu peux passer.';
+    if (lower.contains('check your saved history')) return 'Impossible de vérifier l\'historique sauvegardé, tu peux passer.';
+    if (lower.contains("hasn't confirmed")) return 'Messenger n\'a pas encore confirmé la récupération : réessaie dans un instant ou passe.';
+    if (lower.contains('save history setup')) return 'Impossible d\'enregistrer ce choix, réessaie ou passe.';
+    if (lower.contains('queue your saved history')) return 'Impossible de lancer la récupération de l\'historique, tu peux passer.';
+    return first;
+  }
+
+  String? _bridgeError(Map<String, dynamic> s) => bridgeErrorText(s['step_id']?.toString(), (s['instructions'] as String?) ?? '');
 
   /// Des explications simples, en français, pour les étapes connues.
   String? _help(Map<String, dynamic> s) {

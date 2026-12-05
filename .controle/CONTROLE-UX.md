@@ -18,7 +18,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.
 - Accueil : tirer vers le bas en haut de la liste actualise les conversations `[garde]`.
-- Connexion Messenger : « récupérer l'historique » en boutons, code PIN à 6 chiffres au clavier numérique, « Passer » sans code ; un champ vide affiche un message (jamais « Continuer » muet) `[garde]` (connect_flow_test).
+- Connexion Messenger : « récupérer l'historique » en boutons, code PIN à 6 chiffres au clavier numérique, « Passer » sans code ; un champ vide affiche un message (jamais « Continuer » muet) ; une erreur de la passerelle (code refusé, N essais) s'affiche en rouge, en français `[garde]` (connect_flow_test).
 
 ## Windows (.exe)
 - La croix / « Fermer la fenêtre » de la barre des tâches ferment vraiment (ou rangent près de l'horloge avec
