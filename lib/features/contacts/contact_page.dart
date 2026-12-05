@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
+import '../chat/conversation_media.dart';
 import 'mute.dart';
 import 'share_contact.dart';
 import '../common/widgets.dart';
@@ -247,6 +248,20 @@ class _ContactPageState extends State<ContactPage> {
                   leading: const Icon(Icons.edit_outlined),
                   title: const Text('Renommer le groupe'),
                   onTap: () => _rename(context, c),
+                ),
+              ]),
+            ],
+
+            // ---------- Photos, liens et fichiers de la conversation ----------
+            if (!_editing && c.rooms.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              _Group(children: [
+                ListTile(
+                  leading: Icon(Icons.perm_media_outlined, color: Theme.of(context).colorScheme.primary),
+                  title: const Text('Photos, liens et fichiers'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => ConversationMediaPage(contactKey: c.key))),
                 ),
               ]),
             ],

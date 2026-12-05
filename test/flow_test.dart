@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/models.dart';
 import 'package:messagerie/core/store.dart';
 import 'package:messagerie/core/settings.dart';
+import 'package:messagerie/features/chat/conversation_media.dart';
 import 'package:messagerie/features/contacts/received_contact.dart';
 import 'package:messagerie/features/contacts/share_contact.dart';
 import 'package:messagerie/features/share/share_in.dart';
@@ -439,6 +440,32 @@ void main() {
     expect(await s.searchMessages('   '), isEmpty, reason: 'champ vide : aucun résultat');
     // accents ignorés
     expect((await s.searchMessages('qui VIENT jeudi')).length, 1);
+  });
+
+  test('rechercher dans une conversation : seulement ses réseaux à elle', () async {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    final r = await s.searchIn(loic, 'pizza');
+    expect(r, isNotEmpty);
+    final ids = loic.rooms.map((x) => x.id).toSet();
+    expect(r.every((m) => ids.contains(m.roomId)), true, reason: 'pas les messages du groupe ni du vendeur');
+    for (var i = 1; i < r.length; i++) {
+      expect(r[i - 1].ts >= r[i].ts, true, reason: 'le plus récent d\'abord');
+    }
+  });
+
+  test('photos, liens et fichiers d\'une conversation', () {
+    Msg m(String id, String type, String body, {String? mxc, int ts = 1}) =>
+        Msg(eventId: id, roomId: '!r', sender: '@a', ts: ts, body: body, msgtype: type, mine: false)..mxc = mxc;
+    final all = ConvMedia.of([
+      m('1', 'm.image', '📷 Photo', mxc: 'mxc://a/1', ts: 1),
+      m('2', 'm.text', 'Regarde https://exemple.fr/a. et https://youtu.be/x', ts: 2),
+      m('3', 'm.file', '📎 devis.pdf', mxc: 'mxc://a/3', ts: 3),
+      m('4', 'm.video', '🎬 Vidéo', mxc: 'mxc://a/4', ts: 4),
+      m('5', 'm.text', 'encore https://exemple.fr/a', ts: 5),
+    ]);
+    expect(all.media.map((x) => x.eventId), ['4', '1'], reason: 'photos et vidéos, le plus récent d\'abord');
+    expect(all.files.single.eventId, '3');
+    expect(all.links.map((x) => x.$1), ['https://exemple.fr/a', 'https://youtu.be/x'], reason: 'sans doublon ni ponctuation');
   });
 
   test('pro / perso : pro coupé, le service d\'arrière-plan suit l\'heure', () async {

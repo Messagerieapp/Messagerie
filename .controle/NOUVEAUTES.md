@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.72
+- Rechercher dans une conversation : loupe en haut, flèches pour passer d'un résultat à l'autre.
+- Fiche → « Photos, liens et fichiers » : tout ce que vous avez échangé, tous réseaux confondus.
 ## 2.9.71
 - Transférer un message (texte, photo, vidéo, fichier) vers une ou plusieurs conversations : appui long → Transférer.
 - Couper les notifications d'une conversation 1 h, 8 h, 1 semaine ou toujours (appui long sur l'accueil, ou « Silence » sur la fiche).

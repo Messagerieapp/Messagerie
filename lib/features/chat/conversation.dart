@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/contact_page.dart';
-import '../contacts/add_identity.dart';
 import '../contacts/reach.dart';
 import '../desktop/desktop.dart';
 import 'composer.dart';
@@ -60,6 +59,13 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   Timer? _highlightTimer;
   int _lastCount = 0;
   Set<String> _visible = {};
+  // recherche dans la conversation
+  bool _searching = false;
+  final _searchCtl = TextEditingController();
+  List<Msg> _hits = [];
+  int _hit = 0;
+  bool _searchBusy = false;
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -100,13 +106,15 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     WidgetsBinding.instance.removeObserver(this);
     store.visibleRooms.removeAll(_visible);
     _highlightTimer?.cancel();
+    _searchDebounce?.cancel();
+    _searchCtl.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
   /// Toucher l'aperçu d'un message cité : la conversation remonte jusqu'à lui (en chargeant
   /// l'historique si besoin) et il s'allume un instant.
-  Future<void> _jumpTo(String eventId) async {
+  Future<void> _jumpTo(String eventId, {String notFound = 'Message d\'origine introuvable'}) async {
     for (var step = 0; step < 120 && mounted; step++) {
       final c = store.contactByKey(widget.contactKey);
       if (c == null) return;
@@ -144,7 +152,75 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
       }
       await WidgetsBinding.instance.endOfFrame;
     }
-    if (mounted) toast(context, 'Message d\'origine introuvable');
+    if (mounted) toast(context, notFound);
+  }
+
+  /// Recherche dans cette conversation (tous ses réseaux), du plus récent au plus ancien.
+  void _onSearch(String q) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () async {
+      final c = store.contactByKey(widget.contactKey);
+      if (c == null || !mounted) return;
+      if (q.trim().isEmpty) {
+        setState(() => _hits = []);
+        return;
+      }
+      setState(() => _searchBusy = true);
+      final hits = await store.searchIn(c, q);
+      if (!mounted || _searchCtl.text != q) return;
+      setState(() {
+        _hits = hits;
+        _hit = 0;
+        _searchBusy = false;
+      });
+      if (hits.isNotEmpty) _jumpTo(hits.first.eventId, notFound: 'Message trop ancien pour l\'afficher ici');
+    });
+  }
+
+  void _goHit(int d) {
+    if (_hits.isEmpty) return;
+    setState(() => _hit = (_hit + d).clamp(0, _hits.length - 1));
+    _jumpTo(_hits[_hit].eventId, notFound: 'Message trop ancien pour l\'afficher ici');
+  }
+
+  PreferredSizeWidget _searchBar() {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return AppBar(
+      leading: IconButton(
+        tooltip: 'Fermer la recherche',
+        icon: const Icon(Icons.close),
+        onPressed: () => setState(() {
+          _searching = false;
+          _searchCtl.clear();
+          _hits = [];
+        }),
+      ),
+      titleSpacing: 0,
+      title: TextField(
+        controller: _searchCtl,
+        autofocus: true,
+        textInputAction: TextInputAction.search,
+        onChanged: _onSearch,
+        onSubmitted: (_) => _goHit(1),
+        decoration: const InputDecoration(hintText: 'Rechercher dans la conversation', border: InputBorder.none),
+      ),
+      actions: [
+        if (_searchBusy)
+          const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+        else if (_searchCtl.text.trim().isNotEmpty)
+          Center(child: Text(_hits.isEmpty ? 'Aucun' : '${_hit + 1}/${_hits.length}', style: TextStyle(color: muted))),
+        IconButton(
+          tooltip: 'Plus ancien',
+          icon: const Icon(Icons.keyboard_arrow_up_rounded),
+          onPressed: _hit + 1 < _hits.length ? () => _goHit(1) : null,
+        ),
+        IconButton(
+          tooltip: 'Plus récent',
+          icon: const Icon(Icons.keyboard_arrow_down_rounded),
+          onPressed: _hit > 0 ? () => _goHit(-1) : null,
+        ),
+      ],
+    );
   }
 
   Future<void> _loadMore() async {
@@ -284,7 +360,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         final groupChat = c.rooms.any(store.isGroup);
 
         return Scaffold(
-          appBar: AppBar(
+          appBar: _searching ? _searchBar() : AppBar(
             automaticallyImplyLeading: widget.standalone,
             titleSpacing: widget.standalone ? 0 : 16,
             title: InkWell(
@@ -307,12 +383,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
               ]),
             ),
             actions: [
-              if (!groupChat)
-                IconButton(
-                  tooltip: 'Ajouter une identité',
-                  icon: const Icon(Icons.person_add_alt_1_outlined),
-                  onPressed: () => addIdentity(context, c),
-                ),
+              // « Ajouter une identité » : dans la fiche (place laissée au nom et à la recherche)
               GestureDetector(
                 onLongPress: () => callContact(context, c, choose: true),
                 child: IconButton(
@@ -327,6 +398,11 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                   icon: const Icon(Icons.auto_awesome_outlined),
                   onPressed: () => _summarize(c),
                 ),
+              IconButton(
+                tooltip: 'Rechercher dans la conversation',
+                icon: const Icon(Icons.search_rounded),
+                onPressed: () => setState(() => _searching = true),
+              ),
               IconButton(
                 tooltip: 'Fiche contact',
                 icon: const Icon(Icons.info_outline_rounded),

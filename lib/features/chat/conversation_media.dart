@@ -1,0 +1,194 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/app.dart';
+import '../common/widgets.dart';
+import '../contacts/reach.dart';
+import '../media/images.dart';
+import '../media/save.dart';
+import 'link_preview.dart';
+
+/// Ce qu'une conversation contient : photos et vidéos, liens, fichiers (le plus récent d'abord).
+class ConvMedia {
+  final List<Msg> media;
+  final List<(String, Msg)> links;
+  final List<Msg> files;
+  const ConvMedia(this.media, this.links, this.files);
+
+  static ConvMedia of(List<Msg> timeline) {
+    final media = <Msg>[], files = <Msg>[];
+    final links = <(String, Msg)>[];
+    final seen = <String>{};
+    for (final m in timeline.reversed) {
+      if (m.deleted) continue;
+      if (m.mxc != null && (m.isImage || m.msgtype == 'm.video')) {
+        media.add(m);
+      } else if (m.mxc != null && m.msgtype == 'm.file') {
+        files.add(m);
+      } else if (m.mxc == null && (m.msgtype == 'm.text' || m.msgtype == 'm.notice')) {
+        for (final (part, isLink) in splitLinks(m.body)) {
+          if (isLink && seen.add(part)) links.add((part, m));
+        }
+      }
+    }
+    return ConvMedia(media, links, files);
+  }
+}
+
+/// Fiche → « Photos, liens et fichiers » : tout ce qui a été échangé, tous réseaux confondus.
+class ConversationMediaPage extends StatefulWidget {
+  final String contactKey;
+  const ConversationMediaPage({super.key, required this.contactKey});
+  @override
+  State<ConversationMediaPage> createState() => _ConversationMediaPageState();
+}
+
+class _ConversationMediaPageState extends State<ConversationMediaPage> {
+  bool _loading = false;
+
+  Future<void> _more(Contact c) async {
+    setState(() => _loading = true);
+    try {
+      // plusieurs pages d'un coup : les photos sont souvent loin dans l'historique
+      for (var i = 0; i < 5 && c.rooms.any((r) => r.hasMoreHistory); i++) {
+        await store.loadHistory(c);
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
+  }
+
+  static String _name(Msg m) => m.body.replaceFirst(RegExp(r'^(📎|🎬)\s*'), '');
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final c = store.contactByKey(widget.contactKey);
+        if (c == null) return const Scaffold();
+        final all = ConvMedia.of(store.mergedTimeline(c));
+        final more = c.rooms.any((r) => r.hasMoreHistory);
+        final scheme = Theme.of(context).colorScheme;
+        Widget footer() => !more
+            ? const SizedBox(height: 24)
+            : Padding(
+                padding: const EdgeInsets.all(16),
+                child: Center(
+                  child: _loading
+                      ? const CircularProgressIndicator()
+                      : TextButton.icon(
+                          onPressed: () => _more(c),
+                          icon: const Icon(Icons.history_rounded),
+                          label: const Text('Chercher plus ancien'),
+                        ),
+                ),
+              );
+        Widget empty(String t) => ListView(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 40, 24, 8),
+                child: Text(t, textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant)),
+              ),
+              footer(),
+            ]);
+        final photos = all.media.where((m) => m.isImage).toList();
+        return DefaultTabController(
+          length: 3,
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text(c.name),
+              bottom: TabBar(tabs: [
+                Tab(text: 'Médias (${all.media.length})'),
+                Tab(text: 'Liens (${all.links.length})'),
+                Tab(text: 'Fichiers (${all.files.length})'),
+              ]),
+            ),
+            body: TabBarView(children: [
+              // ---------- Photos et vidéos ----------
+              all.media.isEmpty
+                  ? empty('Aucune photo ni vidéo pour l\'instant.')
+                  : CustomScrollView(slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.all(2),
+                        sliver: SliverGrid.builder(
+                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 160, mainAxisSpacing: 2, crossAxisSpacing: 2),
+                          itemCount: all.media.length,
+                          itemBuilder: (_, i) {
+                            final m = all.media[i];
+                            final video = m.msgtype == 'm.video';
+                            return GestureDetector(
+                              onTap: () {
+                                if (video) {
+                                  if (kIsWeb) return toast(context, 'Vidéo à ouvrir depuis l\'appli téléphone ou PC');
+                                  saveMedia(context, m.mxc!, _name(m).contains('.') ? _name(m) : 'video-${m.ts}.mp4');
+                                  return;
+                                }
+                                // galerie dans l'ordre de la conversation (glisser = photo suivante)
+                                final ordered = photos.reversed.toList();
+                                Navigator.of(context).push(MaterialPageRoute(
+                                    builder: (_) => GalleryPage(mxcs: [for (final p in ordered) p.mxc!], initial: ordered.indexOf(m))));
+                              },
+                              child: Stack(fit: StackFit.expand, children: [
+                                if (!video)
+                                  MxcImage(m.mxc!, thumbSize: 320)
+                                else if (m.thumb != null)
+                                  MxcImage(m.thumb!, thumbSize: 320)
+                                else
+                                  Container(color: scheme.surfaceContainerHighest),
+                                if (video)
+                                  const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 36)),
+                              ]),
+                            );
+                          },
+                        ),
+                      ),
+                      SliverToBoxAdapter(child: footer()),
+                    ]),
+              // ---------- Liens ----------
+              all.links.isEmpty
+                  ? empty('Aucun lien pour l\'instant.')
+                  : ListView.builder(
+                      itemCount: all.links.length + 1,
+                      itemBuilder: (_, i) {
+                        if (i == all.links.length) return footer();
+                        final (url, m) = all.links[i];
+                        final host = Uri.tryParse(url)?.host.replaceFirst('www.', '') ?? url;
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: scheme.primaryContainer,
+                            child: Icon(Icons.link_rounded, color: scheme.onPrimaryContainer),
+                          ),
+                          title: Text(host, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text('${formatDay(m.ts)} · $url', maxLines: 2, overflow: TextOverflow.ellipsis),
+                          onTap: () => openUrl(context, Uri.parse(url)),
+                        );
+                      },
+                    ),
+              // ---------- Fichiers ----------
+              all.files.isEmpty
+                  ? empty('Aucun fichier pour l\'instant.')
+                  : ListView.builder(
+                      itemCount: all.files.length + 1,
+                      itemBuilder: (_, i) {
+                        if (i == all.files.length) return footer();
+                        final m = all.files[i];
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: scheme.secondaryContainer,
+                            child: Icon(Icons.insert_drive_file_outlined, color: scheme.onSecondaryContainer),
+                          ),
+                          title: Text(_name(m), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text([formatDay(m.ts), if (m.caption != null) m.caption!].join(' · '),
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          trailing: kIsWeb ? null : const Icon(Icons.download_rounded),
+                          onTap: kIsWeb ? null : () => saveMedia(context, m.mxc!, _name(m)),
+                        );
+                      },
+                    ),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}

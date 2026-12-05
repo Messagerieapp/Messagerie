@@ -1966,6 +1966,15 @@ class AppStore extends ChangeNotifier {
   // ---------- Recherche ----------
 
   /// Recherche dans tous les messages : sur le serveur, plus la copie locale (utile hors ligne).
+  /// Recherche dans une seule conversation (tous ses réseaux), la plus récente d'abord.
+  Future<List<Msg>> searchIn(Contact c, String term) async {
+    final ids = c.rooms.map((r) => r.id).toSet();
+    return [
+      for (final r in await searchMessages(term))
+        if (ids.contains(r.$2.roomId) && !r.$2.deleted) r.$2
+    ];
+  }
+
   Future<List<(Contact, Msg)>> searchMessages(String term) async {
     final results = <String, (Contact, Msg)>{};
     // corbeille comprise, mais jamais les contacts bloqués
@@ -1982,7 +1991,7 @@ class AppStore extends ChangeNotifier {
     final q = normalize(term);
     for (final room in q.isEmpty ? const <RoomInfo>[] : rooms.values) {
       for (final m in room.timeline) {
-        if (m.msgtype == 'm.text' && normalize(m.body).contains(q)) {
+        if ((m.msgtype == 'm.text' && normalize(m.body).contains(q)) || (m.caption != null && normalize(m.caption!).contains(q))) {
           final c = contactOf(room.id);
           if (c != null) results[m.eventId] = (c, m);
         }
