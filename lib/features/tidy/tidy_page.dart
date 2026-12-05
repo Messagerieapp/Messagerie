@@ -200,7 +200,7 @@ class _TidyPageState extends State<TidyPage> {
   Widget _box(BuildContext context, List<Widget> children) => Container(
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(14),
         ),
         clipBehavior: Clip.antiAlias,

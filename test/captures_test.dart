@@ -119,6 +119,21 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
         await shot(tester, '${label}_conversation');
 
+        // appui long (téléphone) / clic droit (PC) sur un message : réactions et actions
+        await tester.longPress(find.textContaining('Tu viens ce soir'));
+        await tester.pump(const Duration(seconds: 1));
+        await shot(tester, '${label}_actions_message');
+        final rep = find.text('Répondre');
+        if (rep.evaluate().isNotEmpty) {
+          await tester.tap(rep.first);
+          await tester.pump(const Duration(seconds: 1));
+          await shot(tester, '${label}_reponse_en_cours');
+        }
+        // champ de saisie actif : réponses rapides et « Demander à Claude »
+        await tester.tap(find.byType(TextField).last);
+        await tester.pump(const Duration(seconds: 1));
+        await shot(tester, '${label}_clavier');
+
         // toutes les autres pages, une par une
         final pages = <String, Widget Function()>{
           'reglages': () => const SettingsPage(),
@@ -144,7 +159,15 @@ void main() {
           try {
             appNavigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => e.value()));
             await tester.pump(const Duration(seconds: 1));
+            await tester.pump(const Duration(seconds: 1)); // fin de l'animation d'ouverture
             await shot(tester, '${label}_${e.key}');
+            // pages longues : la suite, écran par écran
+            final scroll = find.byType(Scrollable);
+            for (var n = 2; n <= 6 && scroll.evaluate().isNotEmpty; n++) {
+              await tester.drag(scroll.first, Offset(0, -size.height * 0.8), warnIfMissed: false);
+              await tester.pump(const Duration(milliseconds: 600));
+              await shot(tester, '${label}_${e.key}_$n');
+            }
           } catch (err) {
             // ignore: avoid_print
             print('PAGE ${e.key} : $err');

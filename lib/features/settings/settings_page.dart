@@ -871,14 +871,21 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    // valeur longue (ex. « Téléchargements / Messagerie ») : sous le titre, sinon le titre est écrasé lettre par lettre
+    final long = value != null && value!.length > 16;
     return ListTile(
       leading: leading,
       title: Text(title),
+      subtitle: long ? Text(value!, style: TextStyle(color: muted)) : null,
       onTap: onTap,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (value != null) Text(value!, style: TextStyle(color: muted, fontSize: 15)),
+          if (value != null && !long)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.35),
+              child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted, fontSize: 15)),
+            ),
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],
           if (onTap != null) Icon(Icons.chevron_right, color: muted.withValues(alpha: 0.6)),
         ],

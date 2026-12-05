@@ -157,7 +157,7 @@ class GuidePage extends StatelessWidget {
           for (final (icon, color, title, lines) in _topics)
             Container(
               margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(14)),
+              decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(14)),
               clipBehavior: Clip.antiAlias,
               child: Theme(
                 data: Theme.of(context).copyWith(dividerColor: Colors.transparent),

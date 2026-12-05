@@ -21,7 +21,7 @@ Future<void> showMessageActions(
     context: context,
     barrierDismissible: true,
     barrierLabel: 'Fermer',
-    barrierColor: Colors.black.withValues(alpha: 0.35),
+    barrierColor: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.6 : 0.35),
     transitionDuration: const Duration(milliseconds: 160),
     transitionBuilder: (ctx, a, _, child) => FadeTransition(
       opacity: a,
@@ -80,7 +80,7 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                   decoration: BoxDecoration(
-                    color: scheme.surface,
+                    color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface,
                     borderRadius: BorderRadius.circular(30),
                     boxShadow: const [BoxShadow(blurRadius: 16, color: Colors.black26)],
                   ),
@@ -116,9 +116,9 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                         config: Config(
                           height: 300,
                           locale: const Locale('fr'),
-                          emojiViewConfig: EmojiViewConfig(columns: 8, emojiSizeMax: 28, backgroundColor: scheme.surface),
+                          emojiViewConfig: EmojiViewConfig(columns: 8, emojiSizeMax: 28, backgroundColor: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface),
                           categoryViewConfig: CategoryViewConfig(
-                              backgroundColor: scheme.surface,
+                              backgroundColor: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface,
                               indicatorColor: widget.network.color,
                               iconColorSelected: widget.network.color),
                           bottomActionBarConfig: const BottomActionBarConfig(enabled: false),
@@ -131,7 +131,7 @@ class _ActionsSheetState extends State<_ActionsSheet> {
               Container(
                 width: 260,
                 decoration: BoxDecoration(
-                  color: scheme.surface,
+                  color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface,
                   borderRadius: BorderRadius.circular(16),
                   boxShadow: const [BoxShadow(blurRadius: 16, color: Colors.black26)],
                 ),

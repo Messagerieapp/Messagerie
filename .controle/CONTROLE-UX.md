@@ -18,6 +18,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.
 - Accueil : tirer vers le bas en haut de la liste actualise les conversations `[garde]`.
+- Connexion Messenger : « récupérer l'historique » en boutons, code PIN à 6 chiffres au clavier numérique `[garde]` (connect_flow_test).
 
 ## Windows (.exe)
 - La croix / « Fermer la fenêtre » de la barre des tâches ferment vraiment (ou rangent près de l'horloge avec
@@ -27,6 +28,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Entrée envoie, Maj+Entrée va à la ligne `[garde]`. Identifiant prérempli, session gardée entre deux lancements `[garde]`.
 - Glisser-déposer photo/fichier depuis l'explorateur `[garde]`.
 - Clic droit sur un message = menu de l'appli ; survol = bouton « Réagir » `[garde]`.
+- Fenêtre rangée près de l'horloge : les messages ne passent pas « lus » tout seuls, les notifications arrivent, toucher une notification rouvre la fenêtre (`Desktop.inTray`).
 - Lien direct de l'installateur dans Mes applis ; mise à jour proposée depuis le serveur (updater.dart, branche Windows).
 
 ## Web (navigateur)
@@ -39,6 +41,8 @@ ou un autre test ; ne pas le revérifier à la main.
 - Notes de version (Réglages) à jour : section `## X.Y.Z` présente pour chaque version `[garde]` (nouveautes_test).
 - Les annonces de version n'arrivent que dans le salon « Messagerie » (déployeur `_safe_target`).
 - Aucun texte technique montré à l'utilisateur (codes d'erreur, identifiants Matrix, « null »).
+- Mode sombre : menus et cartes lisibles (menu d'actions d'un message, Guide, Faire le tri).
+- Réglages : une valeur longue passe sous le titre, jamais écrasée lettre par lettre.
 - Nouveau bouton / nouvelle page : marche au clavier et à la souris sur PC, et au doigt sur téléphone.
 
 ## Conventions à vérifier sur tout ce qui est nouveau (PC et web)

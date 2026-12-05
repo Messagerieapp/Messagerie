@@ -81,6 +81,9 @@ class _LoginPageState extends State<LoginPage> {
                 TextField(
                   controller: _user,
                   autofillHints: const [AutofillHints.username],
+                  textInputAction: TextInputAction.next,
+                  // Entrée (PC) ou « Suivant » (téléphone) : passe au mot de passe
+                  onSubmitted: (_) => FocusScope.of(context).nextFocus(),
                   decoration: const InputDecoration(
                       labelText: 'Identifiant', prefixIcon: Icon(Icons.person_outline), border: OutlineInputBorder()),
                 ),
@@ -98,7 +101,8 @@ class _LoginPageState extends State<LoginPage> {
                       onPressed: () => setState(() => _hide = !_hide),
                     ),
                   ),
-                  onSubmitted: (_) => _login(),
+                  textInputAction: TextInputAction.go,
+                  onSubmitted: (_) => _busy ? null : _login(),
                 ),
                 if (_showServer) ...[
                   const SizedBox(height: 12),

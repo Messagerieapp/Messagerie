@@ -15,6 +15,10 @@ class FakeMatrix {
   final accountData = <String, Map<String, dynamic>>{};
   final searchResults = <Map<String, dynamic>>[];
   final requests = <String>[];
+
+  /// Connexion d'un réseau (provisioning bridgev2) : étapes renvoyées dans l'ordre, réponses reçues.
+  final bridgeSteps = <Map<String, dynamic>>[];
+  final bridgeAnswers = <Map<String, dynamic>>[];
   final sent = <Map<String, dynamic>>[]; // messages envoyés
   bool failReceipts = false;
   bool failSends = false;
@@ -149,7 +153,18 @@ class FakeMatrix {
     final body = await utf8.decodeStream(req);
     Object? out = {};
     var status = 200;
-    if (path == '/_matrix/client/v3/login') {
+    if (path.startsWith('/_bridge/') && path.contains('/v3/login/')) {
+      if (path.endsWith('/v3/login/flows')) {
+        out = {
+          'flows': [
+            {'id': 'messenger', 'name': 'Messenger'}
+          ]
+        };
+      } else {
+        if (path.contains('/v3/login/step/') && body.isNotEmpty) bridgeAnswers.add(Map<String, dynamic>.from(jsonDecode(body) as Map));
+        out = bridgeSteps.isEmpty ? {'type': 'complete'} : bridgeSteps.removeAt(0);
+      }
+    } else if (path == '/_matrix/client/v3/login') {
       final j = jsonDecode(body) as Map;
       if (j['password'] != 'pw') {
         status = 403;

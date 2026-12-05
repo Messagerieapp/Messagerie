@@ -284,8 +284,9 @@ class _HoverReactState extends State<_HoverReact> {
 
   @override
   Widget build(BuildContext context) {
-    final pointer = kIsWeb ||
-        const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform);
+    // souris : PC, ou navigateur sur grand écran (sur un téléphone, l'appui long suffit et garde toute la largeur)
+    final pointer = const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform) ||
+        (kIsWeb && MediaQuery.sizeOf(context).width >= 600);
     if (widget.onTap == null || !pointer) return widget.child;
     final button = AnimatedOpacity(
       opacity: _hover ? 1 : 0,
