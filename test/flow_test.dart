@@ -147,9 +147,20 @@ void main() {
     expect(Msg.fromJson(reel.toJson()).preview?['title'], 'Drôle');
   });
 
-  test('photo MMS : règle de notification posée, texte « Photo »', () async {
-    await until(() => hs.requests.contains('PUT /_matrix/client/v3/pushrules/global/override/fr.louis.mms'), 'règle MMS posée');
+  test('tout message notifie : règles posées (avis MMS, autocollants, sondages), modifications jamais', () async {
+    await until(() => hs.requests.contains('PUT /_matrix/client/v3/pushrules/global/override/fr.louis.edits'), 'règles posées');
+    for (final id in ['fr.louis.notices', 'fr.louis.stickers', 'fr.louis.polls', 'fr.louis.polls2', 'fr.louis.edits']) {
+      expect(hs.requests, contains('PUT /_matrix/client/v3/pushrules/global/override/$id'));
+    }
+    // la règle « modifications » passe avant les autres (posée en dernier, avec before=)
+    final ids = [for (final r in kPushRules) r.$1];
+    expect(ids.first, 'fr.louis.edits');
+    final notices = kPushRules.firstWhere((r) => r.$1 == 'fr.louis.notices').$2;
+    expect((notices['conditions'] as List).any((c) => c['pattern'] == '@*_*'), true, reason: 'pas les robots des passerelles');
     expect(notifText('m.notice', 'Waiting for attachment…'), '📷 Photo');
+    expect(notifText('m.location', 'geo:1,2'), '📍 Position');
+    expect(notifText('m.video', 'x.mp4'), '🎬 Vidéo');
+    expect(notifText('m.audio', 'a.ogg'), '🎤 Message vocal');
   });
 
   test('mauvais mot de passe refusé', () async {

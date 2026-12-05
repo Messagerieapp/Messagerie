@@ -11,6 +11,8 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.65
+- Notifications pour tous les messages : autocollants, sondages, appels manqués et avis des réseaux compris.
 ## 2.9.64
 - Les photos reçues par SMS (MMS) arrivent enfin en notification.
 ## 2.9.63

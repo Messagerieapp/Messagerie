@@ -30,20 +30,66 @@ typedef IncomingListener = void Function(Contact contact, RoomInfo room, Msg msg
 /// Au-delà, un message rapatrié est de l'historique : il reste non lu dans l'appli, sans notification.
 const kNotifMaxAge = Duration(hours: 12);
 
-/// Règle « photo MMS » (voir AppStore._ensurePushRules).
-const kMmsPushRule = 'fr.louis.mms';
-const mmsPushRule = <String, dynamic>{
-  'conditions': [
-    {'kind': 'event_match', 'key': 'type', 'pattern': 'm.room.message'},
-    {'kind': 'event_match', 'key': 'sender', 'pattern': '@gmessages_*'},
-    {'kind': 'event_match', 'key': 'content.msgtype', 'pattern': 'm.notice'},
-    {'kind': 'event_match', 'key': 'content.body', 'pattern': 'Waiting for attachment*'},
-  ],
-  'actions': [
-    'notify',
-    {'set_tweak': 'sound', 'value': 'default'},
-  ],
-};
+/// Règles de notification ajoutées au compte (voir AppStore._ensurePushRules). Par défaut le serveur ne notifie
+/// que les messages « texte » : les avis des passerelles (photo MMS « Waiting for attachment », appel manqué…),
+/// les autocollants et les sondages arrivaient sans notification. Ordre : la première règle qui correspond gagne.
+const _notifyAction = <dynamic>[
+  'notify',
+  {'set_tweak': 'sound', 'value': 'default'},
+];
+final kPushRules = <(String, Map<String, dynamic>)>[
+  // une modification (photo MMS qui remplace son avis, texte corrigé) ne notifie jamais une 2e fois
+  (
+    'fr.louis.edits',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': r'content.m\.relates_to.rel_type', 'pattern': 'm.replace'},
+      ],
+      'actions': <dynamic>[],
+    }
+  ),
+  // avis envoyé par une personne d'un réseau (@whatsapp_…, @gmessages_…) : photo MMS en route, appel manqué…
+  // (pas les robots des passerelles, @whatsappbot…, qui n'ont pas de « _ »)
+  (
+    'fr.louis.notices',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': 'type', 'pattern': 'm.room.message'},
+        {'kind': 'event_match', 'key': 'content.msgtype', 'pattern': 'm.notice'},
+        {'kind': 'event_match', 'key': 'sender', 'pattern': '@*_*'},
+      ],
+      'actions': _notifyAction,
+    }
+  ),
+  (
+    'fr.louis.stickers',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': 'type', 'pattern': 'm.sticker'},
+      ],
+      'actions': _notifyAction,
+    }
+  ),
+  (
+    'fr.louis.polls',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': 'type', 'pattern': 'org.matrix.msc3381.poll.start'},
+      ],
+      'actions': _notifyAction,
+    }
+  ),
+  (
+    'fr.louis.polls2',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': 'type', 'pattern': 'm.poll.start'},
+      ],
+      'actions': _notifyAction,
+    }
+  ),
+];
+
 
 /// Une synchro qui apporte des messages dans plus de conversations que ça (reconnexion d'un réseau)
 /// ne notifie que les plus récentes.
@@ -2319,14 +2365,21 @@ class AppStore extends ChangeNotifier {
 
   bool _pushRulesDone = false;
 
-  /// Photo reçue par SMS (MMS) : la passerelle envoie d'abord un avis « Waiting for attachment » (m.notice),
-  /// puis la photo en modification. Le serveur ignore les deux par défaut (avis et modifications ne notifient pas) :
-  /// sans cette règle, une photo MMS n'arrive jamais en notification. Posée une fois par session (sans effet si déjà là).
+  /// Tout message de tout réseau notifie, quel que soit son type (règles kPushRules, posées une fois par session).
   Future<void> _ensurePushRules() async {
     if (_pushRulesDone || api == null) return;
     _pushRulesDone = true;
     try {
-      await api!.setPushRule('override', kMmsPushRule, mmsPushRule);
+      // de la moins prioritaire à la plus prioritaire : chacune est placée avant la précédente
+      String? before;
+      for (final (id, rule) in kPushRules.reversed) {
+        await api!.setPushRule('override', id, rule, before: before);
+        before = id;
+      }
+      // ancienne règle (2.9.64), remplacée par fr.louis.notices
+      try {
+        await api!.deletePushRule('override', 'fr.louis.mms');
+      } catch (_) {}
     } catch (_) {
       _pushRulesDone = false; // réessayé à la prochaine synchro
     }

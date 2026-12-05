@@ -450,6 +450,8 @@ String notifText(String? msgtype, String body) {
       return '🎬 Vidéo';
     case 'm.file':
       return '📎 Fichier';
+    case 'm.location':
+      return '📍 Position';
   }
   // photo MMS en cours de récupération par la passerelle SMS
   if (body.startsWith('Waiting for attachment')) return '📷 Photo';
@@ -886,7 +888,7 @@ class _BackgroundSync extends TaskHandler {
     final since = p.getString('bgSince');
     final filter = jsonEncode({
       'room': {
-        'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker', 'org.matrix.msc3381.poll.start']},
+        'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker', 'org.matrix.msc3381.poll.start', 'm.poll.start']},
         'state': {'lazy_load_members': true, 'types': ['m.room.member', 'm.room.name', 'm.bridge']},
         'ephemeral': {'types': ['m.receipt']},
         'account_data': {'not_types': ['*']},
@@ -1054,7 +1056,10 @@ class _BackgroundSync extends TaskHandler {
       }
       final events = fresh[entry.key]!;
       final msgs = events.where((e) =>
-          (e['type'] == 'm.room.message' || e['type'] == 'm.sticker' || e['type'] == 'org.matrix.msc3381.poll.start') &&
+          (e['type'] == 'm.room.message' ||
+              e['type'] == 'm.sticker' ||
+              e['type'] == 'org.matrix.msc3381.poll.start' ||
+              e['type'] == 'm.poll.start') &&
           e['sender'] != me &&
           e['sender'] is String &&
           e['content'] is Map &&
@@ -1065,7 +1070,7 @@ class _BackgroundSync extends TaskHandler {
           AppStore.cleanName(names[sender] ?? roomName ?? (sender.length > 1 ? sender.split(':').first.substring(1) : 'Nouveau message'));
       String textOf(Map e) {
         if (e['type'] == 'm.sticker') return 'Autocollant';
-        if (e['type'] == 'org.matrix.msc3381.poll.start') return '📊 Sondage';
+        if (e['type'] == 'org.matrix.msc3381.poll.start' || e['type'] == 'm.poll.start') return '📊 Sondage';
         final content = e['content'] as Map;
         return notifText(content['msgtype']?.toString(), content['body']?.toString() ?? '');
       }
