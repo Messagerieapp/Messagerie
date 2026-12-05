@@ -147,6 +147,11 @@ void main() {
     expect(Msg.fromJson(reel.toJson()).preview?['title'], 'Drôle');
   });
 
+  test('photo MMS : règle de notification posée, texte « Photo »', () async {
+    await until(() => hs.requests.contains('PUT /_matrix/client/v3/pushrules/global/override/fr.louis.mms'), 'règle MMS posée');
+    expect(notifText('m.notice', 'Waiting for attachment…'), '📷 Photo');
+  });
+
   test('mauvais mot de passe refusé', () async {
     final other = AppStore();
     await expectLater(other.login(hs.url, 'moi', 'faux'), throwsA(anything));

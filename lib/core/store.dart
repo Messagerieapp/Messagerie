@@ -30,6 +30,21 @@ typedef IncomingListener = void Function(Contact contact, RoomInfo room, Msg msg
 /// Au-delà, un message rapatrié est de l'historique : il reste non lu dans l'appli, sans notification.
 const kNotifMaxAge = Duration(hours: 12);
 
+/// Règle « photo MMS » (voir AppStore._ensurePushRules).
+const kMmsPushRule = 'fr.louis.mms';
+const mmsPushRule = <String, dynamic>{
+  'conditions': [
+    {'kind': 'event_match', 'key': 'type', 'pattern': 'm.room.message'},
+    {'kind': 'event_match', 'key': 'sender', 'pattern': '@gmessages_*'},
+    {'kind': 'event_match', 'key': 'content.msgtype', 'pattern': 'm.notice'},
+    {'kind': 'event_match', 'key': 'content.body', 'pattern': 'Waiting for attachment*'},
+  ],
+  'actions': [
+    'notify',
+    {'set_tweak': 'sound', 'value': 'default'},
+  ],
+};
+
 /// Une synchro qui apporte des messages dans plus de conversations que ça (reconnexion d'un réseau)
 /// ne notifie que les plus récentes.
 const kMaxNotifRooms = 5;
@@ -2302,8 +2317,24 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  bool _pushRulesDone = false;
+
+  /// Photo reçue par SMS (MMS) : la passerelle envoie d'abord un avis « Waiting for attachment » (m.notice),
+  /// puis la photo en modification. Le serveur ignore les deux par défaut (avis et modifications ne notifient pas) :
+  /// sans cette règle, une photo MMS n'arrive jamais en notification. Posée une fois par session (sans effet si déjà là).
+  Future<void> _ensurePushRules() async {
+    if (_pushRulesDone || api == null) return;
+    _pushRulesDone = true;
+    try {
+      await api!.setPushRule('override', kMmsPushRule, mmsPushRule);
+    } catch (_) {
+      _pushRulesDone = false; // réessayé à la prochaine synchro
+    }
+  }
+
   Future<void> _afterSync() async {
     unawaited(_repairPlaceholders());
+    unawaited(_ensurePushRules());
     try {
       await acceptInvites();
     } catch (_) {}

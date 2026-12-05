@@ -451,6 +451,8 @@ String notifText(String? msgtype, String body) {
     case 'm.file':
       return '📎 Fichier';
   }
+  // photo MMS en cours de récupération par la passerelle SMS
+  if (body.startsWith('Waiting for attachment')) return '📷 Photo';
   return body;
 }
 

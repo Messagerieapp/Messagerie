@@ -511,4 +511,9 @@ class MatrixApi {
       'append': false,
     });
   }
+
+  /// Règle de notification du compte (ex. photos MMS annoncées par la passerelle SMS).
+  Future<void> setPushRule(String kind, String ruleId, Map<String, dynamic> rule) async {
+    await _request('PUT', '/_matrix/client/v3/pushrules/global/$kind/${Uri.encodeComponent(ruleId)}', body: rule);
+  }
 }

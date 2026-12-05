@@ -18,6 +18,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Plusieurs photos : glisser d'une photo à l'autre est fluide (voisines préchargées, miniature tout de suite) `[garde]`.
 - Notification d'arrière-plan : un évènement sans contenu n'empêche jamais la notification d'une conversation `[garde]`.
 - « Une seule notification » : la notification de l'appli d'origine (SMS Google…) n'est effacée que si celle de Messagerie est déjà là ; jamais de message silencieux si la passerelle est en retard `[garde]`.
+- Photo reçue par SMS (MMS) : notifiée comme « 📷 Photo » (règle serveur fr.louis.mms posée par l'appli) `[garde]` (flow_test « photo MMS : règle »).
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.
