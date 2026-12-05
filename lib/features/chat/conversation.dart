@@ -372,6 +372,14 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    if (store.typingIn(c).isNotEmpty)
+                      Text(
+                          groupChat ? '${store.typingIn(c).map((n) => n.split(' ').first).join(', ')} écrit…' : 'écrit…',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.primary, fontStyle: FontStyle.italic),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis)
+                    else
                     Text(
                         [
                           ...c.rooms.map((r) => _roomLabel(c, r)),
@@ -494,6 +502,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                           msg: m,
                           network: net,
                           onReply: () => _reply(m),
+                          onEdit: () => _composerKey.currentState?.startEdit(m),
                           onResend: () => resendVia(context, c, m, roomLabel: (r) => _roomLabel(c, r))),
                       onDoubleTap: () => store.toggleReaction(m, '❤️'),
                       onSwipeReply: () => _reply(m),

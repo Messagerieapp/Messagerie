@@ -464,6 +464,16 @@ class AppStore extends ChangeNotifier {
         }
         // accusés de lecture des autres (relayés par les passerelles : coches bleues WhatsApp, « Vu » Messenger…)
         for (final ev in _list(d['ephemeral']?['events'])) {
+          if (ev['type'] == 'm.typing' && ev['content'] is Map) {
+            final ids = ev['content']['user_ids'];
+            room.typing = [
+              if (ids is List)
+                for (final u in ids)
+                  if (u is String && u != myUserId && !_isBot(u.split(':').first)) u
+            ];
+            room.typingAt = DateTime.now().millisecondsSinceEpoch;
+            continue;
+          }
           if (ev['type'] != 'm.receipt' || ev['content'] is! Map) continue;
           try {
             _applyReceipts(room, ev);
@@ -1851,6 +1861,74 @@ class AppStore extends ChangeNotifier {
       room.reactions.remove(localId);
     }
     notifyListeners();
+  }
+
+  /// Qui écrit en ce moment dans cette conversation (noms). Oublié après 30 s sans nouvelle.
+  List<String> typingIn(Contact c) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return [
+      for (final r in c.rooms)
+        if (r.typing.isNotEmpty && now - r.typingAt < 30000)
+          for (final u in r.typing) senderName(r, u)
+    ];
+  }
+
+  final Map<String, int> _typingSentAt = {};
+
+  /// Je suis en train d'écrire (au plus un envoi toutes les 4 s), ou j'ai fini.
+  Future<void> sendTyping(RoomInfo room, bool typing) async {
+    final net = networkOf(room);
+    if (api == null || (net != null && net.viaPhone)) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = _typingSentAt[room.id];
+    if (typing && last != null && now - last < 4000) return;
+    if (!typing && last == null) return;
+    if (typing) {
+      _typingSentAt[room.id] = now;
+    } else {
+      _typingSentAt.remove(room.id);
+    }
+    try {
+      await api!.setTyping(room.id, typing);
+    } catch (_) {}
+  }
+
+  /// Peut-on encore modifier ce message ? (délais des réseaux : WhatsApp et Meta 15 min, Signal 24 h, Telegram 48 h)
+  bool canEdit(Msg m, [DateTime? now]) {
+    if (!m.mine || m.pending || m.failed || m.deleted || m.msgtype != 'm.text' || m.eventId.startsWith('local-')) return false;
+    final room = rooms[m.roomId];
+    if (room == null) return false;
+    final age = (now ?? DateTime.now()).millisecondsSinceEpoch - m.ts;
+    return switch (networkOf(room)) {
+      Network.whatsapp || Network.messenger || Network.instagram => age < 15 * 60 * 1000,
+      Network.signal => age < 24 * 3600 * 1000,
+      Network.telegram => age < 48 * 3600 * 1000,
+      null || Network.matrix => true,
+      _ => false,
+    };
+  }
+
+  /// Modifie un de mes messages (m.replace) : la passerelle le corrige chez la personne.
+  Future<bool> editMessage(Msg m, String text) async {
+    final t = text.trim();
+    if (t.isEmpty || t == m.body) return true;
+    final before = m.body;
+    m.body = t;
+    m.edited = true;
+    notifyListeners();
+    try {
+      await api!.sendEvent(m.roomId, 'm.room.message', {
+        'msgtype': 'm.text',
+        'body': '* $t',
+        'm.new_content': {'msgtype': 'm.text', 'body': t},
+        'm.relates_to': {'rel_type': 'm.replace', 'event_id': m.eventId},
+      });
+      return true;
+    } catch (_) {
+      m.body = before;
+      notifyListeners();
+      return false;
+    }
   }
 
   /// Transfère un message dans une autre conversation : le texte, ou le même média (photo, vidéo, vocal,

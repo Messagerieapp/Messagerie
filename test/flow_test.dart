@@ -529,6 +529,38 @@ void main() {
     await until(() => hs.sent.any((m) => m['body'] == 'Rendez-vous à 18 h'), 'texte transféré');
   });
 
+  test('« écrit… » : reçu de la personne (jamais de soi), envoyé pendant la frappe', () async {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    hs.pushTyping('!wa1:test.local', [loicWa, s.myUserId!]);
+    await until(() => s.typingIn(loic).isNotEmpty, 'Loïc écrit');
+    expect(s.typingIn(loic), ['Loïc Martin']);
+    hs.pushTyping('!wa1:test.local', []);
+    await until(() => s.typingIn(loic).isEmpty, 'a fini');
+    final wa = s.rooms['!wa1:test.local']!;
+    await s.sendTyping(wa, true);
+    expect(hs.typingSent['!wa1:test.local'], true);
+    await s.sendTyping(wa, false);
+    expect(hs.typingSent['!wa1:test.local'], false);
+  });
+
+  test('modifier un message envoyé : délai du réseau respecté, correction envoyée à la passerelle', () async {
+    final wa = s.rooms['!wa1:test.local']!;
+    final now = DateTime.now();
+    final m = Msg(eventId: r'$moi1', roomId: wa.id, sender: s.myUserId!, ts: now.millisecondsSinceEpoch, body: 'A demain', msgtype: 'm.text', mine: true);
+    expect(s.canEdit(m), true);
+    expect(s.canEdit(m, now.add(const Duration(minutes: 20))), false, reason: 'WhatsApp : 15 minutes');
+    final autre = Msg(eventId: r'$lui', roomId: wa.id, sender: loicWa, ts: now.millisecondsSinceEpoch, body: 'x', msgtype: 'm.text', mine: false);
+    expect(s.canEdit(autre), false, reason: 'jamais le message de quelqu\'un d\'autre');
+    expect(await s.editMessage(m, 'À demain 18 h'), true);
+    expect(m.body, 'À demain 18 h');
+    await until(
+        () => hs.sent.any((e) =>
+            e['m.relates_to']?['rel_type'] == 'm.replace' &&
+            e['m.relates_to']?['event_id'] == r'$moi1' &&
+            e['m.new_content']?['body'] == 'À demain 18 h'),
+        'modification envoyée');
+  });
+
   test('bloqué : jamais notifié par le service', () async {
     final vendeur = s.contacts().firstWhere((c) => c.name == 'Vendeur Pizza');
     await s.block(vendeur.key);

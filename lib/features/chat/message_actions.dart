@@ -8,7 +8,7 @@ import '../emoji/emoji_panel.dart';
 import '../contacts/add_identity.dart';
 import '../share/share_in.dart';
 
-enum MessageAction { reply, forward, resend, copy, delete }
+enum MessageAction { reply, edit, forward, resend, copy, delete }
 
 /// Appui long sur un message, façon iMessage : réactions rapides en haut, actions en dessous.
 Future<void> showMessageActions(
@@ -16,6 +16,7 @@ Future<void> showMessageActions(
   required Msg msg,
   required Network network,
   required VoidCallback onReply,
+  VoidCallback? onEdit,
   VoidCallback? onResend,
 }) async {
   final action = await showGeneralDialog<Object>(
@@ -38,6 +39,8 @@ Future<void> showMessageActions(
   switch (action as MessageAction) {
     case MessageAction.reply:
       onReply();
+    case MessageAction.edit:
+      onEdit?.call();
     case MessageAction.forward:
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShareInPage(forward: msg)));
     case MessageAction.resend:
@@ -142,6 +145,7 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                 ),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   if (canReact) _item(context, Icons.reply_rounded, 'Répondre', MessageAction.reply),
+                  if (store.canEdit(msg)) _item(context, Icons.edit_outlined, 'Modifier', MessageAction.edit),
                   if (!msg.deleted && !msg.pending && msg.msgtype != 'm.notice')
                     _item(context, Icons.shortcut_rounded, 'Transférer', MessageAction.forward),
                   if (!msg.deleted && !msg.pending)

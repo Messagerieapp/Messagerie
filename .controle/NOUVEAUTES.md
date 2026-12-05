@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.73
+- « écrit… » en haut de la conversation quand la personne tape, et elle voit aussi quand tu écris.
+- Modifier un message envoyé (appui long → Modifier), dans le délai permis par le réseau.
 ## 2.9.72
 - Rechercher dans une conversation : loupe en haut, flèches pour passer d'un résultat à l'autre.
 - Fiche → « Photos, liens et fichiers » : tout ce que vous avez échangé, tous réseaux confondus.

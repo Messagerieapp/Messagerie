@@ -101,6 +101,28 @@ class FakeMatrix {
     _wake = null;
   }
 
+  /// Saisies en cours (« en train d'écrire ») et envois de l'appli.
+  final Map<String, bool> typingSent = {};
+
+  /// Prochaine synchro : qui écrit dans ce salon.
+  void pushTyping(String roomId, List<String> userIds) {
+    _pending.add({
+      'rooms': {
+        'join': {
+          roomId: {
+            'ephemeral': {
+              'events': [
+                {'type': 'm.typing', 'content': {'user_ids': userIds}}
+              ]
+            },
+          }
+        }
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
   /// Prochaine synchro : un évènement brut (ex. une modification m.replace).
   void pushEvent(String roomId, Map<String, dynamic> event, {int? unread}) {
     _pending.add({
@@ -176,6 +198,9 @@ class FakeMatrix {
       }
     } else if (path == '/_matrix/client/v3/sync') {
       out = await _sync(req.uri.queryParameters['since']);
+    } else if (path.contains('/typing/')) {
+      final parts = path.split('/');
+      typingSent[Uri.decodeComponent(parts[5])] = (jsonDecode(body) as Map)['typing'] == true;
     } else if (path.contains('/receipt/m.read/')) {
       if (failReceipts) {
         status = 502;

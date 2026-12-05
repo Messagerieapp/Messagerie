@@ -304,7 +304,7 @@ class MatrixApi {
       'room': {
         'timeline': {'limit': since == null ? 20 : 50},
         'state': {'lazy_load_members': true},
-        'ephemeral': {'types': ['m.receipt']}, // accusés de lecture (« Vu »)
+        'ephemeral': {'types': ['m.receipt', 'm.typing']}, // accusés de lecture (« Lu ») et « écrit… »
       },
       'presence': {'not_types': ['*']},
     });
@@ -357,6 +357,12 @@ class MatrixApi {
   /// Nom du salon (les ponts le reportent sur le groupe d'origine quand le réseau l'accepte).
   Future<void> setRoomName(String roomId, String name) async {
     await _request('PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/state/m.room.name', body: {'name': name});
+  }
+
+  /// « En train d'écrire » (les passerelles le relaient à WhatsApp, Signal, Messenger…).
+  Future<void> setTyping(String roomId, bool typing, {int timeoutMs = 8000}) async {
+    await _request('PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/typing/${_enc(userId ?? '')}',
+        body: {'typing': typing, if (typing) 'timeout': timeoutMs});
   }
 
   /// Un évènement précis (contenu d'origine d'un message, pour le transférer tel quel).

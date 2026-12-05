@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -61,7 +63,10 @@ class ComposerState extends State<Composer> {
     _text.text = store.draftFor(widget.contact.key);
     _text.addListener(() {
       setState(() {});
+      if (_editing != null) return; // texte du message en cours de modification : pas un brouillon
       if (_text.text != store.draftFor(widget.contact.key)) store.setDraft(widget.contact.key, _text.text);
+      // « écrit… » chez la personne (WhatsApp, Signal, Messenger…), arrêté quand le champ se vide
+      unawaited(store.sendTyping(widget.sendRoom, _text.text.trim().isNotEmpty));
     });
     focus.addListener(() {
       setState(() {});
@@ -97,6 +102,7 @@ class ComposerState extends State<Composer> {
 
   @override
   void dispose() {
+    unawaited(store.sendTyping(widget.sendRoom, false)); // on quitte la conversation : plus « écrit… »
     _text.dispose();
     focus.dispose();
     _recorder.dispose();
@@ -124,9 +130,37 @@ class ComposerState extends State<Composer> {
     if (mounted) setState(() => _smartLoading = false);
   }
 
+  // ---------- Modifier un message envoyé ----------
+  Msg? _editing;
+  String _draftBeforeEdit = '';
+
+  /// Appui long → Modifier : le texte revient dans le champ, l'envoi remplace le message.
+  void startEdit(Msg m) {
+    setState(() {
+      _draftBeforeEdit = _editing == null ? _text.text : _draftBeforeEdit;
+      _editing = m;
+    });
+    _text.text = m.body;
+    _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    focus.requestFocus();
+  }
+
+  void _endEdit() {
+    setState(() => _editing = null);
+    _text.text = _draftBeforeEdit;
+  }
+
   Future<void> _sendText() async {
     final t = _text.text.trim();
     if (t.isEmpty) return;
+    final editing = _editing;
+    if (editing != null) {
+      _endEdit();
+      final ok = await store.editMessage(editing, t);
+      if (!ok && mounted) toast(context, 'Modification impossible pour l\'instant (connexion ?). Réessaie.');
+      return;
+    }
+    unawaited(store.sendTyping(widget.sendRoom, false));
     final room = widget.sendRoom;
     final reply = _replyId;
     // identité pro, hors horaires : on propose de programmer pour le prochain matin
@@ -303,6 +337,27 @@ class ComposerState extends State<Composer> {
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final o in store.outboxFor(widget.contact)) _OutboxRow(item: o, color: color),
+          if (_editing != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(12),
+                border: Border(left: BorderSide(color: color, width: 3)),
+              ),
+              child: Row(children: [
+                Icon(Icons.edit_outlined, color: color, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Modifier le message', style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 12)),
+                    Text(_editing!.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+                IconButton(tooltip: 'Annuler', icon: const Icon(Icons.close, size: 18), onPressed: _endEdit),
+              ]),
+            ),
           if (reply != null)
             Container(
               margin: const EdgeInsets.only(bottom: 6),

@@ -192,6 +192,9 @@ class RoomInfo {
   /// heure du dernier message que j'ai lu (ici ou sur le réseau d'origine) : rien avant ne notifie
   int myReadMsgTs = 0;
   int othersReadAt = 0;
+  /// Qui écrit en ce moment (pas gardé sur le téléphone) et depuis quand on le sait
+  List<String> typing = const [];
+  int typingAt = 0;
   bool markedUnread = false; // « marquer comme non lu » (m.marked_unread, partagé entre appareils)
   List<Msg> timeline = [];
   String? prevBatch;
