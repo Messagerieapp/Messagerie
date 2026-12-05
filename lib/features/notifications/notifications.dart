@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
@@ -14,6 +15,7 @@ import '../../core/app.dart';
 import '../../core/diag.dart';
 import '../chat/conversation.dart';
 import 'dnd.dart';
+import 'web_notify.dart';
 import 'watch.dart';
 
 /// Navigateur de l'appli : toucher une notification ouvre directement la bonne conversation.
@@ -33,7 +35,10 @@ class Notifications with WidgetsBindingObserver {
   static bool get isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Future<void> init() async {
-    if (kIsWeb) return;
+    if (kIsWeb) {
+      _initWeb();
+      return;
+    }
     _ready = await initLocalNotifications(_plugin, onTap: _onResponse);
     WidgetsBinding.instance.addObserver(this);
     // ancien canal (sans affichage en haut de l'écran) remplacé par « messages_popup »
@@ -64,6 +69,40 @@ class Notifications with WidgetsBindingObserver {
       unawaited(WatchSupport.keepServiceOnPhone());
       if (store.loggedIn) unawaited(setupPush());
     }
+  }
+
+  /// Version web : notification du navigateur pour un message arrivé quand l'onglet est caché,
+  /// et nombre de non lus dans le titre de l'onglet. L'autorisation est demandée au premier clic.
+  void _initWeb() {
+    if (!WebNotify.supported) return;
+    void ask(PointerEvent _) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(ask);
+      unawaited(WebNotify.askOnce());
+    }
+
+    GestureBinding.instance.pointerRouter.addGlobalRoute(ask);
+    store.addListener(() {
+      var n = 0;
+      for (final c in store.contacts()) {
+        if (c.isUnread) n++;
+      }
+      WebNotify.setTitleCount(n);
+    });
+    store.incomingListeners.add((c, room, m) async {
+      try {
+        final hidden = WebNotify.tabHidden;
+        if (!hidden && store.visibleRooms.contains(room.id)) return;
+        if (store.isRoomMuted(room, contactKey: c.key) || store.tagMuted(c)) return;
+        final net = store.networkOf(room) ?? Network.matrix;
+        final group = store.isGroup(room);
+        final text = notifText(m.msgtype, m.body);
+        WebNotify.show('${c.name} · ${net.label}', group ? '${store.senderName(room, m.sender)} : $text' : text,
+            tag: room.id, onClick: () => unawaited(openRoom(room.id)));
+        Diag.count('notif_web');
+      } catch (e, st) {
+        Diag.error('notif_web', e, st);
+      }
+    });
   }
 
   @override

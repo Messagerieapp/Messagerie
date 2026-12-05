@@ -56,6 +56,7 @@ dependencies:
   enough_mail: ^3.0.0
   tray_manager: 0.5.3 # pinned: 0.6+ = nouvelle API nativeapi (comme window_manager)
   desktop_drop: ^0.8.0
+  web: ^1.1.0 # notifications du navigateur (version web)
 
 dev_dependencies:
   flutter_test:
