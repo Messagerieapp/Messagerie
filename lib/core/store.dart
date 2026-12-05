@@ -1031,7 +1031,9 @@ class AppStore extends ChangeNotifier {
   String notifNamesJson() {
     final rr = <String, List<Object>>{};
     final ss = <String, String>{};
+    final aa = <String, String>{};
     for (final c in contacts(includeTrash: true, focus: false)) {
+      final face = avatarOf(c);
       for (final r in c.rooms) {
         final group = isGroup(r);
         rr[r.id] = [group ? roomName(r) : c.name, group ? 1 : 0, networkOf(r)?.label ?? ''];
@@ -1043,11 +1045,16 @@ class AppStore extends ChangeNotifier {
         if (!group) {
           for (final u in _otherPeople(r)) {
             ss[u] = c.name;
+            if (face != null) aa[u] = face;
+          }
+        } else {
+          for (final e in r.memberAvatars.entries) {
+            if (aa.length < 3000) aa.putIfAbsent(e.key, () => e.value);
           }
         }
       }
     }
-    return jsonEncode({'r': rr, 's': ss});
+    return jsonEncode({'r': rr, 's': ss, 'a': aa});
   }
 
   static String cleanName(String n) => n

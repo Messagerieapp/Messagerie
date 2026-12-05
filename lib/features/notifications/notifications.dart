@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app.dart';
@@ -422,6 +423,10 @@ class Notifications with WidgetsBindingObserver {
     final group = store.isGroup(room);
     final who = group ? store.senderName(room, m.sender) : c.name;
     final text = notifText(m.msgtype, m.body);
+    final mxc = group ? room.memberAvatars[m.sender] : store.avatarOf(c);
+    if (mxc != null && store.api != null) {
+      await loadNotifAvatars({m.sender: mxc}, store.api!.homeserver, store.api!.accessToken ?? '');
+    }
     await showMessageNotification(
       _plugin,
       id: room.id.hashCode,
@@ -502,6 +507,46 @@ String notifText(String? msgtype, String body) {
   return body;
 }
 
+/// Photos des personnes dans les notifications (mémoire du processus + petit cache disque) ; initiale sinon.
+final Map<String, Uint8List> _avatarCache = {};
+
+/// Télécharge (miniature 96 px) les photos manquantes : {personne: mxc}. Rapide et sans risque : une photo
+/// qui ne vient pas en 5 s est simplement ignorée (l'initiale reste).
+Future<void> loadNotifAvatars(Map<String, String> mxcByKey, String hs, String token) async {
+  Directory? dir;
+  try {
+    dir = Directory('${(await getTemporaryDirectory()).path}/notif_avatars');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+  } catch (_) {}
+  final client = http.Client();
+  var downloads = 0; // au plus 3 téléchargements par notification : elle ne doit jamais attendre
+  try {
+    for (final e in mxcByKey.entries) {
+      if (_avatarCache.containsKey(e.key) || !e.value.startsWith('mxc://')) continue;
+      final parts = e.value.substring(6).split('/');
+      if (parts.length < 2) continue;
+      final f = dir == null ? null : File('${dir.path}/${e.value.hashCode.toUnsigned(32)}.img');
+      try {
+        if (f != null && f.existsSync()) {
+          _avatarCache[e.key] = f.readAsBytesSync();
+          continue;
+        }
+        if (++downloads > 3) continue;
+        final r = await client.get(
+            Uri.parse('${hs.replaceFirst(RegExp(r'/+$'), '')}/_matrix/client/v1/media/thumbnail/${parts[0]}/${parts[1]}'
+                '?width=96&height=96&method=crop'),
+            headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 5));
+        if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) {
+          _avatarCache[e.key] = r.bodyBytes;
+          f?.writeAsBytesSync(r.bodyBytes);
+        }
+      } catch (_) {}
+    }
+  } finally {
+    client.close();
+  }
+}
+
 /// Notification d'un message. Avec [lines] : présentation « conversation » (MessagingStyle), lue
 /// correctement par les montres (Galaxy Watch / Wear OS, Garmin) : nom de l'expéditeur, réseau,
 /// derniers messages, réponses rapides. Sans [lines] (ou en cas d'échec) : la présentation simple d'avant.
@@ -529,8 +574,13 @@ Future<void> showMessageNotification(FlutterLocalNotificationsPlugin plugin,
         groupConversation: group,
         messages: [
           for (final l in history)
-            Message(l.text, DateTime.fromMillisecondsSinceEpoch(l.ts),
-                Person(name: group ? l.who : '${l.who}$net', key: l.key)),
+            Message(
+                l.text,
+                DateTime.fromMillisecondsSinceEpoch(l.ts),
+                Person(
+                    name: group ? l.who : '${l.who}$net',
+                    key: l.key,
+                    icon: _avatarCache[l.key] == null ? null : ByteArrayAndroidIcon(_avatarCache[l.key]!))),
         ],
       );
     } catch (_) {
@@ -538,11 +588,12 @@ Future<void> showMessageNotification(FlutterLocalNotificationsPlugin plugin,
     }
   }
   if (canReply && roomId != null) choices = await WatchSupport.quickReplies();
-  await _show(plugin, id, title, body, roomId, eventId, canReply, style, choices);
+  final face = lines.isEmpty || groupName != null ? null : _avatarCache[lines.last.key];
+  await _show(plugin, id, title, body, roomId, eventId, canReply, style, choices, face);
 }
 
 Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title, String body, String? roomId,
-    String? eventId, bool canReply, StyleInformation style, List<String> choices) async {
+    String? eventId, bool canReply, StyleInformation style, List<String> choices, [Uint8List? face]) async {
   await plugin.show(
     id: id,
     title: title,
@@ -557,6 +608,7 @@ Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title,
         priority: Priority.max,
         category: AndroidNotificationCategory.message,
         styleInformation: style,
+        largeIcon: face == null ? null : ByteArrayAndroidBitmap(face),
         when: DateTime.now().millisecondsSinceEpoch,
         actions: roomId == null
             ? null
@@ -989,6 +1041,7 @@ class _BackgroundSync extends TaskHandler {
   // Noms tels que l'appli les affiche (contacts fusionnés, renommés), écrits par l'appli : jamais d'identifiant.
   Map<String, List> _appRooms = {};
   Map<String, String> _appPeople = {};
+  Map<String, String> _appAvatars = {};
   final Map<String, String> _fetchedNames = {};
   String _hs = '';
   String _token = '';
@@ -1000,6 +1053,7 @@ class _BackgroundSync extends TaskHandler {
       final j = jsonDecode(p.getString('notifNames') ?? '{}') as Map;
       _appRooms = {for (final e in ((j['r'] as Map?) ?? const {}).entries) '${e.key}': e.value as List};
       _appPeople = {for (final e in ((j['s'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
+      _appAvatars = {for (final e in ((j['a'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
     } catch (_) {}
   }
 
@@ -1203,6 +1257,7 @@ class _BackgroundSync extends TaskHandler {
       // déjà lu (ici ou ailleurs) dans la même synchro : pas de notification qui resterait affichée
       if (room['unread_notifications']?['notification_count'] == 0) return;
       final names = <String, String>{};
+      final avatars = <String, String>{};
       String? roomName;
       String? protocol;
       final states = [
@@ -1216,6 +1271,9 @@ class _BackgroundSync extends TaskHandler {
         if (c is! Map) continue;
         if (ev['type'] == 'm.room.member' && c['displayname'] is String && ev['state_key'] is String) {
           names[ev['state_key']] = c['displayname'];
+        }
+        if (ev['type'] == 'm.room.member' && c['avatar_url'] is String && ev['state_key'] is String) {
+          avatars[ev['state_key']] = c['avatar_url'];
         }
         if (ev['type'] == 'm.room.name' && c['name'] is String) roomName = c['name'];
         if (ev['type'] == 'm.bridge' && c['protocol'] is Map) protocol = c['protocol']['id']?.toString();
@@ -1247,6 +1305,11 @@ class _BackgroundSync extends TaskHandler {
         people[u] ??= await _personName(entry.key as String, u, names);
       }
       String nameOf(String u) => people[u] ?? AppStore.friendlyId(u);
+      // photos : celles de l'appli (photo choisie du contact), sinon celles de la conversation
+      await loadNotifAvatars({
+        for (final u in people.keys)
+          if ((_appAvatars[u] ?? avatars[u]) != null) u: (_appAvatars[u] ?? avatars[u])!,
+      }, _hs, _token);
       final app = _appRooms[entry.key];
       final who = nameOf(sender);
       final net = app != null && app.length > 2 && '${app[2]}'.isNotEmpty ? '${app[2]}' : _networkLabel(protocol, sender);

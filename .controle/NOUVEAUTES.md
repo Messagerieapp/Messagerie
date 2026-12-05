@@ -11,8 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.68
+- Notifications : la photo du contact dans la bulle (l'initiale si pas de photo).
 ## 2.9.67
-- Notifications : le bon nom du contact (comme dans l'appli), plus jamais d'identifiant bizarre.
+- Notifications : le bon nom et la photo du contact (comme dans l'appli), plus jamais d'identifiant bizarre.
 ## 2.9.66
 - Réactions : « Marie a réagi 👍 à ton message » en notification (désactivable dans Réglages → Notifications).
 - E-mails en notification au choix : aucun, importants uniquement (⭐ sur un expéditeur) ou tous.

@@ -229,6 +229,7 @@ void main() {
     expect((j['r'] as Map)['!grp:test.local'], ['Foot du jeudi', 1, 'WhatsApp']);
     expect((j['s'] as Map)[jason], 'Jason');
     expect((j['s'] as Map).values.any((v) => '$v'.contains('_')), false);
+    expect(j['a'], isA<Map>(), reason: 'photos des contacts pour les notifications');
   });
 
   test('mauvais mot de passe refusé', () async {
