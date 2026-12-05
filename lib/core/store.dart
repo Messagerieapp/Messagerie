@@ -1335,15 +1335,22 @@ class AppStore extends ChangeNotifier {
         ..sort();
     }
     final rule = jsonEncode(settings.proRule);
+    // conversations coupées (1 h, 8 h… ou toujours) : l'arrière-plan regarde l'heure lui-même
+    final mutedRooms = <String, int>{
+      for (final e in data.muted.entries)
+        for (final r in contactByKey(e.key)?.rooms ?? const <RoomInfo>[]) r.id: e.value,
+    };
+    final muted = jsonEncode(mutedRooms);
     final names = notifNamesJson();
     final notif = '${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}|${names.hashCode}';
-    final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule|$notif';
+    final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule|$notif|$muted';
     if (stamp == _mutedStamp) return;
     _mutedStamp = stamp;
     final p = await SharedPreferences.getInstance();
     await p.setStringList('blockedRooms', blocked);
     await p.setStringList('proMuteRooms', pro);
     await p.setString('proRule', rule);
+    await p.setString('mutedUntil', muted);
     // lus par l'arrière-plan (appli fermée) : réactions, e-mails
     await p.setBool('notifyReactions', settings.notifyReactions);
     await p.setString('mailNotify', settings.mailNotify);
@@ -1406,6 +1413,30 @@ class AppStore extends ChangeNotifier {
   Future<void> togglePin(String key) async {
     if (!data.pinned.remove(key)) data.pinned.insert(0, key);
     await _saveContactsData();
+  }
+
+  /// Notifications coupées pour cette conversation ? (jusqu'à une heure, ou toujours)
+  bool convMuted(String key, [DateTime? now]) {
+    final until = data.muted[key];
+    return until != null && (until == 0 || until > (now ?? DateTime.now()).millisecondsSinceEpoch);
+  }
+
+  /// Jusqu'à quand (null = pas coupée, 0 = toujours).
+  int? mutedUntil(String key) => convMuted(key) ? data.muted[key] : null;
+
+  /// Coupe les notifications d'une conversation pendant [d] (null = toujours), ou les réactive ([on] faux).
+  Future<void> setConvMuted(String key, {bool on = true, Duration? d}) async {
+    if (on) {
+      data.muted[key] = d == null ? 0 : DateTime.now().add(d).millisecondsSinceEpoch;
+    } else {
+      data.muted.remove(key);
+    }
+    // les échéances passées ne restent pas dans le compte
+    final now = DateTime.now().millisecondsSinceEpoch;
+    data.muted.removeWhere((_, v) => v != 0 && v <= now);
+    notifyListeners();
+    await _saveContactsData();
+    await _syncMutedRooms();
   }
 
   int? reminderOf(String key) => data.reminders[key];
@@ -1820,6 +1851,41 @@ class AppStore extends ChangeNotifier {
       room.reactions.remove(localId);
     }
     notifyListeners();
+  }
+
+  /// Transfère un message dans une autre conversation : le texte, ou le même média (photo, vidéo, vocal,
+  /// fichier) sans le re-télécharger. Le contenu d'origine est relu sur le serveur ; à défaut, rebâti.
+  Future<void> forwardMsg(RoomInfo room, Msg m) async {
+    if (m.mxc == null) {
+      await sendText(room, m.body);
+      return;
+    }
+    final txn = MatrixApi.txnId();
+    final local = _localEcho(room, m.body, m.msgtype, txn);
+    local.mxc = m.mxc;
+    local.caption = m.caption;
+    await _sendWithEcho(room, local, () async {
+      Map<String, dynamic>? content;
+      try {
+        final ev = await api!.getEvent(m.roomId, m.eventId);
+        final c = ev['content'];
+        if (c is Map && c['url'] == m.mxc) {
+          content = {
+            for (final e in Map<String, dynamic>.from(c).entries)
+              if (e.key != 'm.relates_to' && e.key != 'm.new_content' && !e.key.startsWith('fi.mau') && !e.key.startsWith('com.beeper'))
+                e.key: e.value,
+          };
+        }
+      } catch (_) {}
+      return content ??
+          {
+            'msgtype': m.msgtype,
+            'body': m.caption ?? m.body.replaceFirst(RegExp(r'^(📎|🎬|📷|🎤|🎵)\s*'), ''),
+            'url': m.mxc,
+            'info': {if (m.mimetype != null) 'mimetype': m.mimetype, if (m.durationMs != null) 'duration': m.durationMs},
+            if (m.voice) 'org.matrix.msc3245.voice': {},
+          };
+    });
   }
 
   /// Renvoie faux si le serveur n'a pas pu supprimer (le message réapparaît, rien n'est caché à tort).
@@ -2281,6 +2347,7 @@ class AppStore extends ChangeNotifier {
   }
 
   bool isRoomMuted(RoomInfo room, {String? contactKey}) {
+    if (convMuted(contactKey ?? contactKeyOf(room))) return true;
     if (!settings.proMuted(DateTime.now())) return false;
     return wouldMuteWhenProOff(room, contactKey: contactKey);
   }

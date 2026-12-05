@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.71
+- Transférer un message (texte, photo, vidéo, fichier) vers une ou plusieurs conversations : appui long → Transférer.
+- Couper les notifications d'une conversation 1 h, 8 h, 1 semaine ou toujours (appui long sur l'accueil, ou « Silence » sur la fiche).
 ## 2.9.70
 - Partager vers Messagerie depuis n'importe quelle appli : photos, vidéos, fichiers, liens, à une ou plusieurs personnes.
 - Tes contacts récents apparaissent directement dans le menu « Partager » du téléphone.

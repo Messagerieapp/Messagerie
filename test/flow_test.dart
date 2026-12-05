@@ -472,6 +472,36 @@ void main() {
     expect(s.contacts().any((c) => c.key == loic.key), true);
   });
 
+  test('couper une conversation : 1 h ou toujours, appli ouverte ou fermée, puis réactiver', () async {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    final wa = s.rooms['!wa1:test.local']!;
+    final p = await SharedPreferences.getInstance();
+    await s.setConvMuted(loic.key, d: const Duration(hours: 1));
+    expect(s.isRoomMuted(wa, contactKey: loic.key), true);
+    expect(s.mutedUntil(loic.key), isNotNull);
+    final now = DateTime.now();
+    expect(mutedRoomsNow(p, now), containsAll(['!wa1:test.local', '!fb1:test.local']), reason: 'tous ses réseaux');
+    expect(mutedRoomsNow(p, now.add(const Duration(hours: 2))), isNot(contains('!wa1:test.local')), reason: 'revient tout seul');
+    await s.setConvMuted(loic.key);
+    expect(mutedRoomsNow(p, now.add(const Duration(days: 400))), contains('!wa1:test.local'), reason: 'toujours');
+    expect((hs.accountData[ContactsData.type]?['muted'] as Map?)?[loic.key], 0, reason: 'gardé dans le compte (tous les appareils)');
+    await s.setConvMuted(loic.key, on: false);
+    expect(s.isRoomMuted(wa, contactKey: loic.key), false);
+    expect(mutedRoomsNow(p, now), isNot(contains('!wa1:test.local')));
+  });
+
+  test('transférer un message : texte, et photo sans la re-télécharger', () async {
+    final fb = s.rooms['!fb1:test.local']!;
+    final photo = Msg(eventId: r'$photoX', roomId: '!wa1:test.local', sender: loicWa, ts: 1, body: '📷 Photo', msgtype: 'm.image', mine: false)
+      ..mxc = 'mxc://test.local/photoX'
+      ..mimetype = 'image/jpeg';
+    await s.forwardMsg(fb, photo);
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.image' && m['url'] == 'mxc://test.local/photoX'), 'même photo transférée');
+    final txt = Msg(eventId: r'$t', roomId: '!wa1:test.local', sender: loicWa, ts: 1, body: 'Rendez-vous à 18 h', msgtype: 'm.text', mine: false);
+    await s.forwardMsg(fb, txt);
+    await until(() => hs.sent.any((m) => m['body'] == 'Rendez-vous à 18 h'), 'texte transféré');
+  });
+
   test('bloqué : jamais notifié par le service', () async {
     final vendeur = s.contacts().firstWhere((c) => c.name == 'Vendeur Pizza');
     await s.block(vendeur.key);

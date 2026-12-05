@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
+import 'mute.dart';
 import 'share_contact.dart';
 import '../common/widgets.dart';
 import '../../core/models.dart';
@@ -167,6 +168,14 @@ class _ContactPageState extends State<ContactPage> {
                   color: store.isFavorite(c.key) ? Colors.amber : null,
                   label: 'Favori',
                   onTap: () => store.toggleFavorite(c.key),
+                ),
+                _Action(
+                  icon: store.mutedUntil(c.key) != null ? Icons.notifications_off_rounded : Icons.notifications_rounded,
+                  label: store.mutedUntil(c.key) != null ? 'Coupé' : 'Silence',
+                  onTap: () async {
+                    await muteMenu(context, c);
+                    if (mounted) setState(() {});
+                  },
                 ),
                 if (emails.isNotEmpty)
                   _Action(icon: Icons.mail_rounded, label: 'E-mail', onTap: () => _mails(c.name, '${emails.first['v']}')),

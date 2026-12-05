@@ -25,6 +25,8 @@ ou un autre test ; ne pas le revérifier à la main.
 - Partager un contact : bouton « Partager » de la fiche et « + » → Contact ; fiche .vcf (WhatsApp, SMS, Signal…) ou texte (Messenger, Instagram…) `[garde]` (flow_test « partager un contact »). Boutons de la fiche jamais coupés sur petit écran.
 - Android, menu « Partager » d'une autre appli → Messagerie : photos (plusieurs), vidéos, fichiers, liens, texte ; écran « Envoyer à… » (aperçu, message, plusieurs destinataires, récents d'abord) ; contacts récents en raccourcis du menu ; rouvrir depuis les applis récentes ne repartage pas `[garde]` (ux_guard « Partager vers Messagerie », flow_test « partager vers Messagerie »).
 - Légende reçue sur une photo ou un fichier (WhatsApp…) affichée sous l'image ; vidéo envoyée = vraie vidéo, pas un fichier `[garde]` (flow_test « légende reçue »).
+- Transférer : appui long sur un message → Transférer → une ou plusieurs conversations ; une photo transférée garde le même média `[garde]` (flow_test « transférer un message »).
+- Couper une conversation (1 h, 8 h, 1 semaine, toujours) : aucune notification appli ouverte ou fermée, cloche barrée sur l'accueil, revient seule à l'heure dite, synchronisé sur tous les appareils `[garde]` (flow_test « couper une conversation »).
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.

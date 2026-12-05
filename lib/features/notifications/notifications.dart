@@ -718,6 +718,16 @@ Set<String> mutedRoomsNow(SharedPreferences p, DateTime now) {
     if (raw != null) rule = jsonDecode(raw) as Map?;
   } catch (_) {}
   if (AppSettings.proMutedByRule(rule, now)) out.addAll(p.getStringList('proMuteRooms') ?? const <String>[]);
+  // conversations coupées par l'utilisateur : jusqu'à une heure (ms), 0 = toujours
+  try {
+    final m = jsonDecode(p.getString('mutedUntil') ?? '{}');
+    if (m is Map) {
+      for (final e in m.entries) {
+        final until = e.value is num ? (e.value as num).toInt() : -1;
+        if (until == 0 || until > now.millisecondsSinceEpoch) out.add('${e.key}');
+      }
+    }
+  } catch (_) {}
   return out;
 }
 

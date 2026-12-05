@@ -359,6 +359,10 @@ class MatrixApi {
     await _request('PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/state/m.room.name', body: {'name': name});
   }
 
+  /// Un évènement précis (contenu d'origine d'un message, pour le transférer tel quel).
+  Future<Map<String, dynamic>> getEvent(String roomId, String eventId) =>
+      _request('GET', '/_matrix/client/v3/rooms/${_enc(roomId)}/event/${_enc(eventId)}');
+
   Future<String> sendEvent(String roomId, String type, Map<String, dynamic> content, {String? txnId}) async {
     final res = await _request(
         'PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/send/${_enc(type)}/${txnId ?? MatrixApi.txnId()}',

@@ -27,6 +27,7 @@ import 'merge.dart';
 import 'tags.dart';
 import 'pub.dart';
 import '../chat/schedule.dart';
+import 'mute.dart';
 import 'trash_page.dart';
 
 /// Écran principal : la liste des conversations unifiées.
@@ -120,6 +121,14 @@ class _HomePageState extends State<HomePage> {
               onTap: () => Navigator.pop(ctx, 'remind'),
             ),
             ListTile(
+              leading: Icon(store.mutedUntil(c.key) != null ? Icons.notifications_rounded : Icons.notifications_off_outlined),
+              title: Text(store.mutedUntil(c.key) != null ? 'Réactiver les notifications' : 'Couper les notifications'),
+              subtitle: store.mutedUntil(c.key) != null
+                  ? Text(mutedLabel(store.mutedUntil(c.key)!))
+                  : const Text('1 heure, 8 heures, 1 semaine ou toujours'),
+              onTap: () => Navigator.pop(ctx, 'mute'),
+            ),
+            ListTile(
               leading: const Icon(Icons.label_outline),
               title: const Text('Étiquette'),
               subtitle: const Text('Pro, Perso, Famille ou personnalisée'),
@@ -143,6 +152,7 @@ class _HomePageState extends State<HomePage> {
     );
     if (v == 'unread') await store.setMarkedUnread(c, !unread);
     if (v == 'pin') await store.togglePin(c.key);
+    if (v == 'mute' && mounted) await muteMenu(context, c);
     if (v == 'remind' && mounted) {
       if (store.reminderOf(c.key) != null) {
         await store.setReminder(c.key, null);
@@ -903,6 +913,11 @@ class ContactTile extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(left: 4),
               child: Icon(Icons.push_pin, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+          if (store.mutedUntil(contact.key) != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Icon(Icons.notifications_off_rounded, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           if (store.reminderOf(contact.key) != null)
             Padding(

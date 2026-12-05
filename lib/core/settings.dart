@@ -213,8 +213,11 @@ class ContactsData {
   List<String> pinned;
   /// « Me le rappeler » : clé -> heure du rappel (ms)
   Map<String, int> reminders;
+  /// Conversations aux notifications coupées : clé -> jusqu'à quand (ms), 0 = toujours
+  Map<String, int> muted;
 
   ContactsData({
+    Map<String, int>? muted,
     List<String>? pinned,
     Map<String, int>? reminders,
     Map<String, int>? senderColors,
@@ -244,6 +247,7 @@ class ContactsData {
         tagFlags = tagFlags ?? {},
         pinned = pinned ?? [],
         reminders = reminders ?? {},
+        muted = muted ?? {},
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -262,6 +266,10 @@ class ContactsData {
       pinned: List<String>.from(j['pinned'] ?? const []),
       reminders: {
         for (final e in Map<String, dynamic>.from(j['reminders'] ?? const {}).entries)
+          if (e.value is num) e.key: (e.value as num).toInt()
+      },
+      muted: {
+        for (final e in Map<String, dynamic>.from(j['muted'] ?? const {}).entries)
           if (e.value is num) e.key: (e.value as num).toInt()
       },
       trash: Map<String, int>.from(j['trash'] ?? const {}),
@@ -298,6 +306,7 @@ class ContactsData {
         'favorites': favorites,
         'pinned': pinned,
         'reminders': reminders,
+        'muted': muted,
         'trash': trash,
         'dismissed': dismissed,
         'blocked': blocked,
