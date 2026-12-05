@@ -5,6 +5,7 @@ import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import '../media/images.dart';
+import '../media/pdf_page.dart';
 import '../media/save.dart';
 import 'link_preview.dart';
 
@@ -182,8 +183,13 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
                           title: Text(_name(m), maxLines: 1, overflow: TextOverflow.ellipsis),
                           subtitle: Text([formatDay(m.ts), if (m.caption != null) m.caption!].join(' · '),
                               maxLines: 1, overflow: TextOverflow.ellipsis),
-                          trailing: kIsWeb ? null : const Icon(Icons.download_rounded),
-                          onTap: kIsWeb ? null : () => saveMedia(context, m.mxc!, _name(m)),
+                          trailing: isPdf(m) ? const Icon(Icons.visibility_outlined) : kIsWeb ? null : const Icon(Icons.download_rounded),
+                          onTap: isPdf(m)
+                              ? () => Navigator.of(context)
+                                  .push(MaterialPageRoute(builder: (_) => PdfPage(mxc: m.mxc!, name: _name(m))))
+                              : kIsWeb
+                                  ? null
+                                  : () => saveMedia(context, m.mxc!, _name(m)),
                         );
                       },
                     ),

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fichiers que Messagerie peut prêter à une autre appli : seulement ses copies temporaires -->
+<paths>
+    <cache-path name="pdf" path="pdf/" />
+</paths>

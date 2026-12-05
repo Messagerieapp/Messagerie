@@ -7,6 +7,7 @@ import 'package:messagerie/core/store.dart';
 import 'package:messagerie/core/settings.dart';
 import 'package:messagerie/features/chat/conversation_media.dart';
 import 'package:messagerie/features/contacts/received_contact.dart';
+import 'package:messagerie/features/media/pdf_page.dart';
 import 'package:messagerie/features/contacts/share_contact.dart';
 import 'package:messagerie/features/share/share_in.dart';
 import 'package:messagerie/features/mail/mail_notify.dart';
@@ -451,6 +452,18 @@ void main() {
     for (var i = 1; i < r.length; i++) {
       expect(r[i - 1].ts >= r[i].ts, true, reason: 'le plus récent d\'abord');
     }
+  });
+
+  test('PDF reçu : reconnu (type ou nom) pour s\'ouvrir dans l\'appli', () {
+    Msg f(String body, String? mime) =>
+        Msg(eventId: 'p', roomId: '!r', sender: '@a', ts: 1, body: body, msgtype: 'm.file', mine: false)
+          ..mxc = 'mxc://a/p'
+          ..mimetype = mime;
+    expect(isPdf(f('📎 Devis.PDF', null)), true);
+    expect(isPdf(f('📎 facture', 'application/pdf')), true);
+    expect(isPdf(f('📎 photo.zip', 'application/zip')), false);
+    expect(isPdf(Msg(eventId: 'q', roomId: '!r', sender: '@a', ts: 1, body: 'a.pdf', msgtype: 'm.text', mine: false)), false,
+        reason: 'un texte qui finit par .pdf n\'est pas un fichier');
   });
 
   test('photos, liens et fichiers d\'une conversation', () {

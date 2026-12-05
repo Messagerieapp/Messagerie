@@ -9,6 +9,7 @@ import '../contacts/reach.dart';
 import '../contacts/received_contact.dart';
 import 'link_preview.dart';
 import '../media/images.dart';
+import '../media/pdf_page.dart';
 import '../media/save.dart';
 import '../media/transcribe.dart';
 import '../media/voice.dart';
@@ -124,13 +125,28 @@ class MessageBubble extends StatelessWidget {
       content = VcardChip(mxc: msg.mxc!, fg: fg);
     } else if ((msg.msgtype == 'm.file' || msg.msgtype == 'm.video') && msg.mxc != null && !msg.deleted) {
       final name = msg.body.replaceFirst(RegExp(r'^(📎|🎬)\s*'), '');
+      final pdf = isPdf(msg);
       content = InkWell(
-        onTap: kIsWeb ? null : () => saveMedia(context, msg.mxc!, name.contains('.') ? name : '$name.mp4'),
+        // PDF : ouvert dans l'appli (téléphone, PC et web) ; autres fichiers : enregistrés
+        onTap: pdf
+            ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfPage(mxc: msg.mxc!, name: name)))
+            : kIsWeb
+                ? null
+                : () => saveMedia(context, msg.mxc!, name.contains('.') ? name : '$name.mp4'),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(msg.msgtype == 'm.video' ? Icons.movie_outlined : Icons.insert_drive_file_outlined, color: fg),
+          Icon(
+              pdf
+                  ? Icons.picture_as_pdf_outlined
+                  : msg.msgtype == 'm.video'
+                      ? Icons.movie_outlined
+                      : Icons.insert_drive_file_outlined,
+              color: fg),
           const SizedBox(width: 8),
           Flexible(child: Text(name, style: TextStyle(color: fg, fontSize: 15.5, fontWeight: FontWeight.w500))),
-          if (!kIsWeb) ...[const SizedBox(width: 8), Icon(Icons.download_rounded, size: 18, color: fg.withValues(alpha: 0.8))],
+          if (pdf)
+            ...[const SizedBox(width: 8), Icon(Icons.visibility_outlined, size: 18, color: fg.withValues(alpha: 0.8))]
+          else if (!kIsWeb)
+            ...[const SizedBox(width: 8), Icon(Icons.download_rounded, size: 18, color: fg.withValues(alpha: 0.8))],
         ]),
       );
       if (msg.caption != null && msg.msgtype == 'm.file') {

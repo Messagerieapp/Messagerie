@@ -99,4 +99,13 @@ void main() {
         reason: 'rouvrir l\'appli depuis les applis récentes ne repartage pas');
     expect(src('lib/main.dart'), contains('ShareIn.init()'));
   });
+
+  test('PDF reçu : ouvert dans l\'appli, partage Android par un fournisseur de fichiers limité au cache', () {
+    expect(src('lib/features/chat/message_bubble.dart'), contains('PdfPage('));
+    final m = src('android/app/src/main/AndroidManifest.xml');
+    expect(m, contains('androidx.core.content.FileProvider'));
+    expect(m, contains('android:exported="false"'));
+    expect(src('android/app/src/main/res/xml/fichiers.xml'), contains('<cache-path'));
+    expect(src('android/app/src/main/kotlin/fr/louis/messagerie/MainActivity.kt'), contains('"shareFile"'));
+  });
 }

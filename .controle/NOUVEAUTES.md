@@ -11,6 +11,8 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.76
+- Les PDF reçus s'ouvrent directement dans l'appli : défilement, zoom, numéro de page, partager ou enregistrer.
 ## 2.9.75
 - Correction : une conversation dont tu as coupé les notifications restait cachée pendant les heures « Off travail ».
 ## 2.9.74

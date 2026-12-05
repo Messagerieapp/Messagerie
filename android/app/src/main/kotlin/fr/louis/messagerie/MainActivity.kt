@@ -151,6 +151,21 @@ class MainActivity : FlutterActivity() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     result.success(true)
                 }
+                // PDF (ou autre fichier) vers une autre appli : copie dans le cache, lien temporaire en lecture
+                "shareFile" -> {
+                    try {
+                        val f = java.io.File(call.argument<String>("path") ?: "")
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fichiers", f)
+                        val send = Intent(Intent.ACTION_SEND)
+                            .setType(call.argument<String>("mime") ?: "application/octet-stream")
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("shareFile", e.message, null)
+                    }
+                }
                 "drain" -> result.success(SnapListener.drain(this))
                 "reply" -> {
                     val conv = call.argument<String>("conversation") ?: ""

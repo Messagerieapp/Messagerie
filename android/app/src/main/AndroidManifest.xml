@@ -116,6 +116,14 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/home_widget_info" />
         </receiver>
+        <!-- partager un PDF reçu (copie dans le cache) vers une autre appli -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fichiers"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/fichiers" />
+        </provider>
         <receiver android:name=".UpdateDone" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
