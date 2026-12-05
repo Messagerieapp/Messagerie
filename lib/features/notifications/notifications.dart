@@ -15,6 +15,8 @@ import '../../core/app.dart';
 import '../../core/diag.dart';
 import '../chat/conversation.dart';
 import '../desktop/desktop.dart';
+import '../mail/mail_notify.dart';
+import '../mail/mail_page.dart';
 import 'dnd.dart';
 import 'web_notify.dart';
 import 'watch.dart';
@@ -55,6 +57,7 @@ class Notifications with WidgetsBindingObserver {
       if (launch?.didNotificationLaunchApp == true && r != null) unawaited(_onResponse(r));
     } catch (_) {}
     store.incomingListeners.add(_onIncoming);
+    store.reactionListeners.add(_onReaction);
     store.addListener(_scheduleCleanup);
     _scheduleCleanup();
     if (isAndroid) {
@@ -297,11 +300,13 @@ class Notifications with WidgetsBindingObserver {
   Future<void> _cleanup() async {
     try {
       final byId = {for (final r in store.rooms.values) r.id.hashCode: r};
+      final reactionIds = {for (final r in store.rooms.values) '${r.id}|r'.hashCode};
       final anyUnread = store.rooms.values.any((r) => r.unread > 0 || r.markedUnread);
       if (isAndroid) {
         bool read(ActiveNotification n) {
           final id = n.id;
           if (id == null || (n.channelId != null && n.channelId != messagesChannelId)) return false;
+          if (reactionIds.contains(id)) return false; // réaction : reste jusqu'à ce qu'on la balaie
           final r = byId[id];
           return r == null ? !anyUnread : (r.unread == 0 && !r.markedUnread);
         }
@@ -350,6 +355,15 @@ class Notifications with WidgetsBindingObserver {
   /// Réponse à une notification, appli ouverte ou en arrière-plan : réponse rapide, lu, ou ouvrir la conversation.
   Future<void> _onResponse(NotificationResponse r) async {
     final p = _payload(r.payload);
+    if (p['mail'] is String) {
+      await Desktop.instance.show();
+      final nav = appNavigatorKey.currentState;
+      if (nav != null) {
+        nav.popUntil((r) => r.isFirst);
+        nav.push(MaterialPageRoute(builder: (_) => const MailPage()));
+      }
+      return;
+    }
     final roomId = p['room'] as String?;
     if (roomId == null) return;
     if (r.actionId == 'reply' || r.actionId == 'read') {
@@ -371,6 +385,29 @@ class Notifications with WidgetsBindingObserver {
     if (room == null || nav == null) return;
     nav.popUntil((r) => r.isFirst);
     nav.push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: store.contactKeyOf(room))));
+  }
+
+  /// « Marie a réagi 👍 à ton message » (option Réactions des réglages).
+  Future<void> _onReaction(RoomInfo room, String sender, String key, Msg target) async {
+    if (!_ready) return;
+    if (isAndroid && !_foreground && await backgroundEnabled()) return; // l'arrière-plan s'en charge
+    if (_foreground && !Desktop.inTray && store.visibleRooms.contains(room.id)) return;
+    final c = store.contactByKey(store.contactKeyOf(room));
+    if (c == null || store.isRoomMuted(room, contactKey: c.key) || store.tagMuted(c) || await Dnd.active()) return;
+    final net = store.networkOf(room) ?? Network.matrix;
+    final who = store.isGroup(room) ? store.senderName(room, sender) : c.name;
+    await showMessageNotification(
+      _plugin,
+      id: '${room.id}|r'.hashCode,
+      title: '${c.name} · ${net.label}',
+      body: reactionText(who, key, notifText(target.msgtype, target.body)),
+      roomId: room.id,
+      eventId: null,
+      canReply: false,
+      lines: const [],
+      network: net.label,
+      unread: 0,
+    );
   }
 
   Future<void> _onIncoming(Contact c, RoomInfo room, Msg m) async {
@@ -440,6 +477,13 @@ Map<String, dynamic> _payload(String? s) {
 const messagesChannelId = 'messages_popup';
 
 /// Texte court d'un message pour la notification (et la montre).
+/// « Marie a réagi 👍 à « On se voit demain ? » ».
+String reactionText(String who, String key, String target) {
+  final t = target.replaceAll('\n', ' ').trim();
+  final short = t.length > 40 ? '${t.substring(0, 40)}…' : t;
+  return short.isEmpty ? '$who a réagi $key à ton message' : '$who a réagi $key à « $short »';
+}
+
 String notifText(String? msgtype, String body) {
   switch (msgtype) {
     case 'm.image':
@@ -671,6 +715,7 @@ Future<void> pushWake() async {
     try {
       await ch.invokeMethod('synced');
     } catch (_) {}
+    await s.checkMail(await SharedPreferences.getInstance());
     // puis les conversations, préparées pour une ouverture instantanée
     try {
       await store.warmUp().timeout(const Duration(seconds: 40));
@@ -849,6 +894,7 @@ class _BackgroundSync extends TaskHandler {
           continue;
         }
         backoff = 5;
+        await checkMail(p);
         if (push && pushOnlyMode(p) && p.getInt('outboxNext') == null) {
           // le push marche : plus besoin de rester connecté, ni de la notification permanente.
           // Chaque push réveille désormais l'appli le temps d'afficher le message (voir pushWake).
@@ -888,7 +934,7 @@ class _BackgroundSync extends TaskHandler {
     final since = p.getString('bgSince');
     final filter = jsonEncode({
       'room': {
-        'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker', 'org.matrix.msc3381.poll.start', 'm.poll.start']},
+        'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker', 'org.matrix.msc3381.poll.start', 'm.poll.start', 'm.reaction']},
         'state': {'lazy_load_members': true, 'types': ['m.room.member', 'm.room.name', 'm.bridge']},
         'ephemeral': {'types': ['m.receipt']},
         'account_data': {'not_types': ['*']},
@@ -914,7 +960,16 @@ class _BackgroundSync extends TaskHandler {
     blockedRooms = mutedRoomsNow(p, DateTime.now());
     final accepted = await _acceptInvites(data, hs, token);
     if (since != null) await _clearRead(data);
-    if (since != null && !_appInForeground && !await Dnd.active()) await _notify(data, me);
+    if (since != null && !_appInForeground && !await Dnd.active()) {
+      await _notify(data, me);
+      try {
+        await _notifyReactions(data, me, hs, token, p);
+      } catch (e, st) {
+        Diag.error('reaction_fond', e, st);
+      }
+    }
+    await _clearReactionUnread(data, me, hs, token);
+
     await p.setString('bgSince', data['next_batch'] as String);
     // conversation tout juste rejointe : ses messages arrivent à la synchro suivante, faite tout de suite
     if (accepted > 0 && !_afterInvite) {
@@ -929,6 +984,87 @@ class _BackgroundSync extends TaskHandler {
   }
 
   bool _afterInvite = false;
+
+  /// E-mails (réglage « E-mails » : aucun, importants, tous), au plus toutes les 4 min. Fait après les messages,
+  /// pour ne jamais retarder leurs notifications.
+  Future<void> checkMail(SharedPreferences p) async {
+    final token = p.getString('token');
+    if (token == null || _appInForeground || await Dnd.active()) return;
+    try {
+      await checkMailInBackground(_plugin, _http, p, p.getString('hs') ?? kDefaultHomeserver, token, p.getString('userId'));
+    } catch (e, st) {
+      Diag.error('mail_fond', e, st);
+    }
+  }
+
+  /// Conversation « non lue » seulement à cause de réactions : compteur remis à zéro (accusé privé).
+  Future<void> _clearReactionUnread(Map<String, dynamic> data, String? me, String hs, String token) async {
+    final join = data['rooms']?['join'];
+    if (join is! Map) return;
+    for (final e in join.entries) {
+      if (e.value is! Map) continue;
+      final id = reactionOnlyUnread(e.value as Map, me);
+      if (id == null) continue;
+      try {
+        await _http
+            .post(Uri.parse('$hs/_matrix/client/v3/rooms/${Uri.encodeComponent('${e.key}')}/receipt/m.read.private/${Uri.encodeComponent(id)}'),
+                headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'}, body: '{}')
+            .timeout(const Duration(seconds: 15));
+      } catch (_) {}
+    }
+  }
+
+  /// « Marie a réagi 👍 à ton message » : réactions des autres à mes messages (option Réactions).
+  Future<void> _notifyReactions(Map<String, dynamic> data, String? me, String hs, String token, SharedPreferences p) async {
+    if (p.getBool('notifyReactions') == false || me == null) return;
+    final join = data['rooms']?['join'];
+    if (join is! Map) return;
+    final h = {'Authorization': 'Bearer $token'};
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var shown = 0;
+    for (final entry in join.entries) {
+      final roomId = '${entry.key}';
+      final room = entry.value;
+      if (room is! Map || blockedRooms.contains(roomId)) continue;
+      final events = ((room['timeline']?['events'] as List?) ?? const []).whereType<Map>();
+      for (final ev in events) {
+        if (ev['type'] != 'm.reaction' || ev['sender'] == me || ev['sender'] is! String) continue;
+        final ts = ev['origin_server_ts'] is num ? (ev['origin_server_ts'] as num).toInt() : now;
+        if (now - ts > kNotifMaxAge.inMilliseconds || shown >= kMaxNotifRooms) continue;
+        final rel = ev['content'] is Map ? ev['content']['m.relates_to'] : null;
+        if (rel is! Map || rel['event_id'] is! String) continue;
+        final r = Uri.encodeComponent(roomId);
+        final target = await _http
+            .get(Uri.parse('$hs/_matrix/client/v3/rooms/$r/event/${Uri.encodeComponent(rel['event_id'] as String)}'), headers: h)
+            .timeout(const Duration(seconds: 15));
+        if (target.statusCode != 200) continue;
+        final t = jsonDecode(utf8.decode(target.bodyBytes));
+        if (t is! Map || t['sender'] != me) continue; // seulement les réactions à MES messages
+        final sender = ev['sender'] as String;
+        var who = AppStore.cleanName(sender.split(':').first.substring(1));
+        try {
+          final m = await _http
+              .get(Uri.parse('$hs/_matrix/client/v3/rooms/$r/state/m.room.member/${Uri.encodeComponent(sender)}'), headers: h)
+              .timeout(const Duration(seconds: 15));
+          final dn = m.statusCode == 200 ? (jsonDecode(utf8.decode(m.bodyBytes)) as Map)['displayname'] : null;
+          if (dn is String && dn.isNotEmpty) who = AppStore.cleanName(dn);
+        } catch (_) {}
+        final c = t['content'] is Map ? t['content'] as Map : const {};
+        final net = _networkLabel(null, sender);
+        await showMessageNotification(
+          _plugin,
+          id: '$roomId|r'.hashCode,
+          title: '$who · $net',
+          body: reactionText(who, '${rel['key'] ?? ''}', notifText(c['msgtype']?.toString(), c['body']?.toString() ?? '')),
+          roomId: roomId,
+          canReply: false,
+          unread: 0,
+        );
+        shown++;
+        Diag.count('reaction_notifiee_fond');
+      }
+    }
+  }
 
   /// Nouvelle conversation créée par une passerelle (invitation) : acceptée tout de suite, même appli
   /// fermée, pour que ses messages arrivent et notifient (sinon elle resterait invisible).

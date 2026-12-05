@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/models.dart';
 import 'package:messagerie/core/store.dart';
+import 'package:messagerie/core/settings.dart';
+import 'package:messagerie/features/mail/mail_notify.dart';
 import 'package:messagerie/features/notifications/notifications.dart';
 import 'package:messagerie/features/update/updater.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -161,6 +163,57 @@ void main() {
     expect(notifText('m.location', 'geo:1,2'), '📍 Position');
     expect(notifText('m.video', 'x.mp4'), '🎬 Vidéo');
     expect(notifText('m.audio', 'a.ogg'), '🎤 Message vocal');
+  });
+
+  test('réaction à mon message : annoncée, sans laisser la conversation en non lu', () async {
+    final r = s.rooms['!wa1:test.local']!;
+    final mine = r.timeline.firstWhere((m) => m.mine);
+    final got = <String>[];
+    s.reactionListeners.add((room, sender, key, target) => got.add('$sender $key ${target.eventId}'));
+    hs.pushEvent('!wa1:test.local', {
+      'type': 'm.reaction',
+      'sender': loicWa,
+      'event_id': r'$re1',
+      'content': {
+        'm.relates_to': {'rel_type': 'm.annotation', 'event_id': mine.eventId, 'key': '👍'}
+      },
+    }, unread: 1);
+    await until(() => got.isNotEmpty, 'réaction annoncée');
+    expect(got.single, '$loicWa 👍 ${mine.eventId}');
+    expect(r.unread, 0, reason: 'une réaction seule ne rend pas la conversation non lue');
+    await until(() => hs.requests.any((q) => q.contains('/receipt/m.read.private/')), 'accusé privé envoyé');
+    expect(reactionText('Loïc', '👍', 'Oui !'), 'Loïc a réagi 👍 à « Oui ! »');
+  });
+
+  test('réaction + vrai message : la conversation reste non lue', () {
+    final sync = {
+      'unread_notifications': {'notification_count': 2},
+      'timeline': {
+        'events': [
+          {'type': 'm.reaction', 'sender': '@a:x', 'event_id': r'$1'},
+          {'type': 'm.room.message', 'sender': '@a:x', 'event_id': r'$2'},
+        ]
+      }
+    };
+    expect(reactionOnlyUnread(sync, '@moi:x'), isNull);
+    (sync['timeline'] as Map)['events'] = [
+      {'type': 'm.reaction', 'sender': '@a:x', 'event_id': r'$1'}
+    ];
+    sync['unread_notifications'] = {'notification_count': 1};
+    expect(reactionOnlyUnread(sync, '@moi:x'), r'$1');
+  });
+
+  test('e-mails : aucune / importants / tous, expéditeurs importants gardés', () {
+    expect(mailWorthNotify('off', ['a@b.fr'], 'a@b.fr'), false);
+    expect(mailWorthNotify('important', ['a@b.fr'], 'A@B.fr '), true);
+    expect(mailWorthNotify('important', ['a@b.fr'], 'pub@shop.com'), false);
+    expect(mailWorthNotify('all', const [], 'pub@shop.com'), true);
+    final st = AppSettings.fromJson({'mailNotify': 'important', 'importantSenders': ['a@b.fr'], 'notifyReactions': false});
+    final back = AppSettings.fromJson(st.toJson());
+    expect(back.mailNotify, 'important');
+    expect(back.isImportantSender('A@b.fr'), true);
+    expect(back.notifyReactions, false);
+    expect(AppSettings.fromJson(null).mailNotify, 'off', reason: 'rien d\'activé sans l\'utilisateur');
   });
 
   test('mauvais mot de passe refusé', () async {

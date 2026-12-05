@@ -387,6 +387,17 @@ class MatrixApi {
     }
   }
 
+  /// Accusé de lecture privé (non transmis aux réseaux) : remet le compteur de la conversation à zéro
+  /// sans prévenir l'autre personne. Sert pour une réaction, qui ne doit pas laisser la conversation en non lu.
+  Future<bool> sendPrivateReceipt(String roomId, String eventId) async {
+    try {
+      await _request('POST', '/_matrix/client/v3/rooms/${_enc(roomId)}/receipt/m.read.private/${_enc(eventId)}', body: {});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Accepte une invitation (salon créé par une passerelle, un proche…).
   Future<void> joinRoom(String roomId) async {
     await _request('POST', '/_matrix/client/v3/join/${_enc(roomId)}', body: {});

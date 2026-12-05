@@ -35,6 +35,12 @@ class AppSettings {
   bool localCopy;
   String mediaFolder; // 'downloads', 'ask', 'none'
 
+  /// Notifications : réactions (« Marie a réagi 👍 à ton message »), e-mails ('off', 'important', 'all'),
+  /// expéditeurs importants (adresses en minuscules).
+  bool notifyReactions;
+  String mailNotify;
+  List<String> importantSenders;
+
   AppSettings({
     this.favoritesMode = 'bubbles',
     this.homeMode = 'switch',
@@ -52,7 +58,11 @@ class AppSettings {
     List<int>? workDays,
     this.localCopy = true,
     this.mediaFolder = 'downloads',
-  })  : networkColors = networkColors ?? {},
+    this.notifyReactions = true,
+    this.mailNotify = 'off',
+    List<String>? importantSenders,
+  })  : importantSenders = importantSenders ?? [],
+        networkColors = networkColors ?? {},
         workDays = workDays ?? [1, 2, 3, 4, 5] {
     applyNetworkColors();
   }
@@ -93,6 +103,9 @@ class AppSettings {
       workDays: (j['workDays'] as List?)?.cast<int>(),
       localCopy: (j['localCopy'] as bool?) ?? true,
       mediaFolder: (j['mediaFolder'] as String?) ?? 'downloads',
+      notifyReactions: (j['notifyReactions'] as bool?) ?? true,
+      mailNotify: (j['mailNotify'] as String?) ?? 'off',
+      importantSenders: (j['importantSenders'] as List?)?.whereType<String>().toList(),
     );
   }
 
@@ -113,7 +126,12 @@ class AppSettings {
         'workDays': workDays,
         'localCopy': localCopy,
         'mediaFolder': mediaFolder,
+        'notifyReactions': notifyReactions,
+        'mailNotify': mailNotify,
+        'importantSenders': importantSenders,
       };
+
+  bool isImportantSender(String email) => importantSenders.contains(email.trim().toLowerCase());
 
   /// Est-on dans les horaires de travail à cet instant ?
   bool isWorkTime(DateTime t) => _isWork(workDays, workStart, workEnd, t);

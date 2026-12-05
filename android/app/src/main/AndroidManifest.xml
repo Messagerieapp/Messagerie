@@ -85,6 +85,11 @@
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
         <receiver android:name=".UpdateResult" android:exported="false" />
+        <!-- Notifications des e-mails (toutes les 15 min environ, si activées) -->
+        <service
+            android:name=".MailJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
         <receiver android:name=".UpdateNight" android:exported="false" />
         <receiver android:name=".ReminderReceiver" android:exported="false" />
         <!-- « Me le rappeler » : rappels reposés après un redémarrage du téléphone -->

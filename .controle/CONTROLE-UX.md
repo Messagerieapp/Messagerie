@@ -19,6 +19,8 @@ ou un autre test ; ne pas le revérifier à la main.
 - Notification d'arrière-plan : un évènement sans contenu n'empêche jamais la notification d'une conversation `[garde]`.
 - « Une seule notification » : la notification de l'appli d'origine (SMS Google…) n'est effacée que si celle de Messagerie est déjà là ; jamais de message silencieux si la passerelle est en retard `[garde]`.
 - Tout message de tout réseau notifie, quel que soit son type : texte, photo (MMS compris), vidéo, vocal, fichier, position, autocollant, sondage, avis d'un réseau (appel manqué…) ; jamais une 2e fois pour une modification. Règles serveur fr.louis.* posées par l'appli `[garde]` (flow_test « tout message notifie »).
+- Réactions à mes messages : notification « X a réagi 👍 à … » (option, active par défaut), la conversation ne passe pas en non lu `[garde]` (flow_test « réaction »).
+- E-mails : réglage Aucune / Importants / Tous (Aucune par défaut), ⭐ expéditeur important dans un e-mail, suggestions ; vérifiés appli fermée toutes les 15 min, jamais d'avalanche à l'activation `[garde]` (flow_test « e-mails »).
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.

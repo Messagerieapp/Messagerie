@@ -19,6 +19,7 @@ import 'package:messagerie/features/contacts/contact_page.dart';
 import 'package:messagerie/features/contacts/tags.dart';
 import 'package:messagerie/features/contacts/trash_page.dart';
 import 'package:messagerie/features/help/guide_page.dart';
+import 'package:messagerie/features/mail/mail_notify.dart';
 import 'package:messagerie/features/networks/networks_page.dart';
 import 'package:messagerie/features/onboarding/invite_page.dart';
 import 'package:messagerie/features/onboarding/members_page.dart';
@@ -152,6 +153,7 @@ void main() {
           'membres': () => const MembersPage(),
           'inviter': () => const InvitePage(),
           'autorisations': () => const PermissionsPage(),
+          'notif_emails': () => const MailNotifyPage(),
         };
         for (final e in pages.entries) {
           appNavigatorKey.currentState!.popUntil((r) => r.isFirst);

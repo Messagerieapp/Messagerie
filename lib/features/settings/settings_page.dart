@@ -24,6 +24,7 @@ import '../media/save.dart';
 import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
+import '../mail/mail_notify.dart';
 import '../notifications/dnd.dart';
 import '../update/release_notes.dart';
 import '../update/updater.dart';
@@ -562,6 +563,22 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                     ),
                     if (_bg == true) const QuietNotifTile(leading: _Icon(Icons.visibility_off_outlined, Color(0xFF8E8E93))),
+                    SwitchListTile.adaptive(
+                      secondary: const _Icon(Icons.add_reaction_outlined, Color(0xFFFFCC00)),
+                      title: const Text('Réactions'),
+                      subtitle: const Text('« Marie a réagi 👍 à ton message »'),
+                      value: s.notifyReactions,
+                      onChanged: (v) {
+                        s.notifyReactions = v;
+                        _save();
+                      },
+                    ),
+                    _Row(
+                      leading: const _Icon(Icons.mail_outline, Color(0xFF007AFF)),
+                      title: 'E-mails',
+                      value: switch (s.mailNotify) { 'all' => 'Tous', 'important' => 'Importants', _ => 'Aucune' },
+                      onTap: () => _push(const MailNotifyPage()),
+                    ),
                     _Row(
                       leading: const _Icon(Icons.notifications_off_outlined, Color(0xFFFF9500)),
                       title: 'Une seule notification',

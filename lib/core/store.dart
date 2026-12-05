@@ -37,6 +37,34 @@ const _notifyAction = <dynamic>[
   'notify',
   {'set_tweak': 'sound', 'value': 'default'},
 ];
+/// Réactions des autres (option « Réactions » des notifications) : réveillent le téléphone. L'appli retire
+/// ensuite le « non lu » qu'elles laisseraient (accusé privé), seuls les vrais messages comptent.
+const kReactionRule = (
+  'fr.louis.reactions',
+  <String, dynamic>{
+    'conditions': [
+      {'kind': 'event_match', 'key': 'type', 'pattern': 'm.reaction'},
+    ],
+    'actions': _notifyAction,
+  }
+);
+
+/// Réactions arrivées dans une synchro de salon : la conversation n'est « non lue » qu'à cause d'elles ?
+/// Alors on remet son compteur à zéro (accusé privé sur la dernière réaction). Partagé avec l'arrière-plan.
+String? reactionOnlyUnread(Map roomSync, String? me) {
+  final events = ((roomSync['timeline']?['events'] as List?) ?? const []).whereType<Map>().toList();
+  final n = roomSync['unread_notifications']?['notification_count'];
+  if (n is! int || n == 0) return null;
+  final reacts = events.where((e) => e['type'] == 'm.reaction' && e['sender'] != me).toList();
+  if (reacts.isEmpty || n > reacts.length) return null;
+  final others = events.any((e) =>
+      e['sender'] != me &&
+      (e['type'] == 'm.room.message' || e['type'] == 'm.sticker' || e['type'] == 'org.matrix.msc3381.poll.start' || e['type'] == 'm.poll.start'));
+  if (others) return null;
+  final id = reacts.last['event_id'];
+  return id is String ? id : null;
+}
+
 final kPushRules = <(String, Map<String, dynamic>)>[
   // une modification (photo MMS qui remplace son avis, texte corrigé) ne notifie jamais une 2e fois
   (
@@ -336,6 +364,7 @@ class AppStore extends ChangeNotifier {
     // Un évènement bizarre (envoyé par une passerelle…) ne doit jamais bloquer tous les autres messages :
     // chaque salon et chaque évènement est traité à part ; une erreur est notée et on continue.
     final incoming = <Msg>[];
+    _notifySync = notify;
     final join = res['rooms']?['join'];
     if (join is Map) {
       join.forEach((id, d) {
@@ -365,6 +394,34 @@ class AppStore extends ChangeNotifier {
       }
       if (ev['type'] == mailType && ev['content'] is Map) {
         mailConfig = _mailNormalize(Map<String, dynamic>.from(ev['content'] as Map));
+      }
+    }
+  }
+
+  /// Nouvelle réaction d'un autre sur un de mes messages : annoncée (si l'option est active), sans laisser
+  /// la conversation en non lu.
+  final List<void Function(RoomInfo room, String sender, String key, Msg target)> reactionListeners = [];
+  bool _notifySync = false;
+
+  void _handleReactions(RoomInfo room, Map d) {
+    final only = reactionOnlyUnread(d, myUserId);
+    if (only != null) {
+      room.unread = 0;
+      unawaited(api?.sendPrivateReceipt(room.id, only));
+    }
+    if (!_notifySync || !settings.notifyReactions) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final ev in _list(d['timeline']?['events'])) {
+      if (ev['type'] != 'm.reaction' || ev['sender'] == myUserId) continue;
+      final rel = ev['content']?['m.relates_to'];
+      if (rel is! Map) continue;
+      final target = room.findMsg('${rel['event_id']}');
+      final ts = ev['origin_server_ts'] is int ? ev['origin_server_ts'] as int : now;
+      if (target == null || !target.mine || now - ts > kNotifMaxAge.inMilliseconds) continue;
+      for (final l in reactionListeners) {
+        try {
+          l(room, '${ev['sender']}', '${rel['key'] ?? ''}', target);
+        } catch (_) {}
       }
     }
   }
@@ -416,6 +473,7 @@ class AppStore extends ChangeNotifier {
         }
         final un = d['unread_notifications'];
         if (un is Map && un['notification_count'] is int) room.unread = un['notification_count'];
+        _handleReactions(room, d);
         for (final ev in _list(d['account_data']?['events'])) {
           if (ev['type'] == 'm.marked_unread' || ev['type'] == 'com.famedly.marked_unread') {
             room.markedUnread = ev['content']?['unread'] == true;
@@ -1189,6 +1247,8 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> saveSettings() async {
+    _pushRulesDone = false;
+    unawaited(_ensurePushRules());
     notifyListeners();
     _scheduleSave();
     try {
@@ -1221,13 +1281,18 @@ class AppStore extends ChangeNotifier {
         ..sort();
     }
     final rule = jsonEncode(settings.proRule);
-    final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule';
+    final notif = '${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}';
+    final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule|$notif';
     if (stamp == _mutedStamp) return;
     _mutedStamp = stamp;
     final p = await SharedPreferences.getInstance();
     await p.setStringList('blockedRooms', blocked);
     await p.setStringList('proMuteRooms', pro);
     await p.setString('proRule', rule);
+    // lus par l'arrière-plan (appli fermée) : réactions, e-mails
+    await p.setBool('notifyReactions', settings.notifyReactions);
+    await p.setString('mailNotify', settings.mailNotify);
+    await p.setStringList('importantSenders', settings.importantSenders);
   }
 
   Future<void> linkRoom(String contactKey, String roomId) async {
@@ -2375,6 +2440,13 @@ class AppStore extends ChangeNotifier {
       for (final (id, rule) in kPushRules.reversed) {
         await api!.setPushRule('override', id, rule, before: before);
         before = id;
+      }
+      if (settings.notifyReactions) {
+        await api!.setPushRule('override', kReactionRule.$1, kReactionRule.$2);
+      } else {
+        try {
+          await api!.deletePushRule('override', kReactionRule.$1);
+        } catch (_) {}
       }
       // ancienne règle (2.9.64), remplacée par fr.louis.notices
       try {

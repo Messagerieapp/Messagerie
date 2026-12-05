@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
+import 'mail_notify.dart';
 import 'mail_service.dart';
 
 /// Recherche dans toutes les boîtes reliées (pour la recherche unique de l'accueil).
@@ -693,14 +694,26 @@ class _MailReadPageState extends State<MailReadPage> {
           onSelected: (v) async {
             if (v == 'unread') {
               if (await mailAct(context, [m], 'unread') && context.mounted) Navigator.pop(context);
+            } else if (v == 'important') {
+              final on = !store.settings.isImportantSender(m.fromEmail);
+              await setImportantSender(m.fromEmail, on);
+              if (context.mounted) {
+                toast(context, on ? '⭐ ${m.fromName} : expéditeur important' : '${m.fromName} retiré des importants');
+                setState(() {});
+              }
             } else {
               composeFrom(context, m, v);
             }
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'all', child: ListTile(leading: Icon(Icons.reply_all), title: Text('Répondre à tous'))),
-            PopupMenuItem(value: 'forward', child: ListTile(leading: Icon(Icons.forward_outlined), title: Text('Transférer'))),
-            PopupMenuItem(value: 'unread', child: ListTile(leading: Icon(Icons.mark_email_unread_outlined), title: Text('Marquer non lu'))),
+          itemBuilder: (_) => [
+            PopupMenuItem(
+                value: 'important',
+                child: ListTile(
+                    leading: Icon(store.settings.isImportantSender(m.fromEmail) ? Icons.star_rounded : Icons.star_border_rounded),
+                    title: Text(store.settings.isImportantSender(m.fromEmail) ? 'Retirer des importants' : 'Expéditeur important'))),
+            const PopupMenuItem(value: 'all', child: ListTile(leading: Icon(Icons.reply_all), title: Text('Répondre à tous'))),
+            const PopupMenuItem(value: 'forward', child: ListTile(leading: Icon(Icons.forward_outlined), title: Text('Transférer'))),
+            const PopupMenuItem(value: 'unread', child: ListTile(leading: Icon(Icons.mark_email_unread_outlined), title: Text('Marquer non lu'))),
           ],
         ),
         IconButton(

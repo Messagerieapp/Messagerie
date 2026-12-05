@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.66
+- Réactions : « Marie a réagi 👍 à ton message » en notification (désactivable dans Réglages → Notifications).
+- E-mails en notification au choix : aucun, importants uniquement (⭐ sur un expéditeur) ou tous.
 ## 2.9.65
 - Notifications pour tous les messages : autocollants, sondages, appels manqués et avis des réseaux compris.
 ## 2.9.64
