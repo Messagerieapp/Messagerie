@@ -1040,9 +1040,10 @@ class _BackgroundSync extends TaskHandler {
         ...((room['timeline']?['events'] as List?) ?? const []),
       ];
       for (final ev in states) {
-        if (ev is! Map) return;
+        // un évènement sans contenu (effacé, bizarre) est ignoré, il n'annule jamais la notification
+        if (ev is! Map) continue;
         final c = ev['content'];
-        if (c is! Map) return;
+        if (c is! Map) continue;
         if (ev['type'] == 'm.room.member' && c['displayname'] is String && ev['state_key'] is String) {
           names[ev['state_key']] = c['displayname'];
         }

@@ -64,4 +64,18 @@ void main() {
   test('connexion : identifiant prérempli', () {
     expect(src('lib/features/auth/login_page.dart'), contains("'lastUser'"));
   });
+
+  test('notification d\'arrière-plan : un évènement bizarre n\'annule jamais la notification', () {
+    final s = src('lib/features/notifications/notifications.dart');
+    final i = s.indexOf('for (final ev in states)', s.indexOf('Future<void> _notifyRoom('));
+    final body = s.substring(i, s.indexOf('final events = fresh[', i));
+    expect(body.contains('return;'), false, reason: 'utiliser continue, pas return, dans la lecture des évènements');
+  });
+
+  test('galerie photo fluide : voisines préchargées, glissement bloqué seulement quand zoomé', () {
+    final s = src('lib/features/media/images.dart');
+    expect(s, contains('precacheImage('));
+    expect(s, contains('ResizeImage('));
+    expect(s, contains('NeverScrollableScrollPhysics'));
+  });
 }

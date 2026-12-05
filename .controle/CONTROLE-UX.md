@@ -15,6 +15,8 @@ ou un autre test ; ne pas le revérifier à la main.
 - Photos MMS / WhatsApp affichées en photo, jamais « Waiting for attachment » ni un nom de fichier `[garde]` (flow_test « photo MMS »).
 - Réseau déconnecté (ou « connecté » avec erreur) → bandeau « Reconnecter » sur l'accueil — bridge_health.dart.
 - Vidéo partagée (Reel, YouTube, TikTok) ou reçue : grande vignette façon Messenger (source en haut, ▶, légende, partager), repli sombre si pas d'image `[garde]` (flow_test « vidéo partagée », captures *_videos).
+- Plusieurs photos : glisser d'une photo à l'autre est fluide (voisines préchargées, miniature tout de suite) `[garde]`.
+- Notification d'arrière-plan : un évènement sans contenu n'empêche jamais la notification d'une conversation `[garde]`.
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.
