@@ -215,9 +215,15 @@ class ContactsData {
   Map<String, int> reminders;
   /// Conversations aux notifications coupées : clé -> jusqu'à quand (ms), 0 = toujours
   Map<String, int> muted;
+  /// Messages importants (étoile) : identifiant -> {r: salon, t: heure, b: aperçu}
+  Map<String, Map<String, dynamic>> starred;
+  /// Message épinglé en haut d'une conversation : clé du contact -> identifiant du message
+  Map<String, String> pinnedMsg;
 
   ContactsData({
     Map<String, int>? muted,
+    Map<String, Map<String, dynamic>>? starred,
+    Map<String, String>? pinnedMsg,
     List<String>? pinned,
     Map<String, int>? reminders,
     Map<String, int>? senderColors,
@@ -248,6 +254,8 @@ class ContactsData {
         pinned = pinned ?? [],
         reminders = reminders ?? {},
         muted = muted ?? {},
+        starred = starred ?? {},
+        pinnedMsg = pinnedMsg ?? {},
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -271,6 +279,14 @@ class ContactsData {
       muted: {
         for (final e in Map<String, dynamic>.from(j['muted'] ?? const {}).entries)
           if (e.value is num) e.key: (e.value as num).toInt()
+      },
+      starred: {
+        for (final e in Map<String, dynamic>.from(j['starred'] ?? const {}).entries)
+          if (e.value is Map) e.key: Map<String, dynamic>.from(e.value as Map)
+      },
+      pinnedMsg: {
+        for (final e in Map<String, dynamic>.from(j['pinnedMsg'] ?? const {}).entries)
+          if (e.value is String) e.key: e.value as String
       },
       trash: Map<String, int>.from(j['trash'] ?? const {}),
       dismissed: List<String>.from(j['dismissed'] ?? const []),
@@ -307,6 +323,8 @@ class ContactsData {
         'pinned': pinned,
         'reminders': reminders,
         'muted': muted,
+        'starred': starred,
+        'pinnedMsg': pinnedMsg,
         'trash': trash,
         'dismissed': dismissed,
         'blocked': blocked,

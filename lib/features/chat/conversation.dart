@@ -428,6 +428,29 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
             },
             child: Stack(children: [
           Column(children: [
+            // message épinglé en haut (toucher : on y va ; ✕ : on le retire)
+            if (store.pinnedMsgOf(c) case final pin?)
+              Material(
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                child: InkWell(
+                  onTap: () => _jumpTo(pin.eventId, notFound: 'Message trop ancien pour l\'afficher ici'),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+                    child: Row(children: [
+                      Icon(Icons.push_pin_rounded, size: 18, color: Theme.of(context).colorScheme.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(pin.caption ?? pin.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                      IconButton(
+                        tooltip: 'Désépingler',
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () => store.setPinnedMsg(c.key, null),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
             Expanded(
               child: ListView.builder(
                 controller: _scroll,
@@ -501,6 +524,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                       onLongPress: () => showMessageActions(context,
                           msg: m,
                           network: net,
+                          contact: c,
                           onReply: () => _reply(m),
                           onEdit: () => _composerKey.currentState?.startEdit(m),
                           onResend: () => resendVia(context, c, m, roomLabel: (r) => _roomLabel(c, r))),

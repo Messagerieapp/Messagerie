@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.74
+- Messages importants : appui long → Important (⭐), retrouvés dans la fiche → Photos, liens et fichiers → Importants.
+- Épingler un message en haut d'une conversation, et répondre en privé à quelqu'un d'un groupe.
 ## 2.9.73
 - « écrit… » en haut de la conversation quand la personne tape, et elle voit aussi quand tu écris.
 - Modifier un message envoyé (appui long → Modifier), dans le délai permis par le réseau.

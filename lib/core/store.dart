@@ -1863,6 +1863,68 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------- Messages importants, message épinglé, réponse en privé ----------
+
+  bool isStarred(String eventId) => data.starred.containsKey(eventId);
+
+  /// Étoile sur un message (gardée dans le compte : visible sur tous les appareils).
+  Future<void> toggleStar(Msg m) async {
+    if (data.starred.remove(m.eventId) == null) {
+      data.starred[m.eventId] = {'r': m.roomId, 't': m.ts, 'b': m.caption ?? m.body};
+    }
+    notifyListeners();
+    await _saveContactsData();
+  }
+
+  Future<void> unstar(String eventId) async {
+    if (data.starred.remove(eventId) == null) return;
+    notifyListeners();
+    await _saveContactsData();
+  }
+
+  /// Messages importants d'une conversation (ou de toutes), le plus récent d'abord.
+  List<(String, Map<String, dynamic>)> starredIn([Contact? c]) {
+    final ids = c?.rooms.map((r) => r.id).toSet();
+    final out = [
+      for (final e in data.starred.entries)
+        if (ids == null || ids.contains(e.value['r'])) (e.key, e.value)
+    ]..sort((a, b) => ((b.$2['t'] as num?) ?? 0).compareTo((a.$2['t'] as num?) ?? 0));
+    return out;
+  }
+
+  /// Message épinglé en haut de la conversation (null = aucun, ou plus chargé).
+  Msg? pinnedMsgOf(Contact c) {
+    final id = data.pinnedMsg[c.key];
+    if (id == null) return null;
+    for (final r in c.rooms) {
+      final m = r.findMsg(id);
+      if (m != null && !m.deleted) return m;
+    }
+    return null;
+  }
+
+  bool isPinnedMsg(Contact c, Msg m) => data.pinnedMsg[c.key] == m.eventId;
+
+  Future<void> setPinnedMsg(String contactKey, Msg? m) async {
+    if (m == null) {
+      data.pinnedMsg.remove(contactKey);
+    } else {
+      data.pinnedMsg[contactKey] = m.eventId;
+    }
+    notifyListeners();
+    await _saveContactsData();
+  }
+
+  /// Conversation directe avec quelqu'un d'un groupe (pour lui répondre en privé), s'il y en a une.
+  Contact? directWith(String userId) {
+    for (final c in contacts()) {
+      for (final r in c.rooms) {
+        if (!isGroup(r) && _otherPeople(r).contains(userId)) return c;
+      }
+    }
+    return null;
+  }
+
   /// Qui écrit en ce moment dans cette conversation (noms). Oublié après 30 s sans nouvelle.
   List<String> typingIn(Contact c) {
     final now = DateTime.now().millisecondsSinceEpoch;

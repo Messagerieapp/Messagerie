@@ -561,6 +561,28 @@ void main() {
         'modification envoyée');
   });
 
+  test('message important, message épinglé, répondre en privé à quelqu\'un d\'un groupe', () async {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    final m = s.mergedTimeline(loic).last;
+    await s.toggleStar(m);
+    expect(s.isStarred(m.eventId), true);
+    expect(s.starredIn(loic).single.$1, m.eventId);
+    final groupe = s.contacts().firstWhere((c) => c.name == 'Foot du jeudi');
+    expect(s.starredIn(groupe), isEmpty, reason: 'seulement ceux de la conversation');
+    await until(() => (hs.accountData[ContactsData.type]?['starred'] as Map?)?.containsKey(m.eventId) == true, 'gardé dans le compte');
+    await s.toggleStar(m);
+    expect(s.isStarred(m.eventId), false);
+
+    await s.setPinnedMsg(loic.key, m);
+    expect(s.pinnedMsgOf(loic)?.eventId, m.eventId);
+    expect(s.isPinnedMsg(loic, m), true);
+    await s.setPinnedMsg(loic.key, null);
+    expect(s.pinnedMsgOf(loic), isNull);
+
+    expect(s.directWith(loicWa)?.key, loic.key, reason: 'Loïc écrit dans un groupe : on retrouve sa conversation');
+    expect(s.directWith('@whatsapp_inconnu:test.local'), isNull);
+  });
+
   test('bloqué : jamais notifié par le service', () async {
     final vendeur = s.contacts().firstWhere((c) => c.name == 'Vendeur Pizza');
     await s.block(vendeur.key);

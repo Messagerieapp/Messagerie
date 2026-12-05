@@ -172,6 +172,8 @@ class MessageBubble extends StatelessWidget {
     }
 
     final meta = Row(mainAxisSize: MainAxisSize.min, children: [
+      if (store.isStarred(msg.eventId))
+        Padding(padding: const EdgeInsets.only(right: 3), child: Icon(Icons.star_rounded, size: 12, color: fg.withValues(alpha: 0.8))),
       if (msg.edited) Text('modifié · ', style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.7))),
       Text(formatTime(msg.ts), style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.7))),
       if (mine) ...[

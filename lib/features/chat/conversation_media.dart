@@ -91,15 +91,17 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
               footer(),
             ]);
         final photos = all.media.where((m) => m.isImage).toList();
+        final stars = store.starredIn(c);
         return DefaultTabController(
-          length: 3,
+          length: 4,
           child: Scaffold(
             appBar: AppBar(
               title: Text(c.name),
-              bottom: TabBar(tabs: [
+              bottom: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
                 Tab(text: 'Médias (${all.media.length})'),
                 Tab(text: 'Liens (${all.links.length})'),
                 Tab(text: 'Fichiers (${all.files.length})'),
+                Tab(text: 'Importants (${stars.length})'),
               ]),
             ),
             body: TabBarView(children: [
@@ -182,6 +184,36 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
                               maxLines: 1, overflow: TextOverflow.ellipsis),
                           trailing: kIsWeb ? null : const Icon(Icons.download_rounded),
                           onTap: kIsWeb ? null : () => saveMedia(context, m.mxc!, _name(m)),
+                        );
+                      },
+                    ),
+              // ---------- Messages importants ----------
+              stars.isEmpty
+                  ? empty('Aucun message important. Appui long sur un message → Important.')
+                  : ListView.builder(
+                      itemCount: stars.length,
+                      itemBuilder: (_, i) {
+                        final (id, st) = stars[i];
+                        final room = store.rooms['${st['r']}'];
+                        return ListTile(
+                          leading: const Icon(Icons.star_rounded, color: Color(0xFFFFB300)),
+                          title: Text('${st['b'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis),
+                          subtitle: Text([
+                            formatDay(((st['t'] as num?) ?? 0).toInt()),
+                            if (room != null) (store.networkOf(room) ?? Network.matrix).label,
+                          ].join(' · ')),
+                          trailing: IconButton(
+                            tooltip: 'Retirer',
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              final m = room?.findMsg(id);
+                              if (m != null) {
+                                store.toggleStar(m);
+                              } else {
+                                store.unstar(id);
+                              }
+                            },
+                          ),
                         );
                       },
                     ),
