@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
+import 'share_contact.dart';
 import '../common/widgets.dart';
 import '../../core/models.dart';
 import '../../core/settings.dart';
@@ -169,6 +170,8 @@ class _ContactPageState extends State<ContactPage> {
                 ),
                 if (emails.isNotEmpty)
                   _Action(icon: Icons.mail_rounded, label: 'E-mail', onTap: () => _mails(c.name, '${emails.first['v']}')),
+                if (!c.rooms.any(store.isGroup))
+                  _Action(icon: Icons.ios_share_rounded, label: 'Partager', onTap: () => shareContact(context, c)),
               ]),
 
             // ---------- Téléphones ----------
@@ -522,8 +525,10 @@ class _Action extends StatelessWidget {
   const _Action({required this.icon, required this.label, required this.onTap, this.color});
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 110,
+    // jusqu'à 5 actions : elles se partagent la largeur (jamais de débordement sur un petit écran)
+    return Flexible(
+      child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 110),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
@@ -532,9 +537,14 @@ class _Action extends StatelessWidget {
           child: Column(children: [
             Icon(icon, color: color ?? Theme.of(context).colorScheme.primary),
             const SizedBox(height: 4),
-            Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelMedium),
+            Text(label,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium),
           ]),
         ),
+      ),
       ),
     );
   }

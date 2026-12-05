@@ -11,6 +11,8 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.69
+- Partager un contact : bouton « Partager » sur la fiche, ou « + » → Contact dans une conversation.
 ## 2.9.68
 - Notifications : la photo du contact dans la bulle (l'initiale si pas de photo).
 ## 2.9.67

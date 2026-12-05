@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/models.dart';
 import 'package:messagerie/core/store.dart';
 import 'package:messagerie/core/settings.dart';
+import 'package:messagerie/features/contacts/received_contact.dart';
+import 'package:messagerie/features/contacts/share_contact.dart';
 import 'package:messagerie/features/mail/mail_notify.dart';
 import 'package:messagerie/features/notifications/notifications.dart';
 import 'package:messagerie/features/update/updater.dart';
@@ -230,6 +232,27 @@ void main() {
     expect((j['s'] as Map)[jason], 'Jason');
     expect((j['s'] as Map).values.any((v) => '$v'.contains('_')), false);
     expect(j['a'], isA<Map>(), reason: 'photos des contacts pour les notifications');
+  });
+
+  test('partager un contact : fiche .vcf relisible, texte pour les réseaux sans fiche', () async {
+    const card = SharedCard('Loïc Martin', ['+33611111111'], ['loic@exemple.fr']);
+    final back = ReceivedContact.parseVcard(card.vcard())!;
+    expect(back.name, 'Loïc Martin');
+    expect(back.phones, ['+33611111111']);
+    expect(back.emails, ['loic@exemple.fr']);
+    expect(card.text(), '👤 Loïc Martin\n📞 +33611111111\n✉️ loic@exemple.fr');
+    expect(card.fileName, 'Loïc_Martin.vcf');
+    expect(sendsVcard(Network.whatsapp), true);
+    expect(sendsVcard(Network.messenger), false);
+    expect(sendsVcard(Network.instagram), false);
+    // Messenger : envoyé en texte
+    await sendContactCard(s.rooms['!fb1:test.local']!, card, via: s);
+    await until(() => hs.sent.any((m) => m['body'] == card.text()), 'texte envoyé');
+    // WhatsApp : fiche envoyée comme fichier
+    await sendContactCard(s.rooms['!wa1:test.local']!, card, via: s);
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.file' && m['body'] == 'Loïc_Martin.vcf'), 'fiche envoyée');
+    // le contact se retrouve avec ses numéros
+    expect(SharedCard.of(s.contacts().firstWhere((c) => c.name.startsWith('Loïc')), via: s).phones, isNotEmpty);
   });
 
   test('mauvais mot de passe refusé', () async {

@@ -153,7 +153,9 @@ class FakeMatrix {
     final body = await utf8.decodeStream(req);
     Object? out = {};
     var status = 200;
-    if (path.startsWith('/_bridge/') && path.contains('/v3/login/')) {
+    if (path == '/_matrix/media/v3/upload') {
+      out = {'content_uri': 'mxc://test.local/envoi${requests.length}'};
+    } else if (path.startsWith('/_bridge/') && path.contains('/v3/login/')) {
       if (path.endsWith('/v3/login/flows')) {
         out = {
           'flows': [

@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
+import '../contacts/share_contact.dart';
 import '../common/widgets.dart';
 import 'images.dart';
 
@@ -48,6 +49,12 @@ Future<void> showAttachMenu(BuildContext context, RoomInfo room,
           subtitle: const Text('Google Drive, téléphone, ordinateur'),
           onTap: () => Navigator.pop(ctx, 'file'),
         ),
+        ListTile(
+          leading: const Icon(Icons.person_outline),
+          title: const Text('Contact'),
+          subtitle: const Text('Envoyer la fiche d\'un contact'),
+          onTap: () => Navigator.pop(ctx, 'contact'),
+        ),
         if (onGif != null)
           ListTile(
             leading: const Icon(Icons.gif_box_outlined),
@@ -67,6 +74,17 @@ Future<void> showAttachMenu(BuildContext context, RoomInfo room,
   if (choice == 'gif') return onGif?.call();
   if (choice == 'emoji') return onEmoji?.call();
   if (choice == 'photo') return pickAndSendImage(context, room, replyTo: replyTo);
+  if (choice == 'contact') {
+    final c = await pickContact(context);
+    if (c == null || !context.mounted) return;
+    final card = SharedCard.of(c);
+    if (card.isEmpty) {
+      toast(context, 'Aucun numéro ni e-mail à partager pour ${c.name}');
+      return;
+    }
+    await sendContactCard(room, card, replyTo: replyTo);
+    return;
+  }
   await pickAndSendFile(context, room, replyTo: replyTo);
 }
 

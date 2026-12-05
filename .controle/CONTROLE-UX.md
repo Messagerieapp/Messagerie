@@ -22,6 +22,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Réactions à mes messages : notification « X a réagi 👍 à … » (option, active par défaut), la conversation ne passe pas en non lu `[garde]` (flow_test « réaction »).
 - E-mails : réglage Aucune / Importants / Tous (Aucune par défaut), ⭐ expéditeur important dans un e-mail, suggestions ; vérifiés appli fermée toutes les 15 min, jamais d'avalanche à l'activation `[garde]` (flow_test « e-mails »).
 - Notifications (appli ouverte ou fermée) : le nom du contact comme dans l'appli (fusionné, renommé), le nom du groupe et de chaque membre ; jamais « meta_123 » ni « whatsapp_lid-… » `[garde]` (flow_test « noms de l'appli »).
+- Partager un contact : bouton « Partager » de la fiche et « + » → Contact ; fiche .vcf (WhatsApp, SMS, Signal…) ou texte (Messenger, Instagram…) `[garde]` (flow_test « partager un contact »). Boutons de la fiche jamais coupés sur petit écran.
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.
