@@ -142,7 +142,7 @@ class _DevicePickerState extends State<_DevicePicker> {
                 : ListView.builder(
                     itemCount: list.length,
                     itemBuilder: (context, i) => ListTile(
-                      leading: CircleAvatar(child: Text((list[i].displayName ?? '?').characters.first.toUpperCase())),
+                      leading: CircleAvatar(child: Text(initials(list[i].displayName ?? ''))),
                       title: Text(list[i].displayName ?? ''),
                       subtitle: Text(list[i].phones.first.number),
                       onTap: () => Navigator.pop(context, list[i]),

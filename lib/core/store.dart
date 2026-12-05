@@ -1590,15 +1590,29 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> deleteMessage(Msg m) async {
+  /// Renvoie faux si le serveur n'a pas pu supprimer (le message réapparaît, rien n'est caché à tort).
+  Future<bool> deleteMessage(Msg m) async {
     final room = rooms[m.roomId];
-    if (room == null) return;
+    if (room == null) return false;
+    // pas encore parti : il suffit de le retirer de l'écran
+    if (m.eventId.startsWith('local-')) {
+      room.timeline.remove(m);
+      notifyListeners();
+      return true;
+    }
+    final before = m.body;
     m.deleted = true;
     m.body = 'Message supprimé';
     notifyListeners();
     try {
       await api!.redact(room.id, m.eventId);
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      m.deleted = false;
+      m.body = before;
+      notifyListeners();
+      return false;
+    }
   }
 
   /// Marquer une conversation comme non lue (ou lue), synchronisé avec le PC.

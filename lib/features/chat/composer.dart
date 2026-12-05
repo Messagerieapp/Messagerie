@@ -317,7 +317,7 @@ class ComposerState extends State<Composer> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Réponse à ${store.senderName(store.rooms[reply.roomId]!, reply.sender)}',
+                    Text('Réponse à ${store.senderName(store.rooms[reply.roomId] ?? widget.sendRoom, reply.sender)}',
                         style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 12)),
                     Text(reply.body, maxLines: 1, overflow: TextOverflow.ellipsis),
                   ]),

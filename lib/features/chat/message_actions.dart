@@ -45,7 +45,9 @@ Future<void> showMessageActions(
     case MessageAction.delete:
       final ok = await confirm(context, 'Supprimer ce message ?', 'Il sera supprimé pour toi et pour la personne, si le réseau le permet.',
           ok: 'Supprimer', danger: true);
-      if (ok) await store.deleteMessage(msg);
+      if (!ok) return;
+      final done = await store.deleteMessage(msg);
+      if (!done && context.mounted) toast(context, 'Suppression impossible pour l\'instant (connexion ?). Réessaie.');
   }
 }
 
