@@ -53,7 +53,7 @@ void main() {
     final meta = bridges.firstWhere((b) => b.id == 'meta');
     await tester.pumpWidget(MaterialApp(home: ConnectFlowPage(bridge: meta)));
     Future<void> settle() async {
-      for (var i = 0; i < 10; i++) {
+      for (var i = 0; i < 25; i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
         await tester.pump();
       }
@@ -78,6 +78,8 @@ void main() {
     await settle();
     expect(find.text('Il faut exactement 6 chiffres.'), findsOneWidget);
     expect(hs.bridgeAnswers.length, 1);
+    // pas de code : bouton visible, envoie un code vide (champ facultatif)
+    expect(find.text('Je n\'ai pas de code, passer'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '123456');
     await tester.tap(find.text('Continuer'));
     await settle();
@@ -86,5 +88,60 @@ void main() {
       await store.logout();
       await hs.stop();
     });
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 5)); // minuteries restantes (toasts, relances)
+  });
+
+  testWidgets('Champ obligatoire vide : message visible, jamais un tap muet', (tester) async {
+    HttpOverrides.global = null;
+    late FakeMatrix hs;
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      hs = await FakeMatrix().start();
+      hs.bridgeSteps.add({
+        'type': 'user_input',
+        'login_id': 'L2',
+        'step_id': 'fi.mau.meta.history_pin',
+        'user_input': {
+          'fields': [
+            {'type': 'password', 'id': 'password', 'name': 'PIN', 'pattern': r'^[0-9]{6}$'}
+          ]
+        },
+      });
+      hs.bridgeSteps.add({
+        'type': 'user_input',
+        'login_id': 'L2',
+        'step_id': 'autre',
+        'user_input': {
+          'fields': [
+            {'type': 'username', 'id': 'user', 'name': 'Identifiant'}
+          ]
+        },
+      });
+      await store.login(hs.url, 'moi', 'pw');
+    });
+    await tester.pumpWidget(MaterialApp(home: ConnectFlowPage(bridge: bridges.firstWhere((b) => b.id == 'meta'))));
+    Future<void> settle() async {
+      for (var i = 0; i < 25; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+    }
+
+    await settle();
+    await tester.tap(find.text('Je n\'ai pas de code, passer'));
+    await settle();
+    expect(hs.bridgeAnswers.last, {'password': ''});
+    // étape suivante : champ obligatoire vide → message sous le champ, rien envoyé
+    await tester.tap(find.text('Continuer'));
+    await settle();
+    expect(find.text('À remplir.'), findsOneWidget);
+    expect(hs.bridgeAnswers.length, 1);
+    await tester.runAsync(() async {
+      await store.logout();
+      await hs.stop();
+    });
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 5)); // minuteries restantes (toasts, relances)
   });
 }

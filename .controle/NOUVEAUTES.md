@@ -11,6 +11,8 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.59
+- Connexion Messenger : tout en français, bouton « Passer » si tu n'as pas de code, et un message clair si un champ est vide.
 ## 2.9.58
 - Réception plus fiable : une nouvelle conversation ouverte par un réseau apparaît toute seule, et un message bizarre ne bloque plus les autres.
 - Connexion Messenger : récupération de l'ancien historique. Favoris et réglages jamais perdus hors connexion.

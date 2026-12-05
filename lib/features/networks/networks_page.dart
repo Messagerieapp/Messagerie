@@ -320,7 +320,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
   final Map<String, TextEditingController> _inputs = {};
   bool _cancelled = false;
   bool _chooseManually = false;
-  String? _fieldError; // code PIN mal tapé : affiché sous le champ, sans « Recommencer »
+  final Map<String, String> _fieldErrors = {}; // champ vide ou code mal tapé : affiché sous le champ, jamais un tap muet
 
   BridgeDef get b => widget.bridge;
   bool get _isPhone => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -558,7 +558,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
                         ? 'Le code à 6 chiffres de ton stockage sécurisé Messenger'
                         : f['description']?.toString(),
                 helperMaxLines: 3,
-                errorText: pin != null ? _fieldError : null,
+                errorText: _fieldErrors[id],
                 border: const OutlineInputBorder(),
               ),
             ),
@@ -594,6 +594,14 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Text('Continuer')),
         ));
+        if (s['step_id'] == 'fi.mau.meta.history_pin') {
+          out.add(Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextButton(
+                onPressed: _busy ? null : () => _sendInputs(fields, skip: true),
+                child: const Text('Je n\'ai pas de code, passer')),
+          ));
+        }
       case 'display_and_wait':
         final d = Map<String, dynamic>.from(s['display_and_wait'] as Map);
         final data = d['data']?.toString() ?? '';
@@ -656,16 +664,31 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
         _ => label.isEmpty ? value : label,
       };
 
-  void _sendInputs(List<Map<String, dynamic>> fields) {
+  void _sendInputs(List<Map<String, dynamic>> fields, {bool skip = false}) {
+    final optional = _step?['step_id'] == 'fi.mau.meta.history_pin';
+    final errors = <String, String>{};
     for (final f in fields) {
+      if (skip) break;
+      final id = f['id'].toString();
       final pin = _digitsOnly(f);
-      final v = _inputs[f['id'].toString()]?.text.trim() ?? '';
-      if (pin != null && v.isNotEmpty && !RegExp('^[0-9]{$pin}\$').hasMatch(v)) {
-        setState(() => _fieldError = 'Il faut exactement $pin chiffres.');
-        return;
+      final v = _inputs[id]?.text.trim() ?? '';
+      if (v.isEmpty && !optional) {
+        errors[id] = f['type'] == 'select' ? 'Choisis une option.' : 'À remplir.';
+      } else if (pin != null && v.isNotEmpty && !RegExp('^[0-9]{$pin}\$').hasMatch(v)) {
+        errors[id] = 'Il faut exactement $pin chiffres.';
       }
     }
-    _fieldError = null;
+    setState(() {
+      _fieldErrors
+        ..clear()
+        ..addAll(errors);
+    });
+    if (errors.isNotEmpty) return;
+    if (skip) {
+      for (final f in fields) {
+        _inputs[f['id'].toString()]?.clear();
+      }
+    }
     _submit('user_input', {
       for (final f in fields)
         f['id'].toString(): f['type'] == 'phone_number'
@@ -701,7 +724,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
       return 'Ton identifiant Bluesky (ex. louis.bsky.social) et ton mot de passe.';
     }
     if (s['step_id'] == 'fi.mau.meta.history_restore') {
-      return 'Récupérer tes anciens messages Messenger ? Il faudra ensuite le code à 6 chiffres de ton stockage sécurisé Messenger.';
+      return 'Récupérer tes anciens messages chiffrés Messenger ? Il faudra ton code de stockage sécurisé à 6 chiffres.';
     }
     if (s['step_id'] == 'fi.mau.meta.history_pin') {
       return 'Tape le code à 6 chiffres de ton stockage sécurisé Messenger (celui que Messenger te demande sur un nouvel appareil).';
