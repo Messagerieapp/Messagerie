@@ -1144,7 +1144,8 @@ class AppStore extends ChangeNotifier {
     // mode pro/perso : on retire les identités pro coupées (le contact disparaît s'il ne reste rien)
     final out = <Contact>[];
     for (final c in list) {
-      final keep = c.rooms.where((r) => !isRoomMuted(r, contactKey: c.key)).toList();
+      // seulement la règle pro (une conversation coupée par l'utilisateur reste visible)
+      final keep = c.rooms.where((r) => !wouldMuteWhenProOff(r, contactKey: c.key)).toList();
       if (keep.length == c.rooms.length) {
         out.add(c);
       } else if (keep.isNotEmpty) {

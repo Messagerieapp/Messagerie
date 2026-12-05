@@ -11,6 +11,8 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.75
+- Correction : une conversation dont tu as coupé les notifications restait cachée pendant les heures « Off travail ».
 ## 2.9.74
 - Messages importants : appui long → Important (⭐), retrouvés dans la fiche → Photos, liens et fichiers → Importants.
 - Épingler un message en haut d'une conversation, et répondre en privé à quelqu'un d'un groupe.

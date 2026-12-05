@@ -512,6 +512,10 @@ void main() {
     await s.setConvMuted(loic.key);
     expect(mutedRoomsNow(p, now.add(const Duration(days: 400))), contains('!wa1:test.local'), reason: 'toujours');
     expect((hs.accountData[ContactsData.type]?['muted'] as Map?)?[loic.key], 0, reason: 'gardé dans le compte (tous les appareils)');
+    // coupée, mais toujours visible sur l'accueil, même pendant les heures « Off travail »
+    await s.setFocusMode('all_off');
+    expect(s.contacts().any((c) => c.key == loic.key), true);
+    await s.setFocusMode('on');
     await s.setConvMuted(loic.key, on: false);
     expect(s.isRoomMuted(wa, contactKey: loic.key), false);
     expect(mutedRoomsNow(p, now), isNot(contains('!wa1:test.local')));
