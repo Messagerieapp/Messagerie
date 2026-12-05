@@ -32,11 +32,16 @@ ou un autre test ; ne pas le revérifier à la main.
 - Lien direct de l'installateur dans Mes applis ; mise à jour proposée depuis le serveur (updater.dart, branche Windows).
 
 ## Web (navigateur)
+- Onglet caché : notification du navigateur pour un nouveau message, nombre de conversations non lues dans le titre « (3) ».
 - Clic droit sur un message : pas de menu du navigateur par-dessus `[garde]`.
 - Glisser-déposer, Entrée pour envoyer, survol « Réagir » : comme sur PC `[garde]`.
 - Pas de fonction qui plante faute de plugin web (vérifier les `kIsWeb` autour des nouveaux plugins).
 
 ## Partout
+- Une nouvelle conversation ouverte par un réseau (invitation d'une passerelle) apparaît toute seule, appli ouverte ou fermée `[garde]` (flow_test « invitation »).
+- Un évènement bizarre envoyé par un réseau ne bloque jamais la réception des autres messages `[garde]` (flow_test « évènement bizarre »).
+- Hors ligne, un favori / une étiquette / un réglage n'est jamais perdu ni appliqué dans le désordre `[garde]`.
+- Après redémarrage : « non lu » forcé, « Lu » et numéro SMS gardés, pas de trou en remontant l'historique `[garde]`.
 - Une réponse montre **qui répond** et à qui `[garde]`.
 - Notes de version (Réglages) à jour : section `## X.Y.Z` présente pour chaque version `[garde]` (nouveautes_test).
 - Les annonces de version n'arrivent que dans le salon « Messagerie » (déployeur `_safe_target`).

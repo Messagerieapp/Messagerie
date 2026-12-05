@@ -814,8 +814,15 @@ class _BackgroundSync extends TaskHandler {
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _running = false;
     _http.close();
+    int? port;
     try {
+      port = _pokeServer?.port;
       await _pokeServer?.close();
+    } catch (_) {}
+    // service arrêté : le push ne doit plus frapper à cette porte (sinon il croirait le message traité)
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (port != null && p.getInt('pokePort') == port) await p.remove('pokePort');
     } catch (_) {}
   }
 
