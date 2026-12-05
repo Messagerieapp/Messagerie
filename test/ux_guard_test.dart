@@ -84,4 +84,19 @@ void main() {
     expect(s, contains('messagerieShowsRecent(sbn)'));
     expect(s, contains('clearDuplicates(sbn)'));
   });
+
+  test('Partager vers Messagerie : présent dans le menu Partager d\'Android, toutes sortes de contenus', () {
+    final m = src('android/app/src/main/AndroidManifest.xml');
+    expect(m, contains('android.intent.action.SEND"'));
+    expect(m, contains('android.intent.action.SEND_MULTIPLE'));
+    expect(m, contains('android:mimeType="*/*"'));
+    expect(m, contains('@xml/shortcuts'));
+    expect(src('android/app/src/main/res/xml/shortcuts.xml'), contains('fr.louis.messagerie.SHARE'));
+    final a = src('android/app/src/main/kotlin/fr/louis/messagerie/MainActivity.kt');
+    expect(a, contains('override fun onNewIntent'), reason: 'appli déjà ouverte : le partage arrive quand même');
+    expect(a, contains('"take"'));
+    expect(src('android/app/src/main/kotlin/fr/louis/messagerie/Share.kt'), contains('FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY'),
+        reason: 'rouvrir l\'appli depuis les applis récentes ne repartage pas');
+    expect(src('lib/main.dart'), contains('ShareIn.init()'));
+  });
 }

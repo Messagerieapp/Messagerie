@@ -20,6 +20,7 @@ import 'package:messagerie/features/contacts/tags.dart';
 import 'package:messagerie/features/contacts/trash_page.dart';
 import 'package:messagerie/features/help/guide_page.dart';
 import 'package:messagerie/features/mail/mail_notify.dart';
+import 'package:messagerie/features/share/share_in.dart';
 import 'package:messagerie/features/networks/networks_page.dart';
 import 'package:messagerie/features/onboarding/invite_page.dart';
 import 'package:messagerie/features/onboarding/members_page.dart';
@@ -154,6 +155,10 @@ void main() {
           'inviter': () => const InvitePage(),
           'autorisations': () => const PermissionsPage(),
           'notif_emails': () => const MailNotifyPage(),
+          'partage_recu': () => const ShareInPage(
+              payload: SharedPayload(
+                  files: [SharedFile('/nulle/part.jpg', 'plage.jpg', 'image/jpeg', 2400000), SharedFile('/x.pdf', 'Devis cuisine.pdf', 'application/pdf', 180000)],
+                  text: '')),
         };
         for (final e in pages.entries) {
           appNavigatorKey.currentState!.popUntil((r) => r.isFirst);

@@ -714,9 +714,12 @@ class AppStore extends ChangeNotifier {
     }
     final info = content['info'] is Map ? content['info'] as Map : const {};
     final voice = content['org.matrix.msc3245.voice'] != null;
-    // légende d'une vidéo : le corps n'est pas le nom du fichier
+    // légende d'une photo, vidéo ou fichier (MSC2530) : le corps n'est pas le nom du fichier
     final fname = _str(content['filename']);
-    final caption = msgtype == 'm.video' && fname != null && body.trim().isNotEmpty && body != fname ? body.trim() : null;
+    final caption = (msgtype == 'm.video' || msgtype == 'm.image' || msgtype == 'm.file') &&
+            fname != null && body.trim().isNotEmpty && body != fname
+        ? body.trim()
+        : null;
     final thumbInfo = info['thumbnail_url'];
     Map<String, String>? preview;
     final lp = content['com.beeper.linkpreviews'];
@@ -741,7 +744,8 @@ class AppStore extends ChangeNotifier {
       case 'm.audio':
         body = voice ? '🎤 Message vocal' : '🎵 Audio';
       case 'm.file':
-        body = '📎 ${body.isEmpty ? 'Fichier' : body}';
+        final n = caption != null ? fname! : body;
+        body = '📎 ${n.isEmpty ? 'Fichier' : n}';
       case 'm.location':
         body = '📍 Position';
     }
@@ -1670,9 +1674,11 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> sendImage(RoomInfo room, Uint8List bytes, String mime, String filename,
-      {int? width, int? height, String? replyTo}) async {
+      {int? width, int? height, String? replyTo, String? caption}) async {
     final txn = MatrixApi.txnId();
+    final cap = caption?.trim() ?? '';
     final local = _localEcho(room, mime == 'image/gif' ? 'GIF' : '📷 Photo', 'm.image', txn, replyTo: replyTo);
+    if (cap.isNotEmpty) local.caption = cap;
     await _sendWithEcho(room, local, () async {
       final mxc = await api!.upload(bytes, mime, filename);
       if (width == null || height == null) {
@@ -1687,7 +1693,9 @@ class AppStore extends ChangeNotifier {
       }
       return _withReply({
         'msgtype': 'm.image',
-        'body': filename,
+        // légende (MSC2530) : le texte dans body, le nom du fichier à part ; les passerelles l'envoient avec la photo
+        'body': cap.isNotEmpty ? cap : filename,
+        if (cap.isNotEmpty) 'filename': filename,
         'url': mxc,
         'info': {
           'mimetype': mime,
@@ -1700,14 +1708,19 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Envoie un fichier quelconque (PDF, document, fichier Drive…).
-  Future<void> sendFile(RoomInfo room, Uint8List bytes, String mime, String filename, {String? replyTo}) async {
+  /// Une vidéo part en vraie vidéo (lisible dans la conversation), le reste en fichier.
+  Future<void> sendFile(RoomInfo room, Uint8List bytes, String mime, String filename, {String? replyTo, String? caption}) async {
     final txn = MatrixApi.txnId();
-    final local = _localEcho(room, '📎 $filename', 'm.file', txn, replyTo: replyTo);
+    final video = mime.startsWith('video/');
+    final type = video ? 'm.video' : 'm.file';
+    final cap = caption?.trim() ?? '';
+    final local = _localEcho(room, video ? '🎬 Vidéo' : '📎 $filename', type, txn, replyTo: replyTo);
+    if (cap.isNotEmpty) local.caption = cap;
     await _sendWithEcho(room, local, () async {
       final mxc = await api!.upload(bytes, mime, filename);
       return _withReply({
-        'msgtype': 'm.file',
-        'body': filename,
+        'msgtype': type,
+        'body': cap.isNotEmpty ? cap : filename,
         'filename': filename,
         'url': mxc,
         'info': {'mimetype': mime, 'size': bytes.length},

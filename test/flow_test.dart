@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/models.dart';
@@ -6,6 +7,7 @@ import 'package:messagerie/core/store.dart';
 import 'package:messagerie/core/settings.dart';
 import 'package:messagerie/features/contacts/received_contact.dart';
 import 'package:messagerie/features/contacts/share_contact.dart';
+import 'package:messagerie/features/share/share_in.dart';
 import 'package:messagerie/features/mail/mail_notify.dart';
 import 'package:messagerie/features/notifications/notifications.dart';
 import 'package:messagerie/features/update/updater.dart';
@@ -253,6 +255,58 @@ void main() {
     await until(() => hs.sent.any((m) => m['msgtype'] == 'm.file' && m['body'] == 'Loïc_Martin.vcf'), 'fiche envoyée');
     // le contact se retrouve avec ses numéros
     expect(SharedCard.of(s.contacts().firstWhere((c) => c.name.startsWith('Loïc')), via: s).phones, isNotEmpty);
+  });
+
+  test('partager vers Messagerie : photo avec légende, vidéo, texte seul, récents en tête', () async {
+    final p = SharedPayload.fromMap({
+      'files': [
+        {'path': '/x/0-plage.jpg', 'name': 'plage.jpg', 'mime': 'image/jpeg', 'size': 3},
+        {'path': '/x/1-film.mp4', 'name': 'film.mp4', 'mime': 'video/mp4', 'size': 3},
+      ],
+      'text': ' Regarde ça ',
+      'tooBig': 1,
+    });
+    expect(p.files.length, 2);
+    expect(p.files.first.isImage, true);
+    expect(p.files.last.isVideo, true);
+    expect(p.text, 'Regarde ça');
+    expect(p.tooBig, 1);
+    final room = s.rooms['!wa1:test.local']!;
+    await sendShared(room, p, p.text, via: s, read: (_) async => Uint8List.fromList([1, 2, 3]));
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.image' && m['body'] == 'Regarde ça' && m['filename'] == 'plage.jpg'),
+        'photo avec légende');
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.video' && m['body'] == 'film.mp4'), 'vraie vidéo, sans légende');
+    // lien partagé depuis le navigateur : titre + lien, envoyé en texte
+    final link = SharedPayload.fromMap({'text': 'https://exemple.fr/a', 'subject': 'Un article'});
+    expect(link.text, 'Un article\nhttps://exemple.fr/a');
+    await sendShared(room, link, link.text, via: s);
+    await until(() => hs.sent.any((m) => m['body'] == 'Un article\nhttps://exemple.fr/a'), 'texte envoyé');
+    expect(SharedPayload.fromMap({'files': [], 'text': ''}).isEmpty, true);
+    final cands = shareCandidates(s);
+    expect(cands.map((c) => c.name), contains('Foot du jeudi'), reason: 'on peut partager dans un groupe');
+    for (var i = 1; i < cands.length; i++) {
+      expect(cands[i - 1].lastTs >= cands[i].lastTs, true, reason: 'les plus récents d\'abord');
+    }
+  });
+
+  test('légende reçue sur une photo ou un fichier (WhatsApp, Messenger…)', () async {
+    hs.pushEvent('!wa1:test.local', {
+      'type': 'm.room.message',
+      'sender': loicWa,
+      'event_id': r'$legende1',
+      'content': {'msgtype': 'm.image', 'body': 'Coucou de la plage', 'filename': 'IMG_1.jpg', 'url': 'mxc://test.local/a', 'info': {'mimetype': 'image/jpeg'}},
+    });
+    hs.pushEvent('!wa1:test.local', {
+      'type': 'm.room.message',
+      'sender': loicWa,
+      'event_id': r'$legende2',
+      'content': {'msgtype': 'm.file', 'body': 'Le devis', 'filename': 'devis.pdf', 'url': 'mxc://test.local/b', 'info': {'mimetype': 'application/pdf'}},
+    });
+    final r = s.rooms['!wa1:test.local']!;
+    await until(() => r.timeline.any((m) => m.caption == 'Le devis'), 'légende du fichier');
+    final img = r.timeline.firstWhere((m) => m.caption == 'Coucou de la plage');
+    expect(img.body, '📷 Photo');
+    expect(r.timeline.firstWhere((m) => m.caption == 'Le devis').body, '📎 devis.pdf');
   });
 
   test('mauvais mot de passe refusé', () async {

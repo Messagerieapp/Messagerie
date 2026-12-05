@@ -510,6 +510,9 @@ String notifText(String? msgtype, String body) {
 /// Photos des personnes dans les notifications (mémoire du processus + petit cache disque) ; initiale sinon.
 final Map<String, Uint8List> _avatarCache = {};
 
+/// Photo déjà chargée par [loadNotifAvatars] (aussi pour les raccourcis du menu Partager).
+Uint8List? notifAvatar(String key) => _avatarCache[key];
+
 /// Télécharge (miniature 96 px) les photos manquantes : {personne: mxc}. Rapide et sans risque : une photo
 /// qui ne vient pas en 5 s est simplement ignorée (l'initiale reste).
 Future<void> loadNotifAvatars(Map<String, String> mxcByKey, String hs, String token) async {

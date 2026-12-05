@@ -12,6 +12,7 @@ import 'features/auth/login_page.dart';
 import 'features/contacts/home_shell.dart';
 import 'features/desktop/desktop.dart';
 import 'features/notifications/notifications.dart';
+import 'features/share/share_in.dart';
 
 // Organisation du code : une brique par fonction, dans lib/features/<fonction>/,
 // et le cœur (serveur, synchronisation, contacts unifiés) dans lib/core/.
@@ -28,6 +29,7 @@ Future<void> main() async {
   await store.restore();
   await Notifications.instance.init();
   await Desktop.instance.init();
+  ShareIn.init(); // « Partager avec Messagerie » depuis les autres applis
   runApp(const MessagerieApp());
   // une fois l'écran affiché (Android n'autorise le micro en arrière-plan que lancé depuis l'appli visible)
   Future.delayed(const Duration(seconds: 3), OkClaude.resumeIfEnabled);

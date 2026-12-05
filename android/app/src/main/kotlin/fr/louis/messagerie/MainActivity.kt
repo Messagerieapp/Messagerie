@@ -4,6 +4,7 @@ import android.app.AppOpsManager
 import android.content.ComponentName
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.content.Intent
 import android.provider.Settings
@@ -15,6 +16,29 @@ class MainActivity : FlutterActivity() {
     companion object {
         /** Appli à l'écran : le push n'a rien à faire, l'appli est connectée en direct. */
         @Volatile var visible = false
+    }
+
+    /** Contenu partagé depuis une autre appli, ou contact d'un raccourci, en attente que l'appli le prenne. */
+    private var pending: Intent? = null
+    private var shareChannel: MethodChannel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) keep(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (keep(intent)) shareChannel?.invokeMethod("shared", null)
+    }
+
+    private fun keep(i: Intent?): Boolean {
+        if (i == null) return false
+        if (Share.isShare(i) || (i.getStringExtra(Share.OPEN) != null && (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0)) {
+            pending = i
+            return true
+        }
+        return false
     }
 
     override fun onStart() {
@@ -31,6 +55,33 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/share").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "take" -> {
+                        val i = pending
+                        pending = null
+                        if (i == null) result.success(null)
+                        else if (!Share.isShare(i)) result.success(mapOf("open" to i.getStringExtra(Share.OPEN)))
+                        else {
+                            val app = applicationContext
+                            Thread {
+                                val out = try { Share.read(app, i) } catch (_: Throwable) { null }
+                                runOnUiThread { result.success(out) }
+                            }.start()
+                        }
+                    }
+                    "shortcuts" -> {
+                        val people = call.argument<List<Map<String, Any?>>>("people") ?: emptyList()
+                        val app = applicationContext
+                        Thread { Share.publish(app, people) }.start()
+                        result.success(true)
+                    }
+                    "done" -> { moveTaskToBack(true); result.success(true) }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/snap").setMethodCallHandler { call, result ->
             when (call.method) {
                 "enabled" -> {

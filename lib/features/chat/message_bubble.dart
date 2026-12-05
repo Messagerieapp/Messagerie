@@ -92,6 +92,25 @@ class MessageBubble extends StatelessWidget {
     } else if (isMedia) {
       final group = photoGroup != null && photoGroup!.length > 1 ? photoGroup! : [msg];
       content = PhotoPile(photos: group, maxWidth: maxW.toDouble(), fallbackColor: fg);
+      final cap = group.length == 1 ? msg.caption : null;
+      if (cap != null && cap.isNotEmpty) {
+        // légende de la photo (WhatsApp, Messenger… ou envoyée d'ici), dans une petite bulle sous l'image
+        content = Column(
+            crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              content,
+              const SizedBox(height: 3),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxW.toDouble()),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
+                  child: Text(cap, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3)),
+                ),
+              ),
+            ]);
+      }
     } else if (msg.isAudio && msg.mxc != null && !msg.deleted) {
       content = Transcripts.available
           ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -114,6 +133,13 @@ class MessageBubble extends StatelessWidget {
           if (!kIsWeb) ...[const SizedBox(width: 8), Icon(Icons.download_rounded, size: 18, color: fg.withValues(alpha: 0.8))],
         ]),
       );
+      if (msg.caption != null && msg.msgtype == 'm.file') {
+        content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          content,
+          const SizedBox(height: 6),
+          Text(msg.caption!, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3)),
+        ]);
+      }
     } else if (msg.pending && msg.isImage) {
       content = Row(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: fg)),
