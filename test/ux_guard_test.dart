@@ -108,4 +108,11 @@ void main() {
     expect(src('android/app/src/main/res/xml/fichiers.xml'), contains('<cache-path'));
     expect(src('android/app/src/main/kotlin/fr/louis/messagerie/MainActivity.kt'), contains('"shareFile"'));
   });
+
+  test('Contacts : toucher un contact du téléphone = écrire, avec une attente visible et une erreur claire', () {
+    final d = src('lib/features/contacts/directory_page.dart');
+    expect(d, contains("onTap: phones.isEmpty ? null : () => startChat("));
+    expect(d, contains('Ouverture de la conversation'));
+    expect(d, contains('Essayer par'));
+  });
 }

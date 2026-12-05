@@ -466,6 +466,14 @@ void main() {
         reason: 'un texte qui finit par .pdf n\'est pas un fichier');
   });
 
+  test('écrire à un numéro : la conversation existante est retrouvée (06…, +33…, espaces)', () {
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    expect(s.chatForPhone('06 11 11 11 11')?.key, loic.key);
+    expect(s.chatForPhone('+33611111111')?.key, loic.key);
+    expect(s.chatForPhone('0699999999'), isNull, reason: 'numéro inconnu : nouvelle conversation');
+    expect(s.chatForPhone('12'), isNull);
+  });
+
   test('photos, liens et fichiers d\'une conversation', () {
     Msg m(String id, String type, String body, {String? mxc, int ts = 1}) =>
         Msg(eventId: id, roomId: '!r', sender: '@a', ts: ts, body: body, msgtype: type, mine: false)..mxc = mxc;

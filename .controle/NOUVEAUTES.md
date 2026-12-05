@@ -11,6 +11,8 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.77
+- Contacts : toucher un contact ouvre « Écrire à… » (conversation existante, WhatsApp ou SMS), avec une attente visible et un message clair si ça échoue.
 ## 2.9.76
 - Les PDF reçus s'ouvrent directement dans l'appli : défilement, zoom, numéro de page, partager ou enregistrer.
 ## 2.9.75

@@ -2234,6 +2234,17 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Qui possède déjà cet identifiant (numéro, e-mail) ? Un identifiant n'appartient qu'à une seule fiche.
+  /// Conversation déjà ouverte avec ce numéro (WhatsApp, SMS…), pour y aller directement.
+  Contact? chatForPhone(String number) {
+    final k = ContactsData.cardValueKey('phones', number);
+    if (k.length < 9) return null;
+    for (final c in contacts(focus: false)) {
+      if (c.rooms.isEmpty || c.rooms.any(isGroup)) continue;
+      if (phonesOf(c).any((p) => ContactsData.cardValueKey('phones', p) == k)) return c;
+    }
+    return null;
+  }
+
   Contact? ownerOf(String field, String value, {String? except}) {
     final k = ContactsData.cardValueKey(field, value);
     if (k.isEmpty) return null;

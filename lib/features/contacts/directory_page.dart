@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 
 import '../../core/app.dart';
 import '../chat/conversation.dart';
+import '../../core/diag.dart';
+import '../../core/matrix_api.dart';
 import '../../core/store.dart';
 import '../common/widgets.dart';
 import 'device_contacts.dart';
@@ -340,7 +344,8 @@ class _DeviceTile extends StatelessWidget {
     }
 
     return ListTile(
-      onTap: choose,
+      // toucher = écrire (comme dans toutes les messageries) ; appui long = étiquettes
+      onTap: phones.isEmpty ? null : () => startChat(context, d.displayName ?? '', phones.first),
       onLongPress: choose,
       leading: PlainAvatar(name: d.displayName ?? '?', radius: 22),
       title: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -365,46 +370,133 @@ class _DeviceTile extends StatelessWidget {
   }
 }
 
-/// Démarrer une conversation avec un numéro : WhatsApp si possible, sinon SMS (via les passerelles du serveur).
+/// Démarrer une conversation avec un numéro : celle qui existe déjà si on en a une, sinon une
+/// nouvelle sur WhatsApp ou par SMS (via les passerelles du serveur). On voit toujours ce qui se passe.
 Future<void> startChat(BuildContext context, String name, String phone) async {
   final number = phone.replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^00'), '+').replaceFirst(RegExp(r'^0'), '+33');
+  void open(String key) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: key)));
+  final existing = store.chatForPhone(number);
   final choice = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text('Écrire à $name', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-        ListTile(leading: const Icon(Icons.phone_in_talk_rounded, color: Color(0xFF25D366)), title: const Text('Sur WhatsApp'), onTap: () => Navigator.pop(ctx, 'whatsapp')),
-        ListTile(leading: const Icon(Icons.sms_rounded, color: Color(0xFF8E8E93)), title: const Text('Par SMS'), onTap: () => Navigator.pop(ctx, 'gmessages')),
+        if (existing != null)
+          ListTile(
+            leading: const Icon(Icons.chat_bubble_rounded),
+            title: const Text('Ouvrir notre conversation'),
+            subtitle: Text(existing.name),
+            onTap: () => Navigator.pop(ctx, 'open'),
+          ),
+        ListTile(
+            leading: const Icon(Icons.phone_in_talk_rounded, color: Color(0xFF25D366)),
+            title: const Text('Sur WhatsApp'),
+            onTap: () => Navigator.pop(ctx, 'whatsapp')),
+        ListTile(
+            leading: const Icon(Icons.sms_rounded, color: Color(0xFF8E8E93)),
+            title: const Text('Par SMS'),
+            onTap: () => Navigator.pop(ctx, 'gmessages')),
         const SizedBox(height: 8),
       ]),
     ),
   );
-  if (choice == null) return;
+  if (choice == null || !context.mounted) return;
+  if (choice == 'open') return open(existing!.key);
   final net = choice == 'whatsapp' ? 'WhatsApp' : 'SMS';
+  // la passerelle peut mettre quelques secondes : on le montre au lieu de laisser croire que rien ne se passe
+  final nav = Navigator.of(context, rootNavigator: true);
+  var waiting = true;
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: Row(children: [
+          const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+          const SizedBox(width: 16),
+          Expanded(child: Text('Ouverture de la conversation $net…')),
+        ]),
+      ),
+    ),
+  );
+  void done() {
+    if (waiting) {
+      waiting = false;
+      nav.pop();
+    }
+  }
+
   String? roomId;
+  String? error;
   try {
     final r = await store.api!.bridge(choice, 'POST', '/v3/create_dm/${Uri.encodeComponent(number)}');
-    roomId = (r['dm_room_mxid'] ?? r['room_id']) as String?;
-  } catch (_) {
-    if (context.mounted) toast(context, 'Impossible d\'ouvrir la conversation $net. Vérifie que $net est connecté dans Mes réseaux.');
+    roomId = (r['dm_room_mxid'] ?? r['dm_room_id'] ?? r['room_id']) as String?;
+  } on MatrixException catch (e) {
+    error = e.status == 404 && e.errcode == 'M_NOT_FOUND'
+        ? '$number n\'est pas sur $net'
+        : e.message.isNotEmpty
+            ? e.message
+            : 'erreur ${e.status}';
+  } catch (e) {
+    error = 'pas de réponse du serveur';
+  }
+  if (error != null) {
+    done();
+    Diag.count('ecrire_echec');
+    if (!context.mounted) return;
+    final other = choice == 'whatsapp' ? 'SMS' : 'WhatsApp';
+    final retry = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Conversation $net impossible'),
+        content: Text('$error.\n\nVérifie que $net est connecté (Réglages → Mes réseaux), ou essaie par $other.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Fermer')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Essayer par $other')),
+        ],
+      ),
+    );
+    if (retry == true && context.mounted) {
+      // même chemin, autre réseau
+      final r2 = choice == 'whatsapp' ? 'gmessages' : 'whatsapp';
+      return _createAndOpen(context, r2, number, name);
+    }
     return;
   }
-  if (roomId == null) {
-    if (context.mounted) toast(context, 'Conversation créée : elle apparaît dans la liste dans un instant');
-    return;
-  }
-  // on attend que la conversation arrive (quelques secondes au plus), puis on l'ouvre
-  Contact? found;
-  for (var i = 0; i < 30 && found == null; i++) {
-    found = store.contacts().where((c) => c.rooms.any((r) => r.id == roomId)).firstOrNull;
-    if (found == null) await Future.delayed(const Duration(milliseconds: 500));
-  }
+  final found = await _waitRoom(roomId);
+  done();
   if (!context.mounted) return;
   if (found == null) {
     toast(context, 'Conversation créée : elle apparaît dans la liste dans un instant');
     return;
   }
-  final key = found.key;
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: key)));
+  open(found.key);
+}
+
+/// Deuxième essai (autre réseau), sans redemander.
+Future<void> _createAndOpen(BuildContext context, String bridge, String number, String name) async {
+  final net = bridge == 'whatsapp' ? 'WhatsApp' : 'SMS';
+  try {
+    final r = await store.api!.bridge(bridge, 'POST', '/v3/create_dm/${Uri.encodeComponent(number)}');
+    final found = await _waitRoom((r['dm_room_mxid'] ?? r['dm_room_id'] ?? r['room_id']) as String?);
+    if (!context.mounted) return;
+    if (found == null) return toast(context, 'Conversation $net créée : elle apparaît dans la liste dans un instant');
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: found.key)));
+  } catch (e) {
+    if (context.mounted) toast(context, 'Conversation $net impossible aussi : $e');
+  }
+}
+
+/// La conversation créée par la passerelle arrive en invitation, l'appli la rejoint : on attend (20 s au plus).
+Future<Contact?> _waitRoom(String? roomId) async {
+  if (roomId == null) return null;
+  for (var i = 0; i < 40; i++) {
+    final c = store.contacts(focus: false).where((c) => c.rooms.any((r) => r.id == roomId)).firstOrNull;
+    if (c != null) return c;
+    if (i == 4) unawaited(store.acceptInvites());
+    await Future.delayed(const Duration(milliseconds: 500));
+  }
+  return null;
 }

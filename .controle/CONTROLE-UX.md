@@ -33,6 +33,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Modifier un message : seulement les miens, texte, dans le délai du réseau (WhatsApp/Messenger/Instagram 15 min, Signal 24 h, Telegram 48 h, jamais SMS) ; bandeau « Modifier le message » avec ✕ ; le brouillon revient après `[garde]` (flow_test « modifier un message »).
 - Appui long sur un message : Important (étoile dans la bulle, onglet Importants de la fiche), Épingler en haut (bandeau : toucher = y aller, ✕ = retirer), Répondre en privé (groupe → conversation directe) ; le menu défile sur petit écran `[garde]` (flow_test « message important »).
 - PDF reçu : toucher = visionneuse dans l'appli (téléphone, PC, web), pincer pour zoomer, « 3 / 12 » en bas ; Partager (téléphone) / Ouvrir avec… (PC) et Enregistrer en haut ; PDF illisible = message clair, pas d'écran vide `[garde]` (flow_test « PDF reçu », ux_guard « PDF reçu »).
+- Contacts (icône en haut de l'accueil) : toucher un contact du téléphone = « Écrire à… » (avant : ouvrait les étiquettes, Louis ne pouvait pas démarrer de conversation) ; conversation existante proposée d'abord ; « Ouverture… » visible pendant que la passerelle crée la conversation ; échec = raison + « Essayer par SMS/WhatsApp » `[garde]` (ux_guard « Contacts », flow_test « écrire à un numéro »).
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.
