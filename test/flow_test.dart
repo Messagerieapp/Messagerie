@@ -94,6 +94,21 @@ void main() {
     expect(s.isFavorite(loic.key), true);
   });
 
+  test('un évènement bizarre d\'une passerelle ne bloque jamais les autres messages', () async {
+    hs.pushEvent('!wa1:test.local', {
+      'type': 'm.room.message',
+      'event_id': r'$bizarre',
+      'sender': 42,
+      'content': {'msgtype': 'm.image', 'url': 5, 'info': {'mimetype': 7, 'w': 'large'}},
+    });
+    hs.pushEvent('!wa1:test.local', {'type': 'm.room.member', 'state_key': 12, 'content': {'membership': 'join'}});
+    hs.push('!wa1:test.local', loicWa, 'Toujours là ?');
+    final r = s.rooms['!wa1:test.local']!;
+    await until(() => r.timeline.any((m) => m.body == 'Toujours là ?'), 'message suivant bien reçu');
+    expect(s.syncError, isNull);
+    expect(r.findMsg(r'$bizarre')?.body, '📷 Photo', reason: 'la photo bizarre est quand même montrée');
+  });
+
   test('mauvais mot de passe refusé', () async {
     final other = AppStore();
     await expectLater(other.login(hs.url, 'moi', 'faux'), throwsA(anything));
@@ -290,6 +305,29 @@ void main() {
   });
 
   group('sans serveur', () {
+    test('copie locale : non lu forcé, « Lu », numéro gardés ; pas de trou dans l\'historique', () {
+      final r = RoomInfo('!x:t')
+        ..markedUnread = true
+        ..othersReadMsgTs = 5
+        ..othersReadAt = 6
+        ..myReadMsgTs = 7
+        ..bridgeChannel = '+33600000000'
+        ..prevBatch = 'avant';
+      for (var i = 0; i < 80; i++) {
+        r.timeline.add(Msg(eventId: '\$$i', roomId: r.id, sender: '@a:t', ts: i, body: '$i', msgtype: 'm.text', mine: false));
+      }
+      final back = RoomInfo.fromJson(r.toJson());
+      expect(back.markedUnread, true);
+      expect(back.othersReadMsgTs, 5);
+      expect(back.myReadMsgTs, 7);
+      expect(back.bridgeChannel, '+33600000000');
+      expect(back.timeline.length, 60);
+      expect(back.prevBatch, isNull, reason: 'copie raccourcie : on recharge depuis la fin, sans sauter 20 messages');
+      expect(back.hasMoreHistory, true);
+      r.timeline.removeRange(0, 30);
+      expect(RoomInfo.fromJson(r.toJson()).prevBatch, 'avant');
+    });
+
     test('mise à jour : comparaison des numéros de version', () {
       expect(Updater.newer('2.9.36', '2.9.35'), true);
       expect(Updater.newer('2.10.0', '2.9.99'), true);

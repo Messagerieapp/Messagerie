@@ -937,13 +937,14 @@ class _BackgroundSync extends TaskHandler {
     final join = data['rooms']?['join'];
     if (join is! Map) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    int tsOf(Map e) => (e['origin_server_ts'] as num?)?.toInt() ?? now;
+    int tsOf(Map e) => e['origin_server_ts'] is num ? (e['origin_server_ts'] as num).toInt() : now;
     // Vrais nouveaux messages non lus seulement : ni l'historique rapatrié par une passerelle (reconnexion
     // Messenger…), ni ce qui est déjà lu sur le réseau d'origine. Plusieurs dizaines de conversations
     // d'un coup : seules les plus récentes notifient, les autres restent non lues dans l'appli.
     final fresh = <String, List<Map>>{};
     for (final entry in join.entries) {
-      final room = entry.value as Map;
+      final room = entry.value;
+      if (room is! Map || entry.key is! String) continue;
       if (room['unread_notifications']?['notification_count'] == 0) continue;
       final events = ((room['timeline']?['events'] as List?) ?? const []).whereType<Map>().toList();
       var readTs = 0;
@@ -969,9 +970,20 @@ class _BackgroundSync extends TaskHandler {
     for (final entry in join.entries) {
       if (!allowed.contains(entry.key)) continue;
       if (blockedRooms.contains(entry.key)) continue;
+      // une conversation au contenu bizarre n'empêche jamais les notifications des autres
+      try {
+        await _notifyRoom(entry, fresh, me);
+      } catch (e, st) {
+        Diag.error('notif_fond_salon', e, st);
+      }
+    }
+  }
+
+  Future<void> _notifyRoom(MapEntry entry, Map<String, List<Map>> fresh, String? me) async {
+    {
       final room = entry.value as Map;
       // déjà lu (ici ou ailleurs) dans la même synchro : pas de notification qui resterait affichée
-      if (room['unread_notifications']?['notification_count'] == 0) continue;
+      if (room['unread_notifications']?['notification_count'] == 0) return;
       final names = <String, String>{};
       String? roomName;
       String? protocol;
@@ -980,10 +992,12 @@ class _BackgroundSync extends TaskHandler {
         ...((room['timeline']?['events'] as List?) ?? const []),
       ];
       for (final ev in states) {
-        if (ev is! Map) continue;
+        if (ev is! Map) return;
         final c = ev['content'];
-        if (c is! Map) continue;
-        if (ev['type'] == 'm.room.member' && c['displayname'] is String) names[ev['state_key']] = c['displayname'];
+        if (c is! Map) return;
+        if (ev['type'] == 'm.room.member' && c['displayname'] is String && ev['state_key'] is String) {
+          names[ev['state_key']] = c['displayname'];
+        }
         if (ev['type'] == 'm.room.name' && c['name'] is String) roomName = c['name'];
         if (ev['type'] == 'm.bridge' && c['protocol'] is Map) protocol = c['protocol']['id']?.toString();
       }
@@ -991,12 +1005,13 @@ class _BackgroundSync extends TaskHandler {
       final msgs = events.where((e) =>
           (e['type'] == 'm.room.message' || e['type'] == 'm.sticker' || e['type'] == 'org.matrix.msc3381.poll.start') &&
           e['sender'] != me &&
+          e['sender'] is String &&
           e['content'] is Map &&
           e['content']['m.relates_to']?['rel_type'] != 'm.replace');
-      if (msgs.isEmpty) continue;
+      if (msgs.isEmpty) return;
       final last = msgs.last;
       String nameOf(String sender) =>
-          AppStore.cleanName(names[sender] ?? roomName ?? sender.split(':').first.substring(1));
+          AppStore.cleanName(names[sender] ?? roomName ?? (sender.length > 1 ? sender.split(':').first.substring(1) : 'Nouveau message'));
       String textOf(Map e) {
         if (e['type'] == 'm.sticker') return 'Autocollant';
         if (e['type'] == 'org.matrix.msc3381.poll.start') return '📊 Sondage';
@@ -1017,7 +1032,7 @@ class _BackgroundSync extends TaskHandler {
         title: group ? '${AppStore.cleanName(roomName)} · $net' : '$who · $net',
         body: '${group ? '$who : ' : ''}$body${count > 1 ? '  (+${count - 1})' : ''}',
         roomId: entry.key as String,
-        eventId: last['event_id'] as String?,
+        eventId: last['event_id'] is String ? last['event_id'] as String : null,
         canReply: protocol != 'snapchat' && protocol != 'tiktok',
         lines: [
           for (final e in msgs)

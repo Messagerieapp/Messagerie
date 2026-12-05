@@ -207,7 +207,12 @@ class RoomInfo {
     return null;
   }
 
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toJson() {
+    final kept = timeline.where((m) => !m.pending && !m.failed).toList();
+    // copie raccourcie : le repère d'historique ne vaut plus (il pointe avant les messages retirés) ;
+    // sans repère, l'historique se recharge depuis le dernier message, sans trou
+    final cropped = kept.length > 60;
+    return {
         'id': id,
         if (explicitName != null) 'n': explicitName,
         if (canonicalAlias != null) 'a': canonicalAlias,
@@ -218,13 +223,19 @@ class RoomInfo {
         'ma': memberAvatars,
         'km': knownMembers.toList(),
         if (bridgeProtocol != null) 'bp': bridgeProtocol,
+        if (bridgeChannel != null) 'bc': bridgeChannel,
+        if (bridgeChannelName != null) 'bn': bridgeChannelName,
         'u': unread,
-        if (prevBatch != null) 'pb': prevBatch,
-        'tl': timeline.where((m) => !m.pending && !m.failed).toList().reversed.take(60).toList().reversed
-            .map((m) => m.toJson())
-            .toList(),
+        if (markedUnread) 'mu': 1,
+        if (myReadMsgTs > 0) 'mr': myReadMsgTs,
+        if (othersReadMsgTs > 0) 'or': othersReadMsgTs,
+        if (othersReadAt > 0) 'oa': othersReadAt,
+        if (prevBatch != null && !cropped) 'pb': prevBatch,
+        if (!hasMoreHistory && !cropped) 'nm': 1,
+        'tl': kept.reversed.take(60).toList().reversed.map((m) => m.toJson()).toList(),
         're': {for (final e in reactions.entries) e.key: [e.value.targetId, e.value.key, e.value.sender]},
       };
+  }
 
   static RoomInfo fromJson(Map<String, dynamic> j) {
     final r = RoomInfo(j['id'])
@@ -235,6 +246,13 @@ class RoomInfo {
       ..joinedCount = j['j'] ?? 0
       ..bridgeProtocol = j['bp']
       ..unread = j['u'] ?? 0
+      ..bridgeChannel = j['bc']
+      ..bridgeChannelName = j['bn']
+      ..markedUnread = j['mu'] == 1
+      ..myReadMsgTs = j['mr'] ?? 0
+      ..othersReadMsgTs = j['or'] ?? 0
+      ..othersReadAt = j['oa'] ?? 0
+      ..hasMoreHistory = j['nm'] != 1
       ..prevBatch = j['pb'];
     r.displayNames.addAll(Map<String, String>.from(j['dn'] ?? const {}));
     r.memberAvatars.addAll(Map<String, String>.from(j['ma'] ?? const {}));

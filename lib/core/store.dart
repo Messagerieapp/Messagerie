@@ -266,6 +266,31 @@ class AppStore extends ChangeNotifier {
 
   void _processSync(Map<String, dynamic> res, {required bool notify}) {
     for (final ev in _list(res['account_data']?['events'])) {
+      try {
+        _applyAccountData(ev);
+      } catch (e, st) {
+        Diag.error('synchro_compte', e, st);
+      }
+    }
+    // Un évènement bizarre (envoyé par une passerelle…) ne doit jamais bloquer tous les autres messages :
+    // chaque salon et chaque évènement est traité à part ; une erreur est notée et on continue.
+    final incoming = <Msg>[];
+    final join = res['rooms']?['join'];
+    if (join is Map) {
+      join.forEach((id, d) {
+        if (id is! String || d is! Map) return;
+        try {
+          _processJoinedRoom(id, d, incoming);
+        } catch (e, st) {
+          Diag.error('synchro_salon', e, st);
+        }
+      });
+    }
+    _afterRooms(res, incoming, notify: notify);
+  }
+
+  void _applyAccountData(Map<String, dynamic> ev) {
+    {
       // une modification faite ici et pas encore arrivée au serveur n'est pas écrasée par l'ancienne version
       if (ev['type'] == ContactsData.type && !_dirtyAccount.containsKey(ContactsData.type) && !_writingAccount.contains(ContactsData.type)) {
         data = ContactsData.fromJson(ev['content']);
@@ -281,56 +306,52 @@ class AppStore extends ChangeNotifier {
         mailConfig = _mailNormalize(Map<String, dynamic>.from(ev['content'] as Map));
       }
     }
-    final incoming = <Msg>[];
-    final join = res['rooms']?['join'];
-    if (join is Map) {
-      join.forEach((id, d) {
-        final room = rooms.putIfAbsent(id as String, () => RoomInfo(id));
+  }
+
+  void _processJoinedRoom(String id, Map d, List<Msg> incoming) {
+    {
+      {
+        final room = rooms.putIfAbsent(id, () => RoomInfo(id));
         final summary = d['summary'];
         if (summary is Map) {
           if (summary['m.heroes'] is List) room.heroes = List<String>.from(summary['m.heroes']);
           if (summary['m.joined_member_count'] is int) room.joinedCount = summary['m.joined_member_count'];
         }
         for (final ev in _list(d['state']?['events'])) {
-          _applyState(room, ev);
+          try {
+            _applyState(room, ev);
+          } catch (e, st) {
+            Diag.error('synchro_etat', e, st);
+          }
         }
         final timeline = d['timeline'];
         if (timeline is Map) {
+          final pb = timeline['prev_batch'] is String ? timeline['prev_batch'] as String : null;
           if (timeline['limited'] == true) {
             room.timeline = room.timeline.where((m) => m.pending).toList();
-            room.prevBatch = timeline['prev_batch'];
+            room.prevBatch = pb;
             room.hasMoreHistory = true;
           } else if (room.prevBatch == null && room.timeline.isEmpty) {
-            room.prevBatch = timeline['prev_batch'];
+            room.prevBatch = pb;
           }
           for (final ev in _list(timeline['events'])) {
-            if (ev['state_key'] != null) _applyState(room, ev);
-            final m = _addTimelineEvent(room, ev, append: true);
-            if (m != null && !m.mine) incoming.add(m);
+            try {
+              if (ev['state_key'] != null) _applyState(room, ev);
+              final m = _addTimelineEvent(room, ev, append: true);
+              if (m != null && !m.mine) incoming.add(m);
+            } catch (e, st) {
+              Diag.error('synchro_message', e, st);
+            }
           }
         }
         // accusés de lecture des autres (relayés par les passerelles : coches bleues WhatsApp, « Vu » Messenger…)
         for (final ev in _list(d['ephemeral']?['events'])) {
           if (ev['type'] != 'm.receipt' || ev['content'] is! Map) continue;
-          (ev['content'] as Map).forEach((eventId, kinds) {
-            if (kinds is! Map) return;
-            final read = kinds['m.read'];
-            if (read is! Map) return;
-            read.forEach((user, info) {
-              if (user == myUserId) {
-                final mine = room.findMsg('$eventId');
-                if (mine != null && mine.ts > room.myReadMsgTs) room.myReadMsgTs = mine.ts;
-                return;
-              }
-              final msg = room.findMsg('$eventId');
-              if (msg == null) return;
-              final at = info is Map && info['ts'] is int ? info['ts'] as int : msg.ts;
-              if (msg.ts >= room.othersReadMsgTs) {
-                room.othersReadMsgTs = msg.ts;
-                room.othersReadAt = at;
-              }
-            });
-          });
+          try {
+            _applyReceipts(room, ev);
+          } catch (e, st) {
+            Diag.error('synchro_accuse', e, st);
+          }
         }
         final un = d['unread_notifications'];
         if (un is Map && un['notification_count'] is int) room.unread = un['notification_count'];
@@ -339,12 +360,37 @@ class AppStore extends ChangeNotifier {
             room.markedUnread = ev['content']?['unread'] == true;
           }
         }
-      });
+      }
     }
+  }
+
+  void _applyReceipts(RoomInfo room, Map<String, dynamic> ev) {
+    (ev['content'] as Map).forEach((eventId, kinds) {
+      if (kinds is! Map) return;
+      final read = kinds['m.read'];
+      if (read is! Map) return;
+      read.forEach((user, info) {
+        if (user == myUserId) {
+          final mine = room.findMsg('$eventId');
+          if (mine != null && mine.ts > room.myReadMsgTs) room.myReadMsgTs = mine.ts;
+          return;
+        }
+        final msg = room.findMsg('$eventId');
+        if (msg == null) return;
+        final at = info is Map && info['ts'] is int ? info['ts'] as int : msg.ts;
+        if (msg.ts >= room.othersReadMsgTs) {
+          room.othersReadMsgTs = msg.ts;
+          room.othersReadAt = at;
+        }
+      });
+    });
+  }
+
+  void _afterRooms(Map<String, dynamic> res, List<Msg> incoming, {required bool notify}) {
     final invite = res['rooms']?['invite'];
     if (invite is Map) {
       for (final id in invite.keys) {
-        _invites.add(id as String);
+        if (id is String) _invites.add(id);
       }
     }
     final leave = res['rooms']?['leave'];
@@ -392,6 +438,9 @@ class AppStore extends ChangeNotifier {
   static bool notifyWorthy(RoomInfo room, Msg m, int now) =>
       room.unread > 0 && m.ts > room.myReadMsgTs && now - m.ts < kNotifMaxAge.inMilliseconds;
 
+  static String? _str(dynamic v) => v is String ? v : null;
+  static int? _int(dynamic v) => v is num ? v.toInt() : null;
+
   List<Map<String, dynamic>> _list(dynamic v) =>
       v is List ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];
 
@@ -404,11 +453,11 @@ class AppStore extends ChangeNotifier {
         final n = content['name'];
         room.explicitName = (n is String && n.trim().isNotEmpty) ? n : null;
       case 'm.room.canonical_alias':
-        room.canonicalAlias = content['alias'] as String?;
+        room.canonicalAlias = _str(content['alias']);
       case 'm.room.avatar':
-        room.avatarMxc = content['url'] as String?;
+        room.avatarMxc = _str(content['url']);
       case 'm.room.member':
-        final uid = ev['state_key'] as String?;
+        final uid = _str(ev['state_key']);
         if (uid == null) return;
         room.knownMembers.add(uid);
         final dn = content['displayname'];
@@ -466,8 +515,8 @@ class AppStore extends ChangeNotifier {
     final type = ev['type'];
     final content = ev['content'];
     if (content is! Map) return null;
-    var sender = ev['sender'] as String? ?? '';
-    var ts = ev['origin_server_ts'] as int? ?? 0;
+    var sender = _str(ev['sender']) ?? '';
+    var ts = (ev['origin_server_ts'] is int ? ev['origin_server_ts'] as int : 0);
     var mine = sender == myUserId;
     // SMS du téléphone : heure réelle du SMS (l'import peut arriver plus tard)
     final smsTime = content['fr.louis.sms.time'] ?? content['fr.louis.snap.time'];
@@ -485,8 +534,8 @@ class AppStore extends ChangeNotifier {
       sender = '@sms:${smsFrom.hashCode}';
       room.displayNames[sender] = smsFrom;
     }
-    final txn = ev['unsigned'] is Map ? ev['unsigned']['transaction_id'] as String? : null;
-    final id = ev['event_id'] as String? ?? '';
+    final txn = ev['unsigned'] is Map ? _str(ev['unsigned']['transaction_id']) : null;
+    final id = _str(ev['event_id']) ?? '';
     if (type == 'm.room.encrypted') {
       return Msg(
           eventId: id,
@@ -506,7 +555,7 @@ class AppStore extends ChangeNotifier {
           ts: ts,
           body: content['body']?.toString() ?? 'Autocollant',
           msgtype: 'm.image',
-          mxc: content['url'] as String?,
+          mxc: _str(content['url']),
           mimetype: content['info'] is Map ? content['info']['mimetype'] : null,
           mine: mine,
           txnId: txn);
@@ -541,7 +590,7 @@ class AppStore extends ChangeNotifier {
     var body = content['body']?.toString() ?? '';
     String? replyTo;
     if (rel is Map && rel['m.in_reply_to'] is Map) {
-      replyTo = rel['m.in_reply_to']['event_id'] as String?;
+      replyTo = _str(rel['m.in_reply_to']['event_id']);
       body = _stripReplyFallback(body);
     }
     final info = content['info'] is Map ? content['info'] as Map : const {};
@@ -566,17 +615,17 @@ class AppStore extends ChangeNotifier {
         ts: ts,
         body: body,
         msgtype: msgtype,
-        mxc: hasMedia ? content['url'] as String? : null,
-        mimetype: info['mimetype'] as String?,
-        durationMs: (info['duration'] as num?)?.toInt(),
+        mxc: hasMedia ? _str(content['url']) : null,
+        mimetype: _str(info['mimetype']),
+        durationMs: _int(info['duration']),
         voice: voice,
         replyTo: replyTo,
         mine: mine,
         txnId: txn,
         smsToSend: content['fr.louis.sms.pending'] == true,
         relayPending: content['fr.louis.relay.pending'] == true,
-        width: (info['w'] as num?)?.toInt(),
-        height: (info['h'] as num?)?.toInt());
+        width: _int(info['w']),
+        height: _int(info['h']));
   }
 
   String _stripReplyFallback(String body) {
@@ -609,7 +658,7 @@ class AppStore extends ChangeNotifier {
     // la passerelle dit si mon message est vraiment parti (ex. SMS déconnecté → échec)
     if (type == 'com.beeper.message_send_status' && content is Map) {
       final rel = content['m.relates_to'] ?? content['relates_to'];
-      final target = rel is Map ? rel['event_id'] as String? : null;
+      final target = rel is Map ? _str(rel['event_id']) : null;
       if (target != null) {
         final st = '${content['status'] ?? ''}';
         if (st.startsWith('FAIL')) {
@@ -625,9 +674,9 @@ class AppStore extends ChangeNotifier {
     if (type == 'm.reaction' && content is Map) {
       final rel = content['m.relates_to'];
       if (rel is Map && rel['rel_type'] == 'm.annotation' && ev['unsigned']?['redacted_because'] == null) {
-        final sender = ev['sender'] as String? ?? '';
-        final target = rel['event_id'] as String? ?? '';
-        final key = rel['key'] as String? ?? '';
+        final sender = _str(ev['sender']) ?? '';
+        final target = _str(rel['event_id']) ?? '';
+        final key = _str(rel['key']) ?? '';
         // une réaction locale en attente est remplacée par la vraie
         room.reactions.removeWhere((k, r) => k.startsWith('local-') && r.targetId == target && r.key == key && r.sender == sender);
         room.reactions[ev['event_id']] = Reaction(target, key, sender);
@@ -804,11 +853,17 @@ class AppStore extends ChangeNotifier {
     if (n == null) {
       final others = _otherPeople(room);
       if (others.isNotEmpty) {
-        n = others.map((u) => room.displayNames[u] ?? u.split(':').first.substring(1)).join(', ');
+        n = others.map((u) => room.displayNames[u] ?? _localName(u)).join(', ');
       }
     }
     n ??= room.canonicalAlias ?? 'Conversation';
     return cleanName(n);
+  }
+
+  /// « @jason:serveur » → « jason » (jamais d'erreur sur un identifiant vide ou bizarre).
+  static String _localName(String userId) {
+    final l = userId.split(':').first;
+    return l.startsWith('@') ? l.substring(1) : (l.isEmpty ? 'Quelqu\'un' : l);
   }
 
   static String cleanName(String n) => n
@@ -817,7 +872,7 @@ class AppStore extends ChangeNotifier {
 
   String senderName(RoomInfo room, String userId) {
     if (userId == myUserId) return 'Toi';
-    return cleanName(room.displayNames[userId] ?? userId.split(':').first.substring(1));
+    return cleanName(room.displayNames[userId] ?? _localName(userId));
   }
 
   static String normalize(String s) {
@@ -1303,7 +1358,7 @@ class AppStore extends ChangeNotifier {
       for (final ev in chunk) {
         _addTimelineEvent(room, ev, append: false);
       }
-      room.prevBatch = res['end'] as String?;
+      room.prevBatch = _str(res['end']);
       if (chunk.isEmpty || room.prevBatch == null) room.hasMoreHistory = false;
     } catch (_) {
     } finally {
