@@ -1300,30 +1300,49 @@ class AppStore extends ChangeNotifier {
 
   // ---------- Suggestions de regroupement ----------
 
+  List<MergeSuggestion>? _suggestionsCache;
+  int _suggestionsStamp = -1;
+
+  /// Calculé une fois par changement (et pas à chaque affichage) : avec des centaines de contacts,
+  /// comparer toutes les paires à chaque message reçu ralentissait l'accueil.
   List<MergeSuggestion> get suggestions {
     if (!settings.suggestions) return const [];
-    final list = contacts().where((c) => !c.key.startsWith('room:') || !isGroup(c.rooms.first)).toList();
+    if (_suggestionsCache != null && _suggestionsStamp == _stamp) return _suggestionsCache!;
+    final list = contacts().where((c) => !c.rooms.any(isGroup)).toList();
+    // regroupés par prénom : on ne compare que les contacts qui ont le même
+    final byFirst = <String, List<(Contact, List<String>, Set<Network>)>>{};
+    for (final c in list) {
+      final words = normalize(c.name).split(' ');
+      if (words.first.length < 3) continue;
+      (byFirst[words.first] ??= []).add((c, words, networksOf(c)));
+    }
     final out = <MergeSuggestion>[];
-    for (var i = 0; i < list.length; i++) {
-      for (var j = i + 1; j < list.length; j++) {
-        final a = list[i], b = list[j];
-        if (a.rooms.any(isGroup) || b.rooms.any(isGroup)) continue;
-        if (!_samePerson(a, b)) continue;
-        final s = MergeSuggestion(a, b);
-        if (!data.dismissed.contains(s.id)) out.add(s);
-        if (out.length >= 5) return out;
+    for (final group in byFirst.values) {
+      for (var i = 0; i < group.length; i++) {
+        for (var j = i + 1; j < group.length; j++) {
+          final (a, na, sa) = group[i];
+          final (b, nb, sb) = group[j];
+          if (!_samePerson(na, nb, sa, sb)) continue;
+          final s = MergeSuggestion(a, b);
+          if (!data.dismissed.contains(s.id)) out.add(s);
+        }
       }
     }
+    // même ordre qu'avant : les conversations les plus récentes d'abord
+    final rank = {for (final (i, c) in list.indexed) c.key: i};
+    int pos(MergeSuggestion s) => (rank[s.a.key] ?? 0) < (rank[s.b.key] ?? 0) ? rank[s.a.key] ?? 0 : rank[s.b.key] ?? 0;
+    out.sort((x, y) => pos(x).compareTo(pos(y)));
+    _suggestionsCache = out.take(5).toList();
+    _suggestionsStamp = _stamp;
     return out;
   }
 
-  bool _samePerson(Contact a, Contact b) {
-    final na = normalize(a.name).split(' '), nb = normalize(b.name).split(' ');
+  static bool _samePerson(List<String> na, List<String> nb, Set<Network> sa, Set<Network> sb) {
     if (na.first.length < 3 || na.first != nb.first) return false;
     // même prénom ; si les deux ont un nom de famille, l'initiale doit correspondre
     if (na.length > 1 && nb.length > 1 && na[1].isNotEmpty && nb[1].isNotEmpty && na[1][0] != nb[1][0]) return false;
     // réseaux différents (sinon ce sont sans doute deux personnes)
-    return networksOf(a).intersection(networksOf(b)).isEmpty;
+    return sa.intersection(sb).isEmpty;
   }
 
   Future<void> dismissSuggestion(MergeSuggestion s) async {

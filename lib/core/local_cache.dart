@@ -27,13 +27,21 @@ class LocalCache {
   static Map<String, dynamic> _decode(String s) => Map<String, dynamic>.from(jsonDecode(s));
 
   static Future<void> save(Map<String, dynamic> data) async {
+    File? tmp;
     try {
       final f = await _file();
       if (f == null) return;
-      final tmp = File('${f.path}.tmp');
-      await tmp.writeAsString(jsonEncode(data), flush: true);
+      // fichier temporaire propre à chaque écriture : l'appli et le réveil par push peuvent écrire en même temps
+      tmp = File('${f.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}.tmp');
+      // mise en texte hors de l'écran (pas de saccade avec beaucoup de conversations)
+      final text = await compute(jsonEncode, data);
+      await tmp.writeAsString(text, flush: true);
       await tmp.rename(f.path);
-    } catch (_) {}
+    } catch (_) {
+      try {
+        if (tmp != null && await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+    }
   }
 
   static Future<void> clear() async {
