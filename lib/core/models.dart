@@ -214,9 +214,26 @@ class RoomInfo {
   Map<String, Map<String, String>> reactionsFor(String eventId) {
     final out = <String, Map<String, String>>{};
     reactions.forEach((rid, r) {
-      if (r.targetId == eventId) (out[r.key] ??= {})[r.sender] = rid;
+      if (r.targetId == eventId && !r.key.startsWith('poll:')) (out[r.key] ??= {})[r.sender] = rid;
     });
     return out;
+  }
+
+  /// Votes d'un sondage : réponse -> personnes qui l'ont cochée (gardés avec les réactions, clé « poll:<réponse> »).
+  Map<String, Set<String>> pollVotes(String pollId) {
+    final out = <String, Set<String>>{};
+    reactions.forEach((_, r) {
+      if (r.targetId == pollId && r.key.startsWith('poll:')) (out[r.key.substring(5)] ??= {}).add(r.sender);
+    });
+    return out;
+  }
+
+  /// Une personne revote : son vote précédent est remplacé (liste vide = vote retiré).
+  void setPollVote(String pollId, String sender, List<String> answers, String eventId) {
+    reactions.removeWhere((_, r) => r.targetId == pollId && r.sender == sender && r.key.startsWith('poll:'));
+    for (var i = 0; i < answers.length; i++) {
+      reactions['$eventId#$i'] = Reaction(pollId, 'poll:${answers[i]}', sender);
+    }
   }
 
   Msg? findMsg(String eventId) {

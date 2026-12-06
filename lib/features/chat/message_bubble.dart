@@ -65,6 +65,8 @@ class MessageBubble extends StatelessWidget {
     final screenW = MediaQuery.of(context).size.width;
     final maxW = (screenW * 0.78).clamp(0.0, 520.0);
     final reactions = room.reactionsFor(msg.eventId);
+    // sondage en texte : les réactions 1️⃣ 2️⃣… sont les votes, comptés dans le sondage
+    if (msg.preview?['pollA'] == null && PollChoices.isPoll(msg)) reactions.removeWhere((k, _) => AppStore.keycaps.contains(k));
     final reply = msg.replyTo == null ? null : room.findMsg(msg.replyTo!);
     // message qui n'est qu'un lien vers une vidéo (partage de Reel, YouTube…) : grande vignette, sans bulle
     final given = LinkPreview.fromMap(msg.preview);
@@ -155,7 +157,7 @@ class MessageBubble extends StatelessWidget {
     } else if (msg.msgtype == 'm.location' && msg.preview?['geo'] != null && !msg.deleted) {
       // position (WhatsApp, Telegram, Signal…) : toucher ouvre la carte
       content = LocationChip(geo: msg.preview!['geo']!, fg: fg);
-    } else if (msg.preview?['pollA'] != null && !msg.deleted) {
+    } else if (PollChoices.isPoll(msg) && !msg.deleted) {
       // sondage : la question et les choix, toucher un choix = voter
       content = PollChoices(msg: msg, fg: fg);
     } else if (msg.pending && msg.isImage) {

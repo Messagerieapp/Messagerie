@@ -731,7 +731,14 @@ class AppStore extends ChangeNotifier {
           msgtype: 'm.text',
           mine: mine,
           txnId: txn,
-          preview: choices.isEmpty ? null : {'pollQ': q, 'pollA': jsonEncode(choices)});
+          preview: choices.isEmpty
+              ? null
+              : {
+                  'pollQ': q,
+                  'pollA': jsonEncode(choices),
+                  if (poll is Map && poll['max_selections'] is int && (poll['max_selections'] as int) > 1)
+                    'pollMax': '${poll['max_selections']}',
+                });
     }
     if (type != 'm.room.message') return null;
     final rel = content['m.relates_to'];
@@ -859,7 +866,9 @@ class AppStore extends ChangeNotifier {
     if (q.isEmpty || a.length < 2) throw ArgumentError('sondage incomplet');
     final text = '📊 Sondage : $q\n${[for (var i = 0; i < a.length; i++) '${i + 1}. ${a[i]}'].join('\n')}';
     if (!nativePoll(networkOf(room))) {
-      await sendText(room, '$text\n(réponds avec le numéro)');
+      // pas de sondage sur ce réseau : on vote en réagissant 1️⃣ 2️⃣… (cocher, sans écrire de réponse)
+      if (a.length > keycaps.length) throw ArgumentError('10 choix au plus');
+      await sendText(room, '$text\n$textPollHint');
       return;
     }
     await api!.sendEvent(room.id, 'org.matrix.msc3381.poll.start', {
@@ -876,27 +885,69 @@ class AppStore extends ChangeNotifier {
     });
   }
 
-  /// Mon vote sur chaque sondage (cette session) : identifiant du sondage -> réponse choisie.
-  final Map<String, String> myPollVotes = {};
+  static const keycaps = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+  static const textPollHint = '(vote en réagissant avec le numéro : 1️⃣, 2️⃣…)';
 
-  Future<bool> votePoll(Msg poll, String answerId) async {
-    final prev = myPollVotes[poll.eventId];
-    myPollVotes[poll.eventId] = answerId;
+  /// Sondage en texte (réseau sans sondages) : question et choix numérotés, sinon null.
+  static (String, List<String>)? textPoll(String body) {
+    if (!body.startsWith('📊 Sondage : ')) return null;
+    final lines = body.split('\n');
+    final q = lines.first.substring('📊 Sondage : '.length).trim();
+    final answers = <String>[];
+    for (final l in lines.skip(1)) {
+      final m = RegExp(r'^(\d+)\. (.+)$').firstMatch(l.trim());
+      if (m == null) continue;
+      if (int.parse(m.group(1)!) != answers.length + 1) return null;
+      answers.add(m.group(2)!);
+    }
+    if (answers.length < 2 || answers.length > keycaps.length) return null;
+    return (q, answers);
+  }
+
+  /// Mes choix cochés sur un sondage (vrai sondage ou sondage en texte).
+  Set<String> myPollChoices(Msg poll) {
+    final room = rooms[poll.roomId];
+    if (room == null) return {};
+    if (poll.preview?['pollA'] != null) {
+      return {for (final e in room.pollVotes(poll.eventId).entries) if (e.value.contains(myUserId)) e.key};
+    }
+    final r = room.reactionsFor(poll.eventId);
+    return {for (var i = 0; i < keycaps.length; i++) if (r[keycaps[i]]?.containsKey(myUserId) ?? false) '${i + 1}'};
+  }
+
+  /// Cocher / décocher un choix. Vrai sondage : vote WhatsApp / Matrix ; sondage en texte : réaction 1️⃣ 2️⃣…
+  /// Choix unique : cocher un autre choix remplace le précédent ; recocher le même le retire.
+  Future<bool> votePoll(Msg poll, String answerId, {bool multiple = false}) async {
+    final room = rooms[poll.roomId];
+    if (room == null || poll.eventId.startsWith('local-')) return false;
+    final mine = myPollChoices(poll);
+    final next = multiple
+        ? (mine.contains(answerId) ? (Set.of(mine)..remove(answerId)) : (Set.of(mine)..add(answerId)))
+        : (mine.contains(answerId) ? <String>{} : {answerId});
+    if (poll.preview?['pollA'] == null) {
+      // sondage en texte : une réaction par choix coché
+      for (final a in {...mine, ...next}) {
+        if (mine.contains(a) != next.contains(a)) {
+          final i = int.tryParse(a);
+          if (i != null && i >= 1 && i <= keycaps.length) await toggleReaction(poll, keycaps[i - 1]);
+        }
+      }
+      return true;
+    }
+    final before = [for (final a in mine) a];
+    final localId = 'local-${MatrixApi.txnId()}';
+    room.setPollVote(poll.eventId, myUserId!, next.toList(), localId);
     notifyListeners();
     try {
-      await api!.sendEvent(poll.roomId, 'org.matrix.msc3381.poll.response', {
+      final id = await api!.sendEvent(poll.roomId, 'org.matrix.msc3381.poll.response', {
         'm.relates_to': {'rel_type': 'm.reference', 'event_id': poll.eventId},
-        'org.matrix.msc3381.poll.response': {
-          'answers': [answerId]
-        },
+        'org.matrix.msc3381.poll.response': {'answers': next.toList()},
       });
+      room.setPollVote(poll.eventId, myUserId!, next.toList(), id);
+      notifyListeners();
       return true;
     } catch (_) {
-      if (prev == null) {
-        myPollVotes.remove(poll.eventId);
-      } else {
-        myPollVotes[poll.eventId] = prev;
-      }
+      room.setPollVote(poll.eventId, myUserId!, before, 'local-${MatrixApi.txnId()}');
       notifyListeners();
       return false;
     }
@@ -942,6 +993,20 @@ class AppStore extends ChangeNotifier {
         }
         final m = room.findMsg(target);
         if (m != null && !m.deleted) m.failed = _remoteFailed[target] == true;
+      }
+      return null;
+    }
+    // vote à un sondage (WhatsApp, Matrix) : coché par quelqu'un, remplace son vote précédent
+    if ((type == 'org.matrix.msc3381.poll.response' || type == 'm.poll.response') && content is Map) {
+      final rel = content['m.relates_to'];
+      final resp = content['org.matrix.msc3381.poll.response'] ?? content['m.selections'] ?? content['m.poll.response'];
+      final raw = resp is Map ? resp['answers'] : resp;
+      if (rel is Map && raw is List && ev['unsigned']?['redacted_because'] == null) {
+        final target = _str(rel['event_id']) ?? '';
+        final sender = _str(ev['sender']) ?? '';
+        if (target.isNotEmpty && sender.isNotEmpty) {
+          room.setPollVote(target, sender, [for (final a in raw) '$a'], _str(ev['event_id']) ?? 'poll-${MatrixApi.txnId()}');
+        }
       }
       return null;
     }

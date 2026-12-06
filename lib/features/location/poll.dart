@@ -90,7 +90,8 @@ class _PollEditorState extends State<_PollEditor> {
                 ),
                 onChanged: (v) {
                   // le dernier choix rempli : une ligne de plus apparaît (comme WhatsApp)
-                  if (i == _a.length - 1 && v.trim().isNotEmpty && _a.length < 12) _a.add(TextEditingController());
+                  if (i == _a.length - 1 && v.trim().isNotEmpty && _a.length < (native ? 12 : 10))
+                    _a.add(TextEditingController());
                   setState(() {});
                 },
               ),
@@ -107,7 +108,7 @@ class _PollEditorState extends State<_PollEditor> {
             child: Text(
               native
                   ? 'Envoyé comme un vrai sondage ${widget.network.label}.'
-                  : '${widget.network.label} n\'a pas de sondages : il part en message numéroté, on répond par le numéro.',
+                  : '${widget.network.label} n\'a pas de sondages : il part en message numéroté ; dans Messagerie on coche, ailleurs on réagit 1️⃣ 2️⃣…',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -117,15 +118,23 @@ class _PollEditorState extends State<_PollEditor> {
   }
 }
 
-/// Choix d'un sondage reçu : toucher = voter (WhatsApp, Matrix).
+/// Sondage dans la conversation, façon WhatsApp : on coche un choix (pas de message envoyé),
+/// le nombre de votes et une barre s'affichent ; recocher retire le vote.
+/// Vrai sondage (WhatsApp, Matrix) : vote du réseau. Sondage en texte (Messenger…) : réaction 1️⃣ 2️⃣….
 class PollChoices extends StatelessWidget {
   final Msg msg;
   final Color fg;
   const PollChoices({super.key, required this.msg, required this.fg});
 
+  static bool isPoll(Msg m) => m.preview?['pollA'] != null || (!m.deleted && AppStore.textPoll(m.body) != null);
+
+  /// (identifiant, texte) de chaque choix.
   static List<(String, String)> choicesOf(Msg m) {
     final raw = m.preview?['pollA'];
-    if (raw == null) return const [];
+    if (raw == null) {
+      final t = AppStore.textPoll(m.body);
+      return t == null ? const [] : [for (var i = 0; i < t.$2.length; i++) ('${i + 1}', t.$2[i])];
+    }
     try {
       return [
         for (final c in jsonDecode(raw) as List)
@@ -138,47 +147,116 @@ class PollChoices extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final q = msg.preview?['pollQ'] ?? '';
-    final mine = store.myPollVotes[msg.eventId];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.poll_outlined, color: fg, size: 20),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                q.isEmpty ? 'Sondage' : q,
-                style: TextStyle(color: fg, fontSize: 15.5, fontWeight: FontWeight.w600),
+    final native = msg.preview?['pollA'] != null;
+    final q = native ? (msg.preview?['pollQ'] ?? '') : (AppStore.textPoll(msg.body)?.$1 ?? '');
+    final multiple = native && int.tryParse(msg.preview?['pollMax'] ?? '') != null;
+    final room = store.rooms[msg.roomId];
+    final choices = choicesOf(msg);
+    // qui a coché quoi
+    final votes = <String, Set<String>>{};
+    if (room != null) {
+      if (native) {
+        votes.addAll(room.pollVotes(msg.eventId));
+      } else {
+        final r = room.reactionsFor(msg.eventId);
+        for (var i = 0; i < choices.length; i++) {
+          votes['${i + 1}'] = (r[AppStore.keycaps[i]]?.keys ?? const <String>[]).toSet();
+        }
+      }
+    }
+    final mine = store.myPollChoices(msg);
+    final voters = votes.values.expand((v) => v).toSet().length;
+    final top = votes.values.fold<int>(0, (m, v) => v.length > m ? v.length : m);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 320),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.poll_outlined, color: fg, size: 20),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  q.isEmpty ? 'Sondage' : q,
+                  style: TextStyle(color: fg, fontSize: 15.5, fontWeight: FontWeight.w600),
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        for (final (id, text) in choicesOf(msg))
+            ],
+          ),
           Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: fg,
-                side: BorderSide(color: fg.withValues(alpha: mine == id ? 0.9 : 0.4)),
-                alignment: Alignment.centerLeft,
-                visualDensity: VisualDensity.compact,
-              ),
-              onPressed: msg.eventId.startsWith('local-')
-                  ? null
-                  : () async {
-                      final ok = await store.votePoll(msg, id);
-                      if (context.mounted) toast(context, ok ? 'Vote envoyé : $text' : 'Vote non envoyé (connexion ?)');
-                    },
-              icon: Icon(mine == id ? Icons.check_circle_rounded : Icons.radio_button_unchecked, size: 18),
-              label: Text(text, textAlign: TextAlign.left),
+            padding: const EdgeInsets.only(top: 2, bottom: 4),
+            child: Text(
+              multiple ? 'Plusieurs choix possibles' : 'Un seul choix',
+              style: TextStyle(color: fg.withValues(alpha: 0.7), fontSize: 12),
             ),
           ),
-      ],
+          for (final (id, text) in choices)
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: msg.eventId.startsWith('local-')
+                  ? null
+                  : () async {
+                      final ok = await store.votePoll(msg, id, multiple: multiple);
+                      if (!ok && context.mounted) toast(context, 'Vote non envoyé (connexion ?)');
+                    },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      mine.contains(id)
+                          ? (multiple ? Icons.check_box_rounded : Icons.check_circle_rounded)
+                          : (multiple ? Icons.check_box_outline_blank_rounded : Icons.radio_button_unchecked),
+                      size: 22,
+                      color: fg,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(text, style: TextStyle(color: fg, fontSize: 15)),
+                              ),
+                              if ((votes[id]?.length ?? 0) > 0)
+                                Text(
+                                  '${votes[id]!.length}',
+                                  style: TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w600),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(
+                              value: top == 0 ? 0 : (votes[id]?.length ?? 0) / top,
+                              minHeight: 5,
+                              color: fg,
+                              backgroundColor: fg.withValues(alpha: 0.18),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (voters > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '$voters vote${voters > 1 ? 's' : ''}',
+                style: TextStyle(color: fg.withValues(alpha: 0.7), fontSize: 12),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

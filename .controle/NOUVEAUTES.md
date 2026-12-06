@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.80
+- Sondages : on vote en cochant une case, sans envoyer de message ; nombre de votes et barre pour chaque choix, recocher retire le vote.
+- Messenger, Instagram… (pas de vrais sondages) : le sondage se coche aussi dans Messagerie, les autres votent avec 1️⃣ 2️⃣….
 ## 2.9.79
 - Sélectionne plusieurs messages (appui long → Sélectionner plusieurs) pour les copier, transférer, marquer importants ou supprimer d'un coup.
 - « + » → Position et « + » → Sondage ; les positions et sondages reçus se touchent (carte, vote).

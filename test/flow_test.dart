@@ -658,8 +658,24 @@ void main() {
     await until(() => hs.sent.any((m) => '${m['_path']}'.contains('poll.start') &&
         (m['org.matrix.msc3381.poll.start']['answers'] as List).length == 2), 'vrai sondage WhatsApp');
     await s.sendPoll(fb, 'Pizza ou sushi ?', ['Pizza', 'Sushi']);
-    await until(() => hs.sent.any((m) => m['body'] == '📊 Sondage : Pizza ou sushi ?\n1. Pizza\n2. Sushi\n(réponds avec le numéro)'),
+    await until(() => hs.sent.any((m) => m['body'] == '📊 Sondage : Pizza ou sushi ?\n1. Pizza\n2. Sushi\n${AppStore.textPollHint}'),
         'texte numéroté sur Messenger');
+    final parsed = AppStore.textPoll('📊 Sondage : Pizza ou sushi ?\n1. Pizza\n2. Sushi\n${AppStore.textPollHint}')!;
+    expect(parsed.$1, 'Pizza ou sushi ?');
+    expect(parsed.$2, ['Pizza', 'Sushi']);
+    // sondage en texte : cocher = réaction 2️⃣ (aucun message), cocher l'autre remplace, recocher retire
+    final tp = Msg(eventId: r'$tp', roomId: '!fb1:test.local', sender: s.myUserId!, ts: 1, msgtype: 'm.text', mine: true,
+        body: '📊 Sondage : Pizza ou sushi ?\n1. Pizza\n2. Sushi\n${AppStore.textPollHint}');
+    fb.timeline.add(tp);
+    final textsBefore = hs.sent.where((m) => m['msgtype'] == 'm.text').length;
+    await s.votePoll(tp, '2');
+    expect(s.myPollChoices(tp), {'2'});
+    await until(() => hs.sent.any((m) => m['m.relates_to']?['key'] == '2️⃣'), 'réaction 2️⃣');
+    await s.votePoll(tp, '1');
+    expect(s.myPollChoices(tp), {'1'});
+    await s.votePoll(tp, '1');
+    expect(s.myPollChoices(tp), isEmpty);
+    expect(hs.sent.where((m) => m['msgtype'] == 'm.text').length, textsBefore, reason: 'voter n\'écrit aucun message');
     expect(() => s.sendPoll(wa, 'Seul choix ?', ['Oui']), throwsArgumentError);
     // reçus : position touchable (carte), sondage avec ses choix, vote envoyé
     hs.pushEvent('!wa1:test.local', {
@@ -692,7 +708,35 @@ void main() {
     expect(await s.votePoll(poll, 'b'), true);
     await until(() => hs.sent.any((m) => '${m['_path']}'.contains('poll.response') &&
         m['m.relates_to']['event_id'] == r'$poll1' && (m['org.matrix.msc3381.poll.response']['answers'] as List).first == 'b'), 'vote');
-    expect(s.myPollVotes[r'$poll1'], 'b');
+    expect(s.myPollChoices(poll), {'b'});
+    // vote d'une autre personne reçu, puis changé : compté une seule fois, sur son dernier choix
+    hs.pushEvent('!wa1:test.local', {
+      'type': 'org.matrix.msc3381.poll.response',
+      'event_id': r'$v1',
+      'sender': loicWa,
+      'origin_server_ts': DateTime.now().millisecondsSinceEpoch,
+      'content': {
+        'm.relates_to': {'rel_type': 'm.reference', 'event_id': r'$poll1'},
+        'org.matrix.msc3381.poll.response': {'answers': ['a']},
+      },
+    });
+    await until(() => wa.pollVotes(r'$poll1')['a']?.contains(loicWa) ?? false, 'vote de Loïc');
+    hs.pushEvent('!wa1:test.local', {
+      'type': 'org.matrix.msc3381.poll.response',
+      'event_id': r'$v2',
+      'sender': loicWa,
+      'origin_server_ts': DateTime.now().millisecondsSinceEpoch,
+      'content': {
+        'm.relates_to': {'rel_type': 'm.reference', 'event_id': r'$poll1'},
+        'org.matrix.msc3381.poll.response': {'answers': ['b']},
+      },
+    });
+    await until(() => wa.pollVotes(r'$poll1')['b']?.length == 2, 'Loïc change pour Dimanche');
+    expect(wa.pollVotes(r'$poll1')['a'] ?? {}, isEmpty);
+    expect(wa.reactionsFor(r'$poll1'), isEmpty, reason: 'les votes ne s\'affichent pas comme des réactions');
+    // recocher le même choix retire mon vote
+    await s.votePoll(poll, 'b');
+    expect(s.myPollChoices(poll), isEmpty);
     expect(AppStore.geoOf({'geo_uri': 'geo:abc'}), null);
     expect(AppStore.geoOf({'org.matrix.msc3488.location': {'uri': 'geo:1.5,-2.25'}}), '1.5,-2.25');
   });
