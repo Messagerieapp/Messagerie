@@ -7,6 +7,7 @@ import 'package:messagerie/core/store.dart';
 import 'package:messagerie/core/settings.dart';
 import 'package:messagerie/features/chat/conversation_media.dart';
 import 'package:messagerie/features/contacts/received_contact.dart';
+import 'package:messagerie/features/media/open_file.dart';
 import 'package:messagerie/features/media/pdf_page.dart';
 import 'package:messagerie/features/contacts/share_contact.dart';
 import 'package:messagerie/features/share/share_in.dart';
@@ -606,6 +607,44 @@ void main() {
 
     expect(s.directWith(loicWa)?.key, loic.key, reason: 'Loïc écrit dans un groupe : on retrouve sa conversation');
     expect(s.directWith('@whatsapp_inconnu:test.local'), isNull);
+  });
+
+  test('groupe : « Lu par » chaque personne avec l\'heure, et qui n\'a pas encore lu', () async {
+    hs.push('!grp:test.local', FakeMatrix.me, 'Je ramène le ballon', eventId: r'$ballon', unread: 0);
+    final g = s.rooms['!grp:test.local']!;
+    await until(() => g.findMsg(r'$ballon') != null, 'mon message');
+    final m = g.findMsg(r'$ballon')!;
+    hs.pushReceipt('!grp:test.local', r'$ballon', jason, 1000);
+    hs.pushReceipt('!grp:test.local', r'$ballon', julie, 900);
+    hs.pushReceipt('!grp:test.local', r'$ballon', '@whatsappbot:test.local', 800);
+    await until(() => s.readersOf(m).length == 2, 'Jason et Julie');
+    expect(s.readersOf(m).map((x) => x.$1), ['Julie', 'Jason'], reason: 'dans l\'ordre de lecture, sans le robot');
+    expect(s.readersOf(m).first.$2, 900);
+    expect(s.notReadYet(m), ['Donovan']);
+  });
+
+  test('non lus par puce de l\'accueil : Tout, étiquette, réseau', () async {
+    final all = s.unreadForChip(tag: 'all');
+    expect(all, greaterThan(0));
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    await s.setTags(loic.key, {'famille'});
+    expect(s.unreadForChip(tag: 'famille'), AppStore.unreadSum([s.contactByKey(loic.key)!]));
+    expect(s.unreadForChip(network: Network.instagram), 0);
+    expect(s.unreadForChip(network: Network.messenger), greaterThan(0));
+  });
+
+  test('tous les formats de fichier : bon type à l\'envoi, ouverture dans l\'appli ou ailleurs', () {
+    expect(mimeForName('Compte rendu.DOCX'), contains('wordprocessingml'));
+    expect(mimeForName('photo.HEIC'), 'image/heic');
+    expect(mimeForName('inconnu.xyz', 'application/x-truc'), 'application/x-truc');
+    expect(mimeForName('inconnu.xyz'), 'application/octet-stream');
+    expect(openKind('a.pdf', null), 'pdf');
+    expect(openKind('a.png', null), 'image');
+    expect(openKind('notes.txt', null), 'text');
+    expect(openKind('data.csv', null), 'text');
+    expect(openKind('tableur.xlsx', null), 'other', reason: 'Excel : ouvert avec une autre appli');
+    expect(openKind('fiche.vcf', null), 'other');
+    expect(openKind('film.mkv', null), 'other');
   });
 
   test('bloqué : jamais notifié par le service', () async {

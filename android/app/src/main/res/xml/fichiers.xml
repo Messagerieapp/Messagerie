@@ -2,4 +2,5 @@
 <!-- Fichiers que Messagerie peut prêter à une autre appli : seulement ses copies temporaires -->
 <paths>
     <cache-path name="pdf" path="pdf/" />
+    <cache-path name="fichiers" path="fichiers/" />
 </paths>

@@ -90,10 +90,16 @@ class _PdfPageState extends State<PdfPage> {
               icon: Icon(android ? Icons.ios_share_rounded : Icons.open_in_new_rounded),
               onPressed: _share,
             ),
-            IconButton(
+            PopupMenuButton<String>(
               tooltip: 'Enregistrer',
               icon: const Icon(Icons.download_rounded),
-              onPressed: () => saveMedia(context, widget.mxc, _fileName),
+              onSelected: (v) => v == 'as'
+                  ? saveAs(context, widget.mxc, _fileName, 'application/pdf')
+                  : saveMedia(context, widget.mxc, _fileName),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'save', child: Text('Enregistrer (Téléchargements / Messagerie)')),
+                PopupMenuItem(value: 'as', child: Text('Enregistrer sous… (choisir le dossier)')),
+              ],
             ),
           ],
         ],

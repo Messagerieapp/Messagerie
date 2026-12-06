@@ -151,6 +151,31 @@ class MainActivity : FlutterActivity() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     result.success(true)
                 }
+                // « Ouvrir l'emplacement » : l'appli Fichiers (Téléchargements), sinon le gestionnaire de fichiers
+                "openFolder" -> {
+                    val ok = try {
+                        startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+                    } catch (_: Exception) {
+                        val i = packageManager.getLaunchIntentForPackage("com.google.android.documentsui")
+                            ?: packageManager.getLaunchIntentForPackage("com.android.documentsui")
+                        if (i != null) { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } else false
+                    }
+                    result.success(ok)
+                }
+                // « Ouvrir avec… » : Word, Excel, lecteur vidéo, archives… (copie dans le cache, lecture seule)
+                "openFile" -> {
+                    try {
+                        val f = java.io.File(call.argument<String>("path") ?: "")
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fichiers", f)
+                        val view = Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, call.argument<String>("mime") ?: "*/*")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(Intent.createChooser(view, "Ouvrir avec").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("openFile", e.message, null)
+                    }
+                }
                 // PDF (ou autre fichier) vers une autre appli : copie dans le cache, lien temporaire en lecture
                 "shareFile" -> {
                     try {

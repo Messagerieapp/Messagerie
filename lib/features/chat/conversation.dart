@@ -11,6 +11,7 @@ import '../common/widgets.dart';
 import '../contacts/contact_page.dart';
 import '../contacts/reach.dart';
 import '../desktop/desktop.dart';
+import '../media/open_file.dart';
 import 'composer.dart';
 import 'message_actions.dart';
 import 'message_bubble.dart';
@@ -260,14 +261,6 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   /// Résumé d'un groupe : les derniers messages partent, en un toucher, dans l'appli Claude.
   bool _dragging = false;
 
-  static const _mimes = {
-    'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'gif': 'image/gif', 'webp': 'image/webp',
-    'heic': 'image/heic', 'bmp': 'image/bmp', 'pdf': 'application/pdf', 'mp4': 'video/mp4', 'mov': 'video/quicktime',
-    'mp3': 'audio/mpeg', 'm4a': 'audio/mp4', 'ogg': 'audio/ogg', 'txt': 'text/plain', 'zip': 'application/zip',
-    'doc': 'application/msword', 'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'xls': 'application/vnd.ms-excel', 'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'csv': 'text/csv',
-  };
 
   Future<void> _sendDropped(List<DropItem> files, RoomInfo room) async {
     final replyTo = _replyTo?.eventId;
@@ -279,7 +272,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         final bytes = await f.readAsBytes();
         if (bytes.isEmpty) continue;
         final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
-        final String mime = _mimes[ext] ?? f.mimeType ?? 'application/octet-stream';
+        final String mime = mimeForName(name, f.mimeType);
         if (mime.startsWith('image/') && mime != 'image/heic') {
           await store.sendImage(room, bytes, mime, name, replyTo: replyTo);
         } else {
@@ -345,7 +338,12 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         if (timeline.isNotEmpty && timeline.last.mine && !timeline.last.pending && !timeline.last.failed) {
           lastMine = timeline.last;
           final r = store.rooms[lastMine.roomId];
-          if (r != null && r.othersReadMsgTs >= lastMine.ts) {
+          final readers = r != null && store.isGroup(r) ? store.readersOf(lastMine) : const <(String, int)>[];
+          if (readers.isNotEmpty) {
+            // groupe : qui l'a lu (prénoms), comme WhatsApp / Messenger
+            final names = readers.map((x) => x.$1.split(' ').first).toList();
+            lastStatus = 'Lu par ${names.take(3).join(', ')}${names.length > 3 ? ' +${names.length - 3}' : ''}';
+          } else if (r != null && r.othersReadMsgTs >= lastMine.ts) {
             lastStatus = 'Lu${r.othersReadAt > 0 ? ' · ${formatTime(r.othersReadAt)}' : ''}';
           } else {
             lastStatus = 'Envoyé';

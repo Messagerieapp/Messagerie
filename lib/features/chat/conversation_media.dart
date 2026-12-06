@@ -5,6 +5,7 @@ import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import '../media/images.dart';
+import '../media/open_file.dart';
 import '../media/pdf_page.dart';
 import '../media/save.dart';
 import 'link_preview.dart';
@@ -122,8 +123,7 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
                             return GestureDetector(
                               onTap: () {
                                 if (video) {
-                                  if (kIsWeb) return toast(context, 'Vidéo à ouvrir depuis l\'appli téléphone ou PC');
-                                  saveMedia(context, m.mxc!, _name(m).contains('.') ? _name(m) : 'video-${m.ts}.mp4');
+                                  openFileMsg(context, m);
                                   return;
                                 }
                                 // galerie dans l'ordre de la conversation (glisser = photo suivante)
@@ -183,13 +183,8 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
                           title: Text(_name(m), maxLines: 1, overflow: TextOverflow.ellipsis),
                           subtitle: Text([formatDay(m.ts), if (m.caption != null) m.caption!].join(' · '),
                               maxLines: 1, overflow: TextOverflow.ellipsis),
-                          trailing: isPdf(m) ? const Icon(Icons.visibility_outlined) : kIsWeb ? null : const Icon(Icons.download_rounded),
-                          onTap: isPdf(m)
-                              ? () => Navigator.of(context)
-                                  .push(MaterialPageRoute(builder: (_) => PdfPage(mxc: m.mxc!, name: _name(m))))
-                              : kIsWeb
-                                  ? null
-                                  : () => saveMedia(context, m.mxc!, _name(m)),
+                          trailing: Icon(isPdf(m) ? Icons.visibility_outlined : Icons.open_in_new_rounded),
+                          onTap: () => openFileMsg(context, m),
                         );
                       },
                     ),

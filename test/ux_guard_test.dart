@@ -101,7 +101,7 @@ void main() {
   });
 
   test('PDF reçu : ouvert dans l\'appli, partage Android par un fournisseur de fichiers limité au cache', () {
-    expect(src('lib/features/chat/message_bubble.dart'), contains('PdfPage('));
+    expect(src('lib/features/media/open_file.dart'), contains('PdfPage('));
     final m = src('android/app/src/main/AndroidManifest.xml');
     expect(m, contains('androidx.core.content.FileProvider'));
     expect(m, contains('android:exported="false"'));
@@ -114,5 +114,18 @@ void main() {
     expect(d, contains("onTap: phones.isEmpty ? null : () => startChat("));
     expect(d, contains('Ouverture de la conversation'));
     expect(d, contains('Essayer par'));
+  });
+
+  test('Fichiers : tous les formats ouverts (appli ou « Ouvrir avec… »), Enregistrer sous…, Ouvrir l\'emplacement', () {
+    final o = src('lib/features/media/open_file.dart');
+    expect(o, contains('Enregistrer sous…'));
+    expect(o, contains("'openFile'"));
+    final b = src('lib/features/chat/message_bubble.dart');
+    expect(b, contains('openFileMsg(context, msg)'));
+    expect(src('lib/features/media/save.dart'), contains("Ouvrir l\\'emplacement"));
+    final k = src('android/app/src/main/kotlin/fr/louis/messagerie/MainActivity.kt');
+    expect(k, contains('"openFile"'));
+    expect(k, contains('"openFolder"'));
+    expect(src('android/app/src/main/res/xml/fichiers.xml'), contains('fichiers/'));
   });
 }

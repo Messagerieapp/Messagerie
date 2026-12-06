@@ -34,6 +34,9 @@ ou un autre test ; ne pas le revérifier à la main.
 - Appui long sur un message : Important (étoile dans la bulle, onglet Importants de la fiche), Épingler en haut (bandeau : toucher = y aller, ✕ = retirer), Répondre en privé (groupe → conversation directe) ; le menu défile sur petit écran `[garde]` (flow_test « message important »).
 - PDF reçu : toucher = visionneuse dans l'appli (téléphone, PC, web), pincer pour zoomer, « 3 / 12 » en bas ; Partager (téléphone) / Ouvrir avec… (PC) et Enregistrer en haut ; PDF illisible = message clair, pas d'écran vide `[garde]` (flow_test « PDF reçu », ux_guard « PDF reçu »).
 - Contacts (icône en haut de l'accueil) : toucher un contact du téléphone = « Écrire à… » (avant : ouvrait les étiquettes, Louis ne pouvait pas démarrer de conversation) ; conversation existante proposée d'abord ; « Ouverture… » visible pendant que la passerelle crée la conversation ; échec = raison + « Essayer par SMS/WhatsApp » `[garde]` (ux_guard « Contacts », flow_test « écrire à un numéro »).
+- « Lu par » : groupe = prénoms sous mon dernier message, appui long → Lu par… (lu avec l'heure, pas encore lu), jamais les robots ; « écrit… » aussi dans la liste de l'accueil `[garde]` (flow_test « Lu par »).
+- Puces de l'accueil (Tout, étiquettes, réseaux) : pastille avec le nombre de messages non lus `[garde]` (flow_test « non lus par puce »).
+- Fichiers : toucher = PDF/images/textes dans l'appli, sinon « Ouvrir avec… » / Partager / Enregistrer / Enregistrer sous… (choix du dossier) ; après enregistrement « Ouvrir l'emplacement » ; vidéos = lecteur du téléphone/PC ; bon type à l'envoi pour tous les formats courants `[garde]` (flow_test « tous les formats », ux_guard « Fichiers »).
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.

@@ -580,6 +580,7 @@ class _HomePageState extends State<HomePage> {
                         ] else
                           _chip(
                             label: 'Tout',
+                            count: store.unreadForChip(tag: 'all'),
                             selected: _filter == null && _tag == null,
                             onTap: () => setState(() {
                               _filter = null;
@@ -590,6 +591,7 @@ class _HomePageState extends State<HomePage> {
                         _chip(
                           label: tagName(id),
                           icon: tagIcon(id),
+                          count: store.unreadForChip(tag: id),
                           selected: _tag == id,
                           onTap: () => setState(() => _tag = _tag == id ? null : id),
                         ),
@@ -597,6 +599,7 @@ class _HomePageState extends State<HomePage> {
                     _chip(
                       label: n.label,
                       dot: n.color,
+                      count: store.unreadForChip(network: n),
                       selected: _filter == n,
                       onTap: () => setState(() => _filter = _filter == n ? null : n),
                     ),
@@ -704,7 +707,9 @@ class _HomePageState extends State<HomePage> {
     required VoidCallback onTap,
     Color? dot,
     IconData? icon,
+    int count = 0,
   }) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.all(4),
       child: GestureDetector(
@@ -717,7 +722,21 @@ class _HomePageState extends State<HomePage> {
               ? Icon(icon, size: 18, color: Colors.amber)
               : null,
           showCheckmark: false,
-          label: Text(label),
+          // nombre de messages non lus de la puce, en pastille
+          label: count <= 0
+              ? Text(label)
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(label),
+                  const SizedBox(width: 6),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 18),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(9)),
+                    child: Text(count > 99 ? '99+' : '$count',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: scheme.onPrimary, fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
           selected: selected,
           onSelected: (_) => onTap(),
         ),
@@ -940,7 +959,17 @@ class ContactTile extends StatelessWidget {
             ),
         ],
       ),
-      subtitle: draft.isNotEmpty
+      subtitle: store.typingIn(contact).isNotEmpty
+          // « écrit… » en direct dans la liste, comme WhatsApp
+          ? Text(
+              store.typingIn(contact).length == 1 && !contact.rooms.any(store.isGroup)
+                  ? 'écrit…'
+                  : '${store.typingIn(contact).map((n) => n.split(' ').first).join(', ')} écrit…',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Theme.of(context).colorScheme.primary, fontStyle: FontStyle.italic),
+            )
+          : draft.isNotEmpty
           ? Text.rich(
               TextSpan(children: [
                 const TextSpan(text: 'Brouillon : ', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600)),

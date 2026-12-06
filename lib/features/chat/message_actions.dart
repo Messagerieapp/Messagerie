@@ -9,7 +9,7 @@ import '../contacts/add_identity.dart';
 import '../share/share_in.dart';
 import 'conversation.dart';
 
-enum MessageAction { reply, private, edit, forward, star, pin, resend, copy, delete }
+enum MessageAction { reply, private, edit, forward, star, pin, info, resend, copy, delete }
 
 /// Appui long sur un message, façon iMessage : réactions rapides en haut, actions en dessous.
 Future<void> showMessageActions(
@@ -50,6 +50,8 @@ Future<void> showMessageActions(
       final on = !store.isStarred(msg.eventId);
       await store.toggleStar(msg);
       if (context.mounted) toast(context, on ? 'Ajouté aux messages importants ⭐' : 'Retiré des messages importants');
+    case MessageAction.info:
+      await showReadInfo(context, msg);
     case MessageAction.pin:
       if (contact != null) await store.setPinnedMsg(contact.key, store.isPinnedMsg(contact, msg) ? null : msg);
     case MessageAction.forward:
@@ -198,6 +200,8 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                           ),
                         if (!msg.deleted && !msg.pending && msg.msgtype != 'm.notice')
                           _item(context, Icons.shortcut_rounded, 'Transférer', MessageAction.forward),
+                        if (msg.mine && !msg.pending && !msg.deleted)
+                          _item(context, Icons.done_all_rounded, 'Lu par…', MessageAction.info),
                         if (!msg.deleted && !msg.pending) _item(context, Icons.forward_outlined, 'Renvoyer via…', MessageAction.resend),
                         if (msg.msgtype == 'm.text' && !msg.deleted) _item(context, Icons.copy_rounded, 'Copier', MessageAction.copy),
                         if (msg.mine && canReact)
@@ -293,4 +297,63 @@ Future<void> _resendTo(BuildContext context, Msg msg, RoomInfo r) async {
     await store.resend(msg, r);
   }
   if (context.mounted) toast(context, 'Renvoyé via $net');
+}
+
+/// « Lu par… » : qui a lu mon message et à quelle heure ; dans un groupe, aussi qui ne l'a pas encore lu.
+Future<void> showReadInfo(BuildContext context, Msg msg) {
+  final room = store.rooms[msg.roomId];
+  final group = room != null && store.isGroup(room);
+  final readers = store.readersOf(msg);
+  final oneToOne = !group && room != null && room.othersReadMsgTs >= msg.ts;
+  final waiting = group ? store.notReadYet(msg) : const <String>[];
+  final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+  String when(int ts) => '${formatDay(ts)} ${formatTime(ts)}';
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (ctx) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.7),
+        child: ListView(shrinkWrap: true, children: [
+          ListTile(
+            leading: const Icon(Icons.done_rounded),
+            title: const Text('Envoyé'),
+            trailing: Text(when(msg.ts), style: TextStyle(color: muted)),
+          ),
+          if (!group)
+            ListTile(
+              leading: Icon(Icons.done_all_rounded, color: oneToOne ? Theme.of(ctx).colorScheme.primary : muted),
+              title: Text(oneToOne ? 'Lu' : 'Pas encore lu'),
+              trailing: oneToOne && room.othersReadAt > 0 ? Text(when(room.othersReadAt), style: TextStyle(color: muted)) : null,
+            ),
+          if (group) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+              child: Text('LU PAR (${readers.length})', style: TextStyle(fontSize: 12, color: muted, letterSpacing: 0.5)),
+            ),
+            for (final (name, at) in readers)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.done_all_rounded, color: Theme.of(ctx).colorScheme.primary),
+                title: Text(name),
+                trailing: Text(when(at), style: TextStyle(color: muted)),
+              ),
+            if (waiting.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                child: Text('PAS ENCORE LU (${waiting.length})', style: TextStyle(fontSize: 12, color: muted, letterSpacing: 0.5)),
+              ),
+              for (final name in waiting) ListTile(dense: true, leading: const Icon(Icons.schedule_rounded), title: Text(name)),
+            ],
+          ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            child: Text('Selon ce que le réseau transmet : les SMS et les personnes qui ont désactivé les confirmations de lecture ne le disent pas.',
+                style: TextStyle(fontSize: 12, color: muted)),
+          ),
+        ]),
+      ),
+    ),
+  );
 }

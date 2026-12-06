@@ -192,6 +192,8 @@ class RoomInfo {
   /// heure du dernier message que j'ai lu (ici ou sur le réseau d'origine) : rien avant ne notifie
   int myReadMsgTs = 0;
   int othersReadAt = 0;
+  /// Lu par chaque personne (groupes) : identifiant -> [heure du dernier message lu, heure de lecture]
+  final Map<String, List<int>> readBy = {};
   /// Qui écrit en ce moment (pas gardé sur le téléphone) et depuis quand on le sait
   List<String> typing = const [];
   int typingAt = 0;
@@ -247,6 +249,7 @@ class RoomInfo {
         if (myReadMsgTs > 0) 'mr': myReadMsgTs,
         if (othersReadMsgTs > 0) 'or': othersReadMsgTs,
         if (othersReadAt > 0) 'oa': othersReadAt,
+        if (readBy.isNotEmpty) 'rb': readBy,
         if (prevBatch != null && !cropped) 'pb': prevBatch,
         if (!hasMoreHistory && !cropped) 'nm': 1,
         'tl': kept.reversed.take(60).toList().reversed.map((m) => m.toJson()).toList(),
@@ -271,6 +274,9 @@ class RoomInfo {
       ..othersReadAt = j['oa'] ?? 0
       ..hasMoreHistory = j['nm'] != 1
       ..prevBatch = j['pb'];
+    (j['rb'] as Map? ?? const {}).forEach((k, v) {
+      if (k is String && v is List && v.length == 2 && v[0] is int && v[1] is int) r.readBy[k] = [v[0] as int, v[1] as int];
+    });
     r.displayNames.addAll(Map<String, String>.from(j['dn'] ?? const {}));
     r.memberAvatars.addAll(Map<String, String>.from(j['ma'] ?? const {}));
     r.knownMembers.addAll(List<String>.from(j['km'] ?? const []));

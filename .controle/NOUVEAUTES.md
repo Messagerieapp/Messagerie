@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.78
+- Groupes : « Lu par » sous ton message et appui long → Lu par… (qui l'a lu, à quelle heure, qui pas encore) ; « écrit… » aussi dans la liste.
+- Nombre de messages non lus sur chaque étiquette et chaque réseau de l'accueil.
+- Tous les fichiers s'ouvrent : PDF, images et textes dans l'appli, le reste avec l'appli de ton choix ; « Enregistrer sous… » et « Ouvrir l'emplacement ».
 ## 2.9.77
 - Contacts : toucher un contact ouvre « Écrire à… » (conversation existante, WhatsApp ou SMS), avec une attente visible et un message clair si ça échoue.
 ## 2.9.76

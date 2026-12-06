@@ -507,6 +507,11 @@ class AppStore extends ChangeNotifier {
         final msg = room.findMsg('$eventId');
         if (msg == null) return;
         final at = info is Map && info['ts'] is int ? info['ts'] as int : msg.ts;
+        // qui a lu jusqu'où (pour « Lu par » dans les groupes) ; pas les robots des passerelles
+        if (user is String && !_isBot(user.split(':').first)) {
+          final prev = room.readBy[user];
+          if (prev == null || msg.ts >= prev[0]) room.readBy[user] = [msg.ts, at];
+        }
         if (msg.ts >= room.othersReadMsgTs) {
           room.othersReadMsgTs = msg.ts;
           room.othersReadAt = at;
@@ -1924,6 +1929,49 @@ class AppStore extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// Messages non lus d'une liste de conversations (une marquée « non lue » compte pour 1).
+  static int unreadSum(Iterable<Contact> cs) {
+    var n = 0;
+    for (final c in cs) {
+      final u = c.rooms.fold<int>(0, (a, r) => a + r.unread);
+      n += u > 0 ? u : (c.isUnread ? 1 : 0);
+    }
+    return n;
+  }
+
+  /// Non lus par puce de l'accueil : « all » (Tout), une étiquette, ou un réseau.
+  int unreadForChip({String? tag, Network? network}) {
+    var cs = contacts();
+    if (tag == 'all') {
+      cs = cs.where((c) => !hiddenInAll(c)).toList();
+    } else if (tag != null) {
+      cs = cs.where((c) => hasTag(c, tag)).toList();
+    }
+    if (network != null) cs = cs.where((c) => networksOf(c).contains(network)).toList();
+    return unreadSum(cs);
+  }
+
+  /// Qui a lu ce message (nom, heure de lecture), le plus tôt d'abord. Jamais moi ni l'auteur.
+  List<(String, int)> readersOf(Msg m) {
+    final room = rooms[m.roomId];
+    if (room == null) return const [];
+    final out = <(String, int)>[
+      for (final e in room.readBy.entries)
+        if (e.key != myUserId && e.key != m.sender && e.value[0] >= m.ts) (senderName(room, e.key), e.value[1])
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    return out;
+  }
+
+  /// Membres d'un groupe qui n'ont pas encore lu ce message.
+  List<String> notReadYet(Msg m) {
+    final room = rooms[m.roomId];
+    if (room == null) return const [];
+    return [
+      for (final u in groupMembers(room))
+        if (u != m.sender && (room.readBy[u]?[0] ?? -1) < m.ts) senderName(room, u)
+    ];
   }
 
   /// Qui écrit en ce moment dans cette conversation (noms). Oublié après 30 s sans nouvelle.

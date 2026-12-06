@@ -104,6 +104,34 @@ class FakeMatrix {
   /// Saisies en cours (« en train d'écrire ») et envois de l'appli.
   final Map<String, bool> typingSent = {};
 
+  /// Prochaine synchro : accusé de lecture d'une personne sur un message.
+  void pushReceipt(String roomId, String eventId, String user, int ts) {
+    _pending.add({
+      'rooms': {
+        'join': {
+          roomId: {
+            'ephemeral': {
+              'events': [
+                {
+                  'type': 'm.receipt',
+                  'content': {
+                    eventId: {
+                      'm.read': {
+                        user: {'ts': ts}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+          }
+        }
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
   /// Prochaine synchro : qui écrit dans ce salon.
   void pushTyping(String roomId, List<String> userIds) {
     _pending.add({

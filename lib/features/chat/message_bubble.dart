@@ -9,6 +9,7 @@ import '../contacts/reach.dart';
 import '../contacts/received_contact.dart';
 import 'link_preview.dart';
 import '../media/images.dart';
+import '../media/open_file.dart';
 import '../media/pdf_page.dart';
 import '../media/save.dart';
 import '../media/transcribe.dart';
@@ -86,9 +87,8 @@ class MessageBubble extends StatelessWidget {
         loading: false,
         maxWidth: maxW.toDouble() - 60,
         share: false,
-        onTap: kIsWeb
-            ? () => toast(context, 'Vidéo à ouvrir depuis l\'appli téléphone ou PC')
-            : () => saveMedia(context, msg.mxc!, name.contains('.') ? name : 'video-${msg.ts}.mp4'),
+        // toucher : lecteur vidéo du téléphone / du PC (« Ouvrir avec… »), ou téléchargement sur le web
+        onTap: () => openFileMsg(context, msg),
       );
     } else if (isMedia) {
       final group = photoGroup != null && photoGroup!.length > 1 ? photoGroup! : [msg];
@@ -127,12 +127,8 @@ class MessageBubble extends StatelessWidget {
       final name = msg.body.replaceFirst(RegExp(r'^(📎|🎬)\s*'), '');
       final pdf = isPdf(msg);
       content = InkWell(
-        // PDF : ouvert dans l'appli (téléphone, PC et web) ; autres fichiers : enregistrés
-        onTap: pdf
-            ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfPage(mxc: msg.mxc!, name: name)))
-            : kIsWeb
-                ? null
-                : () => saveMedia(context, msg.mxc!, name.contains('.') ? name : '$name.mp4'),
+        // PDF, images, textes : lus dans l'appli ; le reste : « Ouvrir avec… », partager ou enregistrer
+        onTap: () => openFileMsg(context, msg),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(
               pdf
@@ -145,8 +141,8 @@ class MessageBubble extends StatelessWidget {
           Flexible(child: Text(name, style: TextStyle(color: fg, fontSize: 15.5, fontWeight: FontWeight.w500))),
           if (pdf)
             ...[const SizedBox(width: 8), Icon(Icons.visibility_outlined, size: 18, color: fg.withValues(alpha: 0.8))]
-          else if (!kIsWeb)
-            ...[const SizedBox(width: 8), Icon(Icons.download_rounded, size: 18, color: fg.withValues(alpha: 0.8))],
+          else
+            ...[const SizedBox(width: 8), Icon(Icons.open_in_new_rounded, size: 18, color: fg.withValues(alpha: 0.8))],
         ]),
       );
       if (msg.caption != null && msg.msgtype == 'm.file') {

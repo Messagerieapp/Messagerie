@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/app.dart';
@@ -38,7 +40,52 @@ Future<void> saveMedia(BuildContext context, String mxc, String filename) async 
     }
     final f = File('${dir.path}${Platform.pathSeparator}$filename');
     await f.writeAsBytes(bytes);
-    if (context.mounted) toast(context, 'Enregistré dans ${dir.path.split(Platform.pathSeparator).reversed.take(2).toList().reversed.join('/')}');
+    if (context.mounted) {
+      final where = dir.path.split(Platform.pathSeparator).reversed.take(2).toList().reversed.join('/');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Enregistré dans $where'),
+        action: SnackBarAction(label: 'Ouvrir l\'emplacement', onPressed: () => showInFolder(f.path)),
+      ));
+    }
+  } catch (_) {
+    if (context.mounted) toast(context, 'Enregistrement impossible');
+  }
+}
+
+/// « Ouvrir l'emplacement du fichier » : l'explorateur sur le fichier (PC), l'appli Fichiers (téléphone).
+Future<void> showInFolder(String path) async {
+  if (kIsWeb) return;
+  try {
+    if (Platform.isWindows) {
+      await Process.run('explorer.exe', ['/select,', path]);
+    } else if (Platform.isAndroid) {
+      await const MethodChannel('fr.louis.messagerie/snap').invokeMethod('openFolder', {'path': path});
+    } else if (Platform.isMacOS) {
+      await Process.run('open', ['-R', path]);
+    } else {
+      await Process.run('xdg-open', [File(path).parent.path]);
+    }
+  } catch (_) {}
+}
+
+/// « Enregistrer sous… » : on choisit vraiment le dossier (et le nom) ; sur le web, le navigateur demande.
+Future<void> saveAs(BuildContext context, String mxc, String filename, String mime) async {
+  try {
+    final bytes = await store.api!.download(mxc);
+    final uri = await FilePicker.saveFile(
+      dialogTitle: 'Enregistrer sous',
+      fileName: filename,
+      bytes: bytes,
+      mimeType: mime,
+    );
+    if (uri == null || !context.mounted) return; // annulé
+    final local = uri.scheme == 'file' ? uri.toFilePath() : null;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Enregistré${local != null ? ' : ${local.split(Platform.pathSeparator).last}' : ''}'),
+      action: local == null && !(!kIsWeb && Platform.isAndroid)
+          ? null
+          : SnackBarAction(label: 'Ouvrir l\'emplacement', onPressed: () => showInFolder(local ?? uri.toString())),
+    ));
   } catch (_) {
     if (context.mounted) toast(context, 'Enregistrement impossible');
   }
