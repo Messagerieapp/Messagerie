@@ -81,6 +81,10 @@ Clic droit, survol, Entrée / Maj+Entrée, Échap ferme les panneaux, Ctrl+V col
 fermer / réduire / quitter, premier lancement (rien de vide ni de bloquant), reconnexion d'un réseau
 (pas de bruit, pas de doublons), mode sombre lisible.
 
+## Avant de monter la version
+`flutter analyze --no-fatal-infos` doit finir sans **aucun avertissement** (import inutile, variable inutilisée…) :
+la compilation GitHub s'arrête dessus et la version n'arrive jamais (2.9.78 perdue ainsi le 2026-12-06).
+
 ## Quand l'utilisateur signale un nouveau bug
 Le corriger, **puis l'ajouter ici** (une ligne) et, si possible, un garde dans `test/ux_guard_test.dart`
 ou un vrai test (flow_test avec le faux serveur) pour qu'il ne revienne jamais.
