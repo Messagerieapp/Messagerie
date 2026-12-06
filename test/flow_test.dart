@@ -647,6 +647,56 @@ void main() {
     expect(openKind('film.mkv', null), 'other');
   });
 
+  test('position et sondage : vrais sur WhatsApp, lien / texte numéroté ailleurs ; reçus touchables', () async {
+    final wa = s.rooms['!wa1:test.local']!, fb = s.rooms['!fb1:test.local']!;
+    await s.sendLocation(wa, 48.8584, 2.2945);
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.location' && m['geo_uri'] == 'geo:48.858400,2.294500'), 'position WhatsApp');
+    await s.sendLocation(fb, 48.8584, 2.2945);
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.text' && '${m['body']}'.contains('maps.google.com/?q=48.858400,2.294500')),
+        'lien carte sur Messenger');
+    await s.sendPoll(wa, 'Pizza ou sushi ?', ['Pizza', 'Sushi', '']);
+    await until(() => hs.sent.any((m) => '${m['_path']}'.contains('poll.start') &&
+        (m['org.matrix.msc3381.poll.start']['answers'] as List).length == 2), 'vrai sondage WhatsApp');
+    await s.sendPoll(fb, 'Pizza ou sushi ?', ['Pizza', 'Sushi']);
+    await until(() => hs.sent.any((m) => m['body'] == '📊 Sondage : Pizza ou sushi ?\n1. Pizza\n2. Sushi\n(réponds avec le numéro)'),
+        'texte numéroté sur Messenger');
+    expect(() => s.sendPoll(wa, 'Seul choix ?', ['Oui']), throwsArgumentError);
+    // reçus : position touchable (carte), sondage avec ses choix, vote envoyé
+    hs.pushEvent('!wa1:test.local', {
+      'type': 'm.room.message',
+      'event_id': r'$loc1',
+      'sender': loicWa,
+      'origin_server_ts': DateTime.now().millisecondsSinceEpoch,
+      'content': {'msgtype': 'm.location', 'body': 'Location', 'geo_uri': 'geo:43.2965,5.3698;u=12'},
+    });
+    hs.pushEvent('!wa1:test.local', {
+      'type': 'org.matrix.msc3381.poll.start',
+      'event_id': r'$poll1',
+      'sender': loicWa,
+      'origin_server_ts': DateTime.now().millisecondsSinceEpoch,
+      'content': {
+        'org.matrix.msc3381.poll.start': {
+          'question': {'org.matrix.msc1767.text': 'On se voit quand ?'},
+          'answers': [
+            {'id': 'a', 'org.matrix.msc1767.text': 'Samedi'},
+            {'id': 'b', 'org.matrix.msc1767.text': 'Dimanche'}
+          ],
+        },
+      },
+    });
+    await until(() => wa.findMsg(r'$loc1') != null && wa.findMsg(r'$poll1') != null, 'position et sondage reçus');
+    expect(wa.findMsg(r'$loc1')!.preview?['geo'], '43.2965,5.3698');
+    final poll = wa.findMsg(r'$poll1')!;
+    expect(poll.preview?['pollQ'], 'On se voit quand ?');
+    expect(poll.body, contains('Samedi'));
+    expect(await s.votePoll(poll, 'b'), true);
+    await until(() => hs.sent.any((m) => '${m['_path']}'.contains('poll.response') &&
+        m['m.relates_to']['event_id'] == r'$poll1' && (m['org.matrix.msc3381.poll.response']['answers'] as List).first == 'b'), 'vote');
+    expect(s.myPollVotes[r'$poll1'], 'b');
+    expect(AppStore.geoOf({'geo_uri': 'geo:abc'}), null);
+    expect(AppStore.geoOf({'org.matrix.msc3488.location': {'uri': 'geo:1.5,-2.25'}}), '1.5,-2.25');
+  });
+
   test('bloqué : jamais notifié par le service', () async {
     final vendeur = s.contacts().firstWhere((c) => c.name == 'Vendeur Pizza');
     await s.block(vendeur.key);

@@ -7,11 +7,12 @@ import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import '../contacts/received_contact.dart';
+import '../location/location.dart';
+import '../location/poll.dart';
 import 'link_preview.dart';
 import '../media/images.dart';
 import '../media/open_file.dart';
 import '../media/pdf_page.dart';
-import '../media/save.dart';
 import '../media/transcribe.dart';
 import '../media/voice.dart';
 
@@ -80,7 +81,6 @@ class MessageBubble extends StatelessWidget {
       content = LinkPreview(url: link, fg: fg, maxWidth: maxW.toDouble() - 60, alone: true, given: given, caption: rest);
     } else if (isVideoFile) {
       // vidéo reçue (Reel, vidéo WhatsApp…) : vignette façon Messenger ; toucher = l'enregistrer
-      final name = msg.body.replaceFirst(RegExp(r'^(📎|🎬)\s*'), '');
       content = VideoCard(
         url: msg.mxc!,
         info: LinkInfo(msg.mxc!, title: msg.caption, image: msg.thumb, video: true),
@@ -152,6 +152,12 @@ class MessageBubble extends StatelessWidget {
           Text(msg.caption!, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3)),
         ]);
       }
+    } else if (msg.msgtype == 'm.location' && msg.preview?['geo'] != null && !msg.deleted) {
+      // position (WhatsApp, Telegram, Signal…) : toucher ouvre la carte
+      content = LocationChip(geo: msg.preview!['geo']!, fg: fg);
+    } else if (msg.preview?['pollA'] != null && !msg.deleted) {
+      // sondage : la question et les choix, toucher un choix = voter
+      content = PollChoices(msg: msg, fg: fg);
     } else if (msg.pending && msg.isImage) {
       content = Row(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: fg)),

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
@@ -7,7 +6,6 @@ import '../contacts/reach.dart';
 import '../media/images.dart';
 import '../media/open_file.dart';
 import '../media/pdf_page.dart';
-import '../media/save.dart';
 import 'link_preview.dart';
 
 /// Ce qu'une conversation contient : photos et vidéos, liens, fichiers (le plus récent d'abord).

@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.79
+- Sélectionne plusieurs messages (appui long → Sélectionner plusieurs) pour les copier, transférer, marquer importants ou supprimer d'un coup.
+- « + » → Position et « + » → Sondage ; les positions et sondages reçus se touchent (carte, vote).
+- PC : Ctrl+V envoie une capture d'écran ou des fichiers copiés, Échap ferme la sélection ou la recherche.
 ## 2.9.78
 - Groupes : « Lu par » sous ton message et appui long → Lu par… (qui l'a lu, à quelle heure, qui pas encore) ; « écrit… » aussi dans la liste.
 - Nombre de messages non lus sur chaque étiquette et chaque réseau de l'accueil.

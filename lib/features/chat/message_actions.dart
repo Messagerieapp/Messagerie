@@ -9,7 +9,7 @@ import '../contacts/add_identity.dart';
 import '../share/share_in.dart';
 import 'conversation.dart';
 
-enum MessageAction { reply, private, edit, forward, star, pin, info, resend, copy, delete }
+enum MessageAction { reply, private, edit, forward, star, pin, info, resend, copy, select, delete }
 
 /// Appui long sur un message, façon iMessage : réactions rapides en haut, actions en dessous.
 Future<void> showMessageActions(
@@ -20,6 +20,7 @@ Future<void> showMessageActions(
   required VoidCallback onReply,
   VoidCallback? onEdit,
   VoidCallback? onResend,
+  VoidCallback? onSelect,
 }) async {
   final action = await showGeneralDialog<Object>(
     context: context,
@@ -31,7 +32,7 @@ Future<void> showMessageActions(
       opacity: a,
       child: ScaleTransition(scale: Tween(begin: 0.94, end: 1.0).animate(a), child: child),
     ),
-    pageBuilder: (ctx, _, _) => _ActionsSheet(msg: msg, network: network, contact: contact),
+    pageBuilder: (ctx, _, _) => _ActionsSheet(msg: msg, network: network, contact: contact, canSelect: onSelect != null),
   );
   if (!context.mounted || action == null) return;
   if (action is String) {
@@ -58,6 +59,8 @@ Future<void> showMessageActions(
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShareInPage(forward: msg)));
     case MessageAction.resend:
       onResend?.call();
+    case MessageAction.select:
+      onSelect?.call();
     case MessageAction.copy:
       await Clipboard.setData(ClipboardData(text: msg.body));
       if (context.mounted) toast(context, 'Copié');
@@ -79,7 +82,8 @@ class _ActionsSheet extends StatefulWidget {
   final Msg msg;
   final Network network;
   final Contact? contact;
-  const _ActionsSheet({required this.msg, required this.network, this.contact});
+  final bool canSelect;
+  const _ActionsSheet({required this.msg, required this.network, this.contact, this.canSelect = false});
   @override
   State<_ActionsSheet> createState() => _ActionsSheetState();
 }
@@ -204,6 +208,8 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                           _item(context, Icons.done_all_rounded, 'Lu par…', MessageAction.info),
                         if (!msg.deleted && !msg.pending) _item(context, Icons.forward_outlined, 'Renvoyer via…', MessageAction.resend),
                         if (msg.msgtype == 'm.text' && !msg.deleted) _item(context, Icons.copy_rounded, 'Copier', MessageAction.copy),
+                        if (widget.canSelect && !msg.pending)
+                          _item(context, Icons.checklist_rounded, 'Sélectionner plusieurs', MessageAction.select),
                         if (msg.mine && canReact)
                           _item(context, Icons.delete_outline, 'Supprimer', MessageAction.delete, color: scheme.error),
                         ListTile(

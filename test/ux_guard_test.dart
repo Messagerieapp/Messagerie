@@ -128,4 +128,30 @@ void main() {
     expect(k, contains('"openFolder"'));
     expect(src('android/app/src/main/res/xml/fichiers.xml'), contains('fichiers/'));
   });
+
+  test('Sélection de plusieurs messages : barre d\'actions, retour et Échap quittent la sélection', () {
+    final c = src('lib/features/chat/conversation.dart');
+    expect(c, contains('_selectionBar('));
+    expect(c, contains('canPop: _sel.isEmpty'));
+    expect(c, contains('LogicalKeyboardKey.escape'));
+    expect(src('lib/features/chat/message_actions.dart'), contains('Sélectionner plusieurs'));
+    expect(src('lib/features/share/share_in.dart'), contains('forwardMany'));
+  });
+
+  test('Ctrl+V (PC) : image ou fichiers du presse-papiers envoyés après confirmation', () {
+    expect(src('lib/features/chat/composer.dart'), contains('pasteFilesInto('));
+    final p = src('lib/features/media/clipboard_paste.dart');
+    expect(p, contains('GetFileDropList'));
+    expect(p, contains("'Annuler'"));
+  });
+
+  test('Position et sondage dans le « + » ; Android demande la position avant de la lire', () {
+    final f = src('lib/features/media/files.dart');
+    expect(f, contains("'Position'"));
+    expect(f, contains("'Sondage'"));
+    expect(f, contains('isScrollControlled: true'));
+    expect(src('android/app/src/main/AndroidManifest.xml'), contains('ACCESS_FINE_LOCATION'));
+    expect(src('android/app/src/main/kotlin/fr/louis/messagerie/MainActivity.kt'), contains('"position" -> Position.get(this, result)'));
+    expect(src('android/app/src/main/kotlin/fr/louis/messagerie/Position.kt'), contains('requestPermissions'));
+  });
 }

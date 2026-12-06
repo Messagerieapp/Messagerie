@@ -37,6 +37,9 @@ ou un autre test ; ne pas le revérifier à la main.
 - « Lu par » : groupe = prénoms sous mon dernier message, appui long → Lu par… (lu avec l'heure, pas encore lu), jamais les robots ; « écrit… » aussi dans la liste de l'accueil `[garde]` (flow_test « Lu par »).
 - Puces de l'accueil (Tout, étiquettes, réseaux) : pastille avec le nombre de messages non lus `[garde]` (flow_test « non lus par puce »).
 - Fichiers : toucher = PDF/images/textes dans l'appli, sinon « Ouvrir avec… » / Partager / Enregistrer / Enregistrer sous… (choix du dossier) ; après enregistrement « Ouvrir l'emplacement » ; vidéos = lecteur du téléphone/PC ; bon type à l'envoi pour tous les formats courants `[garde]` (flow_test « tous les formats », ux_guard « Fichiers »).
+- Sélection de plusieurs messages : appui long → Sélectionner plusieurs, toucher coche/décoche ; en haut Copier / Important / Transférer / Supprimer (mes messages seulement) ; retour (téléphone) ou Échap (PC) quitte la sélection sans quitter la conversation `[garde]` (ux_guard « Sélection »).
+- « + » → Position (confirmation avec « Voir sur la carte ») et « + » → Sondage : vrais sur WhatsApp (position aussi Telegram/Signal), lien carte / texte numéroté ailleurs ; position et sondage reçus touchables (carte, vote) ; le menu « + » défile sur petit écran `[garde]` (flow_test « position et sondage »).
+- PC : Ctrl+V d'une image (capture) ou de fichiers copiés dans l'Explorateur → aperçu puis Envoyer ; le texte se colle normalement ; Échap ferme sélection, recherche, réponse `[garde]` (ux_guard « Ctrl+V »).
 - Accusés « Lu » (jamais « Vu ») `[garde]`. Pas de balayage pour archiver (règle de l'utilisateur).
 - Ok Claude écoute même écran verrouillé ; l'optimisation batterie ne retarde jamais les notifications.
 - Les champs de recherche ont une croix pour effacer.

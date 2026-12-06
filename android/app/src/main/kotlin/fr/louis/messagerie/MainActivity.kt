@@ -191,6 +191,7 @@ class MainActivity : FlutterActivity() {
                         result.error("shareFile", e.message, null)
                     }
                 }
+                "position" -> Position.get(this, result)
                 "drain" -> result.success(SnapListener.drain(this))
                 "reply" -> {
                     val conv = call.argument<String>("conversation") ?: ""
@@ -348,6 +349,13 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == Position.REQUEST) {
+            Position.onPermission(this, grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
         }
     }
 

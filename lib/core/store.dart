@@ -715,7 +715,23 @@ class AppStore extends ChangeNotifier {
       final body = q.isEmpty && fallback.isNotEmpty
           ? fallback
           : '📊 Sondage : ${q.isEmpty ? '(sans titre)' : q}${answers.isEmpty ? '' : '\n${answers.map((a) => '• $a').join('\n')}'}';
-      return Msg(eventId: id, roomId: room.id, sender: sender, ts: ts, body: body, msgtype: 'm.text', mine: mine, txnId: txn);
+      // choix touchables (vote) : identifiant et texte de chaque réponse
+      final choices = poll is Map && poll['answers'] is List
+          ? [
+              for (final a in poll['answers'] as List)
+                if (a is Map && a['id'] != null && textOf(a).isNotEmpty) [a['id'].toString(), textOf(a)]
+            ]
+          : <List<String>>[];
+      return Msg(
+          eventId: id,
+          roomId: room.id,
+          sender: sender,
+          ts: ts,
+          body: body,
+          msgtype: 'm.text',
+          mine: mine,
+          txnId: txn,
+          preview: choices.isEmpty ? null : {'pollQ': q, 'pollA': jsonEncode(choices)});
     }
     if (type != 'm.room.message') return null;
     final rel = content['m.relates_to'];
@@ -763,6 +779,8 @@ class AppStore extends ChangeNotifier {
         body = '📎 ${n.isEmpty ? 'Fichier' : n}';
       case 'm.location':
         body = '📍 Position';
+        final g = geoOf(content);
+        if (g != null) preview = {'geo': g};
     }
     final hasMedia = msgtype == 'm.image' || msgtype == 'm.audio' || msgtype == 'm.video' || msgtype == 'm.file';
     return Msg(
@@ -786,6 +804,102 @@ class AppStore extends ChangeNotifier {
         thumb: _str(thumbInfo),
         caption: caption,
         preview: preview);
+  }
+
+  /// « 48.85,2.35 » depuis geo:48.85,2.35;u=20 (m.location ou MSC3488), sinon null.
+  static String? geoOf(Map content) {
+    var uri = content['geo_uri'];
+    final loc = content['org.matrix.msc3488.location'] ?? content['m.location'];
+    if (uri is! String && loc is Map) uri = loc['uri'];
+    if (uri is! String || !uri.startsWith('geo:')) return null;
+    final parts = uri.substring(4).split(';').first.split(',');
+    if (parts.length < 2) return null;
+    final lat = double.tryParse(parts[0].trim()), lon = double.tryParse(parts[1].trim());
+    if (lat == null || lon == null || lat.abs() > 90 || lon.abs() > 180) return null;
+    return '$lat,$lon';
+  }
+
+  static String mapsUrl(String geo) => 'https://maps.google.com/?q=$geo';
+
+  /// Réseaux qui reçoivent une vraie position (carte) ; ailleurs, un lien vers la carte.
+  static bool nativeLocation(Network? n) =>
+      n == null || n == Network.whatsapp || n == Network.telegram || n == Network.signal || n == Network.matrix;
+
+  /// Réseaux où le sondage est un vrai sondage (WhatsApp, Matrix) ; ailleurs, un texte numéroté.
+  static bool nativePoll(Network? n) => n == null || n == Network.whatsapp || n == Network.matrix;
+
+  /// Envoyer ma position (lat, lon) : carte sur WhatsApp, Telegram, Signal ; lien Google Maps ailleurs.
+  Future<void> sendLocation(RoomInfo room, double lat, double lon, {String? replyTo}) async {
+    final geo = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
+    final url = mapsUrl(geo);
+    if (!nativeLocation(networkOf(room))) {
+      await sendText(room, '📍 Ma position : $url', replyTo: replyTo);
+      return;
+    }
+    final txn = MatrixApi.txnId();
+    final local = _localEcho(room, '📍 Position', 'm.location', txn, replyTo: replyTo);
+    local.preview = {'geo': geo};
+    await _sendWithEcho(
+        room,
+        local,
+        () async => _withReply({
+              'msgtype': 'm.location',
+              'body': '📍 Ma position : $url',
+              'geo_uri': 'geo:$geo',
+              'org.matrix.msc3488.location': {'uri': 'geo:$geo'},
+              'org.matrix.msc3488.asset': {'type': 'm.self'},
+              'org.matrix.msc3488.ts': DateTime.now().millisecondsSinceEpoch,
+            }, replyTo));
+  }
+
+  /// Créer un sondage : vrai sondage sur WhatsApp / Matrix, texte numéroté ailleurs (réponse par le numéro).
+  Future<void> sendPoll(RoomInfo room, String question, List<String> answers, {bool multiple = false}) async {
+    final q = question.trim();
+    final a = answers.map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+    if (q.isEmpty || a.length < 2) throw ArgumentError('sondage incomplet');
+    final text = '📊 Sondage : $q\n${[for (var i = 0; i < a.length; i++) '${i + 1}. ${a[i]}'].join('\n')}';
+    if (!nativePoll(networkOf(room))) {
+      await sendText(room, '$text\n(réponds avec le numéro)');
+      return;
+    }
+    await api!.sendEvent(room.id, 'org.matrix.msc3381.poll.start', {
+      'org.matrix.msc3381.poll.start': {
+        'kind': 'org.matrix.msc3381.poll.disclosed',
+        'max_selections': multiple ? a.length : 1,
+        'question': {'org.matrix.msc1767.text': q, 'body': q},
+        'answers': [
+          for (var i = 0; i < a.length; i++) {'id': 'r$i', 'org.matrix.msc1767.text': a[i]}
+        ],
+      },
+      'org.matrix.msc1767.text': text,
+      'body': text,
+    });
+  }
+
+  /// Mon vote sur chaque sondage (cette session) : identifiant du sondage -> réponse choisie.
+  final Map<String, String> myPollVotes = {};
+
+  Future<bool> votePoll(Msg poll, String answerId) async {
+    final prev = myPollVotes[poll.eventId];
+    myPollVotes[poll.eventId] = answerId;
+    notifyListeners();
+    try {
+      await api!.sendEvent(poll.roomId, 'org.matrix.msc3381.poll.response', {
+        'm.relates_to': {'rel_type': 'm.reference', 'event_id': poll.eventId},
+        'org.matrix.msc3381.poll.response': {
+          'answers': [answerId]
+        },
+      });
+      return true;
+    } catch (_) {
+      if (prev == null) {
+        myPollVotes.remove(poll.eventId);
+      } else {
+        myPollVotes[poll.eventId] = prev;
+      }
+      notifyListeners();
+      return false;
+    }
   }
 
   String _stripReplyFallback(String body) {

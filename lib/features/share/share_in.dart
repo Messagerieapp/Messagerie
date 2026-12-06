@@ -186,7 +186,10 @@ class ShareInPage extends StatefulWidget {
   final SharedPayload payload;
   /// Transférer ce message (appui long → Transférer) au lieu d'un contenu venu d'une autre appli.
   final Msg? forward;
-  const ShareInPage({super.key, this.payload = const SharedPayload(), this.forward});
+  /// Plusieurs messages choisis (sélection multiple → Transférer), envoyés dans l'ordre.
+  final List<Msg> forwardMany;
+  const ShareInPage({super.key, this.payload = const SharedPayload(), this.forward, this.forwardMany = const []});
+  List<Msg> get forwards => [if (forward != null) forward!, ...forwardMany];
   @override
   State<ShareInPage> createState() => _ShareInPageState();
 }
@@ -224,9 +227,11 @@ class _ShareInPageState extends State<ShareInPage> {
       if (c == null || c.rooms.isEmpty) continue;
       final room = ([...c.rooms]..sort((a, b) => b.lastTs.compareTo(a.lastTs))).first;
       try {
-        final f = widget.forward;
-        if (f != null) {
-          await store.forwardMsg(room, f);
+        final fw = widget.forwards;
+        if (fw.isNotEmpty) {
+          for (final f in fw) {
+            await store.forwardMsg(room, f);
+          }
           if (_msg.text.trim().isNotEmpty) await store.sendText(room, _msg.text.trim());
         } else {
           await sendShared(room, p, _msg.text);
@@ -242,9 +247,9 @@ class _ShareInPageState extends State<ShareInPage> {
       toast(context, 'Envoi impossible, réessaie');
       return;
     }
-    final verb = widget.forward != null ? 'Transféré' : 'Envoyé';
+    final verb = widget.forwards.isNotEmpty ? 'Transféré' : 'Envoyé';
     toast(context, failed > 0 ? '$verb à ${names.join(', ')} ($failed échec)' : '$verb à ${names.join(', ')}');
-    if (_picked.length == 1 && widget.forward == null) {
+    if (_picked.length == 1 && widget.forwards.isEmpty) {
       // comme WhatsApp : on arrive dans la conversation
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: _picked.first)));
     } else {
@@ -262,9 +267,9 @@ class _ShareInPageState extends State<ShareInPage> {
     final list = q.isEmpty ? all : all.where((c) => AppStore.normalize(c.name).contains(q)).toList();
     final chosen = [for (final k in _picked) if (store.contactByKey(k) != null) store.contactByKey(k)!];
     return Scaffold(
-      appBar: AppBar(title: Text(widget.forward != null ? 'Transférer à…' : 'Envoyer à…')),
+      appBar: AppBar(title: Text(widget.forwards.isNotEmpty ? 'Transférer à…' : 'Envoyer à…')),
       body: Column(children: [
-        if (widget.forward != null)
+        if (widget.forwards.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: Container(
@@ -276,7 +281,9 @@ class _ShareInPageState extends State<ShareInPage> {
                 border: Border(left: BorderSide(color: scheme.primary, width: 3)),
               ),
               child: Text(
-                [widget.forward!.body, if (widget.forward!.caption != null) widget.forward!.caption!].join('\n'),
+                widget.forwards.length > 1
+                    ? '${widget.forwards.length} messages\n${widget.forwards.map((f) => f.caption ?? f.body).join('\n')}'
+                    : [widget.forwards.first.body, if (widget.forwards.first.caption != null) widget.forwards.first.caption!].join('\n'),
                 maxLines: 4,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -302,7 +309,7 @@ class _ShareInPageState extends State<ShareInPage> {
             maxLines: 4,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(
-              hintText: p.files.isEmpty && widget.forward == null ? 'Message' : 'Ajouter un message…',
+              hintText: p.files.isEmpty && widget.forwards.isEmpty ? 'Message' : 'Ajouter un message…',
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(20)),
               isDense: true,
             ),

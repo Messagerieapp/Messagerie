@@ -11,6 +11,7 @@ import '../common/widgets.dart';
 import '../emoji/emoji_panel.dart';
 import '../focus/focus.dart';
 import '../gifs/gif_panel.dart';
+import '../media/clipboard_paste.dart';
 import '../media/files.dart';
 import '../media/images.dart';
 import '../media/voice.dart';
@@ -75,6 +76,14 @@ class ComposerState extends State<Composer> {
     // sur ordinateur : Entrée envoie, Maj+Entrée va à la ligne
     focus.onKeyEvent = (node, e) {
       if (!_desktop || e is! KeyDownEvent) return KeyEventResult.ignored;
+      // Ctrl+V : une image ou des fichiers copiés (capture, Explorateur) partent comme photo / fichier ;
+      // le texte se colle normalement
+      if (e.logicalKey == LogicalKeyboardKey.keyV && HardwareKeyboard.instance.isControlPressed) {
+        unawaited(pasteFilesInto(context, widget.sendRoom, replyTo: _replyId, to: widget.contact.name).then((sent) {
+          if (sent) widget.onCancelReply();
+        }));
+        return KeyEventResult.ignored;
+      }
       if (e.logicalKey != LogicalKeyboardKey.enter && e.logicalKey != LogicalKeyboardKey.numpadEnter) {
         return KeyEventResult.ignored;
       }
