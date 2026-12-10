@@ -206,7 +206,7 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                             store.isPinnedMsg(widget.contact!, msg) ? 'Désépingler' : 'Épingler en haut',
                             MessageAction.pin,
                           ),
-                        if (!msg.deleted && !msg.pending && msg.mxc == null && msg.msgtype == 'm.text')
+                        if (!msg.deleted && !msg.pending && canFloat(msg))
                           _item(context, Icons.picture_in_picture_alt_rounded, 'Garder en mini-fenêtre', MessageAction.float),
                         if (!msg.deleted && !msg.pending && msg.msgtype != 'm.notice')
                           _item(context, Icons.shortcut_rounded, 'Transférer', MessageAction.forward),

@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.85
+- Mini-fenêtre : les photos et vidéos aussi (appui long → « Garder en mini-fenêtre »), la vidéo se lit dedans.
+- Coin en bas à droite pour l'agrandir ou la rapetisser (double-toucher le coin = taille automatique).
+- Android : elle reste à l'écran quand tu passes dans une autre appli (autorisation « par-dessus les autres applis » demandée une fois) ; les coches de liste faites dehors sont envoyées.
 ## 2.9.84
 - Épingler (appui long sur un message → Épingler en haut) : le message ou la liste reste en haut de la conversation, en entier, cochable ; au-delà d'un tiers d'écran : « Réduire » / « Tout afficher ».
 - Mini-fenêtre : appui long → « Garder en mini-fenêtre » ; le message ou la liste flotte par-dessus toute l'appli, se déplace du doigt, se réduit en pastille.

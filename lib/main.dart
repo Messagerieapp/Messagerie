@@ -1,4 +1,5 @@
 import 'features/chat/floating_note.dart';
+import 'features/chat/floating_overlay.dart';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -31,6 +32,7 @@ Future<void> main() async {
   await Notifications.instance.init();
   await Desktop.instance.init();
   ShareIn.init(); // « Partager avec Messagerie » depuis les autres applis
+  FloatingOverlay.instance.init(); // Android : la mini-fenêtre continue par-dessus les autres applis
   runApp(const MessagerieApp());
   // une fois l'écran affiché (Android n'autorise le micro en arrière-plan que lancé depuis l'appli visible)
   Future.delayed(const Duration(seconds: 3), OkClaude.resumeIfEnabled);
@@ -38,6 +40,10 @@ Future<void> main() async {
   // journal technique (anomalies, sans contenu) envoyé à mon serveur, au plus toutes les 6 h
   Future.delayed(const Duration(seconds: 40), () => Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken));
 }
+
+/// Mini-fenêtre par-dessus les autres applis (Android la lance à part, sans le reste de l'appli).
+@pragma('vm:entry-point')
+void overlayMain() => runOverlayApp();
 
 /// Réveil par push (appli fermée) : Android lance ce point d'entrée, sans écran.
 @pragma('vm:entry-point')

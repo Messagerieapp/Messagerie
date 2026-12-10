@@ -215,6 +215,36 @@ class _ListEditorState extends State<_ListEditor> {
 }
 
 /// La liste dans la conversation : cases à cocher, avancement « 2 / 5 ».
+/// Coches d'une liste : celles gardées sur l'appareil, sinon celles écrites dans le message.
+Set<int> listChecksOf(Msg msg, ChecklistData data) {
+  final local = store.data.checks[msg.eventId];
+  if (local != null) return local.toSet();
+  return {for (var i = 0; i < data.items.length; i++) if (data.items[i].$2) i};
+}
+
+/// Publie la liste à jour : corrigée sur place si c'est la mienne et que le réseau le permet encore,
+/// sinon envoyée en nouvelle version (l'ancienne se replie dans la conversation). false = pas envoyée.
+Future<bool> pushListUpdate(Msg msg, String title, List<(String, bool)> list) async {
+  final text = checklistText(title, list);
+  if (text == msg.body) return true;
+  final sent = {for (var k = 0; k < list.length; k++) if (list[k].$2) k};
+  if (store.canEdit(msg)) {
+    if (await store.editMessage(msg, text)) {
+      // le message porte maintenant les coches : plus besoin de les garder à part
+      await store.setListChecks(msg.eventId, sent, asSent: sent);
+      return true;
+    }
+  }
+  final room = store.rooms[msg.roomId];
+  if (room == null) return false;
+  try {
+    await store.sendText(room, text, replyTo: msg.eventId);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 class ChecklistCard extends StatefulWidget {
   final Msg msg;
   final ChecklistData data;
@@ -237,11 +267,7 @@ class _ChecklistCardState extends State<ChecklistCard> {
     super.dispose();
   }
 
-  Set<int> get _checked {
-    final local = store.data.checks[widget.msg.eventId];
-    if (local != null) return local.toSet();
-    return {for (var i = 0; i < widget.data.items.length; i++) if (widget.data.items[i].$2) i};
-  }
+  Set<int> get _checked => listChecksOf(widget.msg, widget.data);
 
   List<(String, bool)> _current() {
     final on = _checked;
@@ -263,25 +289,8 @@ class _ChecklistCardState extends State<ChecklistCard> {
   /// Publie la liste à jour : corrigée sur place si c'est la mienne et que le réseau le permet encore,
   /// sinon envoyée en nouvelle version (l'ancienne se replie dans la conversation).
   Future<void> _pushEdit({String? title, List<(String, bool)>? items}) async {
-    final t = title ?? widget.data.title;
-    final list = items ?? _current();
-    final text = checklistText(t, list);
-    if (text == widget.msg.body) return;
-    final sent = {for (var k = 0; k < list.length; k++) if (list[k].$2) k};
-    if (store.canEdit(widget.msg)) {
-      if (await store.editMessage(widget.msg, text)) {
-        // le message porte maintenant les coches : plus besoin de les garder à part
-        await store.setListChecks(widget.msg.eventId, sent, asSent: sent);
-        return;
-      }
-    }
-    final room = store.rooms[widget.msg.roomId];
-    if (room == null) return;
-    try {
-      await store.sendText(room, text, replyTo: widget.msg.eventId);
-    } catch (_) {
-      if (mounted) toast(context, 'Liste non envoyée (connexion ?)');
-    }
+    final ok = await pushListUpdate(widget.msg, title ?? widget.data.title, items ?? _current());
+    if (!ok && mounted) toast(context, 'Liste non envoyée (connexion ?)');
   }
 
   /// « Modifier » : ajouter, retirer, renommer, cocher — ouvert à tout le monde.
