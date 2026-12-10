@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -302,6 +303,28 @@ void main() {
         'vidéo envoyée entière');
     expect(openKind('film.mp4', null), 'video', reason: 'lue dans l\'appli');
     expect(openKind('film.mov', null), 'video');
+  });
+
+  test('gros fichier du téléphone : envoyé entier, avancement qui progresse vraiment', () async {
+    final room = s.rooms['!wa1:test.local']!;
+    final dir = await Directory.systemTemp.createTemp('envoi');
+    final f = File('${dir.path}/grande-video.mp4');
+    const size = 6 * 1024 * 1024;
+    await f.writeAsBytes(Uint8List(size));
+    final seen = <double>{};
+    void watch() {
+      for (final m in room.timeline) {
+        if (m.progress != null) seen.add(m.progress!);
+      }
+    }
+
+    s.addListener(watch);
+    await s.sendMedia(room, XFile(f.path), mime: 'video/mp4', name: 'grande-video.mp4');
+    s.removeListener(watch);
+    expect(hs.uploads.last, size, reason: 'fichier reçu en entier');
+    expect(seen.where((p) => p > 0 && p < 1).length, greaterThan(3), reason: 'avancement en plusieurs étapes, pas 0 puis 100 %');
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.video' && m['info']?['size'] == size));
+    await dir.delete(recursive: true);
   });
 
   test('partager un contact : fiche .vcf relisible, texte pour les réseaux sans fiche', () async {

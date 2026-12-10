@@ -17,6 +17,7 @@ class FakeMatrix {
   final accountData = <String, Map<String, dynamic>>{};
   final searchResults = <Map<String, dynamic>>[];
   final requests = <String>[];
+  final uploads = <int>[]; // taille de chaque fichier reçu
 
   /// Connexion d'un réseau (provisioning bridgev2) : étapes renvoyées dans l'ordre, réponses reçues.
   final bridgeSteps = <Map<String, dynamic>>[];
@@ -215,10 +216,12 @@ class FakeMatrix {
   Future<void> _handle(HttpRequest req) async {
     final path = req.uri.path;
     requests.add('${req.method} $path');
-    final body = const Utf8Decoder(allowMalformed: true).convert(await req.fold<List<int>>(<int>[], (a, b) => a..addAll(b)));
+    final raw = await req.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+    final body = const Utf8Decoder(allowMalformed: true).convert(raw);
     Object? out = {};
     var status = 200;
     if (path == '/_matrix/media/v3/upload') {
+      uploads.add(raw.length);
       out = {'content_uri': 'mxc://test.local/envoi${requests.length}'};
     } else if (path.startsWith('/_bridge/') && path.contains('/v3/login/')) {
       if (path.endsWith('/v3/login/flows')) {
