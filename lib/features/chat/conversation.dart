@@ -18,10 +18,14 @@ import 'composer.dart';
 import '../share/share_in.dart';
 import 'message_actions.dart';
 import 'message_bubble.dart';
+import 'checklist.dart';
+import 'collapsible.dart';
+import 'floating_note.dart';
 
 class ConversationPage extends StatefulWidget {
   final String contactKey;
-  const ConversationPage({super.key, required this.contactKey});
+  final String? jumpTo; // ouvrir directement sur ce message (messages importants)
+  const ConversationPage({super.key, required this.contactKey, this.jumpTo});
   @override
   State<ConversationPage> createState() => _ConversationPageState();
 }
@@ -35,6 +39,7 @@ class _ConversationPageState extends State<ConversationPage> {
     contactKey: _key,
     onKeyChanged: (k) => setState(() => _key = k),
     standalone: true,
+    jumpTo: _key == widget.contactKey ? widget.jumpTo : null,
   );
 }
 
@@ -43,7 +48,9 @@ class ConversationView extends StatefulWidget {
   final String contactKey;
   final ValueChanged<String> onKeyChanged;
   final bool standalone;
-  const ConversationView({super.key, required this.contactKey, required this.onKeyChanged, this.standalone = false});
+  final String? jumpTo;
+  const ConversationView(
+      {super.key, required this.contactKey, required this.onKeyChanged, this.standalone = false, this.jumpTo});
 
   /// Conversation à l'écran (rouverte telle quelle après une mise à jour automatique).
   static String? openKey;
@@ -87,6 +94,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
       if (store.reminderDue(widget.contactKey)) unawaited(store.setReminder(widget.contactKey, null));
       final c = store.contactByKey(widget.contactKey);
       if (c != null && store.mergedTimeline(c).length < 25) _loadMore();
+      if (widget.jumpTo != null) _jumpTo(widget.jumpTo!, notFound: 'Message trop ancien pour l\'afficher ici');
     });
   }
 
@@ -443,6 +451,68 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     );
   }
 
+  /// Bandeau du message épinglé : en-tête (aller au message, désépingler) et le contenu complet.
+  Widget _pinnedBar(Contact c, Msg pin) {
+    final jumpId = pin.eventId;
+    final scheme = Theme.of(context).colorScheme;
+    final fg = scheme.onSurface;
+    var list = pin.msgtype == 'm.text' ? parseChecklist(pin.body) : null;
+    // liste épinglée : toujours sa dernière version (mise à jour par n'importe qui)
+    if (list != null) {
+      final last = latestListVersion(pin, list);
+      if (last != pin) {
+        pin = last;
+        list = parseChecklist(last.body) ?? list;
+      }
+    }
+    final Widget content = list != null
+        ? ChecklistCard(key: ValueKey('pinlist-${pin.eventId}'), msg: pin, data: list, fg: fg)
+        : Text(
+            pin.caption ?? pin.body,
+            style: TextStyle(color: fg, fontSize: 15, height: 1.3),
+          );
+    return Material(
+      color: scheme.surfaceContainerHigh,
+      elevation: 1,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 2, 4, 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            Icon(Icons.push_pin_rounded, size: 16, color: scheme.primary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => _jumpTo(jumpId, notFound: 'Message trop ancien pour l\'afficher ici'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text('Épinglé · voir dans la conversation',
+                      style: TextStyle(fontSize: 12.5, color: scheme.primary, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Garder en mini-fenêtre',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.picture_in_picture_alt_rounded, size: 18),
+              onPressed: () => FloatingNote.show(pin),
+            ),
+            IconButton(
+              tooltip: 'Désépingler',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: () => store.setPinnedMsg(c.key, null),
+            ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: CollapsibleBox(key: ValueKey('pin-${pin.eventId}'), color: scheme.primary, child: content),
+          ),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -591,39 +661,9 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                     children: [
                       Column(
                         children: [
-                          // message épinglé en haut (toucher : on y va ; ✕ : on le retire)
-                          if (store.pinnedMsgOf(c) case final pin?)
-                            Material(
-                              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                              child: InkWell(
-                                onTap: () => _jumpTo(pin.eventId, notFound: 'Message trop ancien pour l\'afficher ici'),
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.push_pin_rounded,
-                                        size: 18,
-                                        color: Theme.of(context).colorScheme.primary,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          pin.caption ?? pin.body,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Désépingler',
-                                        icon: const Icon(Icons.close, size: 18),
-                                        onPressed: () => store.setPinnedMsg(c.key, null),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
+                          // message ou liste épinglé en haut : reste visible quand on fait défiler.
+                          // En entier s'il est court ; au-delà d'un tiers de l'écran : réduit, « Tout afficher ».
+                          if (store.pinnedMsgOf(c) case final pin?) _pinnedBar(c, pin),
                           Expanded(
                             child: ListView.builder(
                               controller: _scroll,

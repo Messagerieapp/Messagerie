@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'conversation.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
@@ -195,6 +196,8 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
                         final (id, st) = stars[i];
                         final room = store.rooms['${st['r']}'];
                         return ListTile(
+                          onTap: () => Navigator.of(context)
+                              .push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: c.key, jumpTo: id))),
                           leading: const Icon(Icons.star_rounded, color: Color(0xFFFFB300)),
                           title: Text('${st['b'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis),
                           subtitle: Text([

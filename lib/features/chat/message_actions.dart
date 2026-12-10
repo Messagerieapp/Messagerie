@@ -1,5 +1,6 @@
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/material.dart';
+import 'floating_note.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/app.dart';
@@ -9,7 +10,7 @@ import '../contacts/add_identity.dart';
 import '../share/share_in.dart';
 import 'conversation.dart';
 
-enum MessageAction { reply, private, edit, forward, star, pin, info, resend, copy, select, delete }
+enum MessageAction { reply, private, edit, forward, star, pin, float, info, resend, copy, select, delete }
 
 /// Appui long sur un message, façon iMessage : réactions rapides en haut, actions en dessous.
 Future<void> showMessageActions(
@@ -55,6 +56,9 @@ Future<void> showMessageActions(
       await showReadInfo(context, msg);
     case MessageAction.pin:
       if (contact != null) await store.setPinnedMsg(contact.key, store.isPinnedMsg(contact, msg) ? null : msg);
+    case MessageAction.float:
+      // mini-fenêtre qui reste par-dessus toute l'appli
+      FloatingNote.show(msg);
     case MessageAction.forward:
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShareInPage(forward: msg)));
     case MessageAction.resend:
@@ -202,6 +206,8 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                             store.isPinnedMsg(widget.contact!, msg) ? 'Désépingler' : 'Épingler en haut',
                             MessageAction.pin,
                           ),
+                        if (!msg.deleted && !msg.pending && msg.mxc == null && msg.msgtype == 'm.text')
+                          _item(context, Icons.picture_in_picture_alt_rounded, 'Garder en mini-fenêtre', MessageAction.float),
                         if (!msg.deleted && !msg.pending && msg.msgtype != 'm.notice')
                           _item(context, Icons.shortcut_rounded, 'Transférer', MessageAction.forward),
                         if (msg.mine && !msg.pending && !msg.deleted)

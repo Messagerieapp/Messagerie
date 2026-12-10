@@ -2214,18 +2214,40 @@ class AppStore extends ChangeNotifier {
     if (id == null) return null;
     for (final r in c.rooms) {
       final m = r.findMsg(id);
-      if (m != null && !m.deleted) return m;
+      if (m != null) return m.deleted ? null : m;
     }
-    return null;
+    // trop ancien pour être chargé : sa copie, pour qu'il reste toujours visible en haut
+    final snap = data.pinnedSnap[c.key];
+    if (snap == null || c.rooms.isEmpty) return null;
+    final roomId = '${snap['r'] ?? c.rooms.first.id}';
+    return _pinnedCopies[id] ??= Msg(
+      eventId: id,
+      roomId: rooms.containsKey(roomId) ? roomId : c.rooms.first.id,
+      sender: '${snap['s'] ?? ''}',
+      ts: (snap['t'] as num?)?.toInt() ?? 0,
+      body: '${snap['b'] ?? ''}',
+      msgtype: '${snap['m'] ?? 'm.text'}',
+      mine: snap['s'] == myUserId,
+    );
   }
+
+  final Map<String, Msg> _pinnedCopies = {};
 
   bool isPinnedMsg(Contact c, Msg m) => data.pinnedMsg[c.key] == m.eventId;
 
   Future<void> setPinnedMsg(String contactKey, Msg? m) async {
     if (m == null) {
       data.pinnedMsg.remove(contactKey);
+      data.pinnedSnap.remove(contactKey);
     } else {
       data.pinnedMsg[contactKey] = m.eventId;
+      data.pinnedSnap[contactKey] = {
+        'r': m.roomId,
+        's': m.sender,
+        't': m.ts,
+        'b': m.caption ?? m.body,
+        'm': m.mxc != null ? 'm.text' : m.msgtype,
+      };
     }
     notifyListeners();
     await _saveContactsData();

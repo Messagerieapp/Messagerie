@@ -219,6 +219,8 @@ class ContactsData {
   Map<String, Map<String, dynamic>> starred;
   /// Message épinglé en haut d'une conversation : clé du contact -> identifiant du message
   Map<String, String> pinnedMsg;
+  /// Copie du message épinglé (salon, texte, heure) : il reste affiché même s'il est loin dans l'historique
+  Map<String, Map<String, dynamic>> pinnedSnap;
   /// Listes en message : identifiant du message -> numéros des lignes cochées (ici, sur tous mes appareils)
   Map<String, List<int>> checks;
 
@@ -226,6 +228,7 @@ class ContactsData {
     Map<String, int>? muted,
     Map<String, Map<String, dynamic>>? starred,
     Map<String, String>? pinnedMsg,
+    Map<String, Map<String, dynamic>>? pinnedSnap,
     Map<String, List<int>>? checks,
     List<String>? pinned,
     Map<String, int>? reminders,
@@ -260,6 +263,7 @@ class ContactsData {
         starred = starred ?? {},
         pinnedMsg = pinnedMsg ?? {},
         checks = checks ?? {},
+        pinnedSnap = pinnedSnap ?? {},
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -291,6 +295,10 @@ class ContactsData {
       pinnedMsg: {
         for (final e in Map<String, dynamic>.from(j['pinnedMsg'] ?? const {}).entries)
           if (e.value is String) e.key: e.value as String
+      },
+      pinnedSnap: {
+        for (final e in Map<String, dynamic>.from(j['pinnedSnap'] ?? const {}).entries)
+          if (e.value is Map) e.key: Map<String, dynamic>.from(e.value as Map)
       },
       checks: {
         for (final e in Map<String, dynamic>.from(j['checks'] ?? const {}).entries)
@@ -334,6 +342,7 @@ class ContactsData {
         'starred': starred,
         'pinnedMsg': pinnedMsg,
         'checks': checks,
+        'pinnedSnap': pinnedSnap,
         'trash': trash,
         'dismissed': dismissed,
         'blocked': blocked,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
+import '../notifications/notifications.dart' show appNavigatorKey;
 
 /// Liste à cocher envoyée en message (courses, choses à faire…).
 ///
@@ -46,6 +47,20 @@ ChecklistData? parseChecklist(String body) {
   if (title.startsWith(_listIcon)) title = title.substring(_listIcon.length).trim();
   if (title.startsWith('Liste :')) title = title.substring(7).trim();
   return ChecklistData(title, items);
+}
+
+/// Dernière version d'une liste (même titre, plus bas dans la même conversation), sinon elle-même.
+Msg latestListVersion(Msg m, ChecklistData d) {
+  final room = store.rooms[m.roomId];
+  if (room == null) return m;
+  final key = AppStore.normalize(d.title);
+  for (final x in room.timeline.reversed) {
+    if (x.ts <= m.ts) break;
+    if (x.deleted || x.msgtype != 'm.text') continue;
+    final dx = parseChecklist(x.body);
+    if (dx != null && AppStore.normalize(dx.title) == key) return x;
+  }
+  return m;
 }
 
 /// Texte envoyé (lisible sur tous les réseaux).
@@ -272,7 +287,10 @@ class _ChecklistCardState extends State<ChecklistCard> {
   /// « Modifier » : ajouter, retirer, renommer, cocher — ouvert à tout le monde.
   Future<void> _edit() async {
     _sync?.cancel();
-    final res = await Navigator.of(context).push<(String, List<(String, bool)>)>(
+    // aussi depuis la mini-fenêtre flottante (posée au-dessus du navigateur de l'appli)
+    final nav = Navigator.maybeOf(context) ?? appNavigatorKey.currentState;
+    if (nav == null) return;
+    final res = await nav.push<(String, List<(String, bool)>)>(
       MaterialPageRoute(fullscreenDialog: true, builder: (_) => _ListEditor(title: widget.data.title, items: _current())),
     );
     if (res == null) return;

@@ -10,6 +10,7 @@ import '../contacts/received_contact.dart';
 import '../location/location.dart';
 import '../location/poll.dart';
 import 'checklist.dart';
+import 'collapsible.dart';
 import 'link_preview.dart';
 import '../media/images.dart';
 import '../media/open_file.dart';
@@ -161,6 +162,7 @@ class MessageBubble extends StatelessWidget {
     } else if (!msg.deleted && msg.msgtype == 'm.text' && parseChecklist(msg.body) != null) {
       // liste à cocher (envoyée d'ici ou reçue) : de vraies cases, cochables d'un doigt
       content = ChecklistCard(msg: msg, data: parseChecklist(msg.body)!, fg: fg);
+      if (_long(msg.body)) content = CollapsibleBox(key: ValueKey('c-${msg.eventId}'), color: fg, inline: true, child: content);
     } else if (PollChoices.isPoll(msg) && !msg.deleted) {
       // sondage : la question et les choix, toucher un choix = voter
       content = PollChoices(msg: msg, fg: fg);
@@ -200,6 +202,8 @@ class MessageBubble extends StatelessWidget {
         ])),
         if (url != null) LinkPreview(url: url, fg: fg, maxWidth: maxW.toDouble() - 24, given: given),
       ]);
+      // très long message : réduit au tiers de l'écran, « Tout afficher »
+      if (!msg.deleted && _long(msg.body)) content = CollapsibleBox(key: ValueKey('c-${msg.eventId}'), color: fg, inline: true, child: content);
     }
 
     final meta = Row(mainAxisSize: MainAxisSize.min, children: [
@@ -577,3 +581,6 @@ class PhotoPile extends StatelessWidget {
     );
   }
 }
+
+/// Assez long pour risquer de dépasser un tiers de l'écran (mesuré ensuite pour de bon).
+bool _long(String body) => body.length > 350 || '\n'.allMatches(body).length > 9;

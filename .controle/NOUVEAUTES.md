@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.84
+- Épingler (appui long sur un message → Épingler en haut) : le message ou la liste reste en haut de la conversation, en entier, cochable ; au-delà d'un tiers d'écran : « Réduire » / « Tout afficher ».
+- Mini-fenêtre : appui long → « Garder en mini-fenêtre » ; le message ou la liste flotte par-dessus toute l'appli, se déplace du doigt, se réduit en pastille.
+- Messages importants ⭐ : tous retrouvés dans ⋮ → Messages importants (toucher = ouvrir la conversation dessus). Les très longs messages se réduisent aussi.
 ## 2.9.83
 - Puces de l'accueil : en mode déplacement, glisse pour atteindre celles du bout, appui long pour en déplacer une ; « Non lus » se déplace comme les autres.
 - Mises à jour plus sûres : le fichier est vérifié entier avant l'installation, et retéléchargé tout seul en cas d'échec.

@@ -1,3 +1,4 @@
+import 'features/chat/floating_note.dart';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -112,7 +113,8 @@ class _MessagerieAppState extends State<MessagerieApp> {
       // on garde le contenu au-dessus pour que rien ne soit masqué
       builder: (context, child) => ColoredBox(
         color: Theme.of(context).colorScheme.surface,
-        child: SafeArea(top: false, child: child ?? const SizedBox.shrink()),
+        // mini-fenêtre flottante (message ou liste) par-dessus toute l'appli
+        child: SafeArea(top: false, child: FloatingNoteLayer(child: child ?? const SizedBox.shrink())),
       ),
       home: ListenableBuilder(
         listenable: store,

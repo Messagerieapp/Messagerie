@@ -1,3 +1,4 @@
+import '../chat/starred_page.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -396,6 +397,8 @@ class _HomePageState extends State<HomePage> {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PubSuggestionsPage()));
               case 'guide':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuidePage()));
+              case 'stars':
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredPage()));
               case 'trash':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrashPage(onOpen: _open)));
               case 'settings':
@@ -412,6 +415,14 @@ class _HomePageState extends State<HomePage> {
                   title: Text('E-mails'),
                 ),
               ),
+            PopupMenuItem(
+              value: 'stars',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.star_outline_rounded),
+                title: Text(store.data.starred.isEmpty ? 'Messages importants' : 'Messages importants (${store.data.starred.length})'),
+              ),
+            ),
             const PopupMenuItem(
               value: 'merge',
               child: ListTile(
