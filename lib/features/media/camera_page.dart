@@ -96,16 +96,27 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final c = _c;
+    // retour dans l'appli : la caméra libérée en partant est rouverte (avant : écran noir qui tourne sans fin)
+    if (state == AppLifecycleState.resumed) {
+      if (c == null && _cams.isNotEmpty && !_leaving && !_opening) unawaited(_open(_camIndex));
+      return;
+    }
     if (c == null || !c.value.isInitialized) return;
     if (state == AppLifecycleState.inactive) {
-      if (_recording) unawaited(_stopVideo());
+      // appel, volet des notifications… pendant une vidéo : on la termine proprement (gardée, à envoyer
+      // ou reprendre) AVANT de libérer la caméra ; avant, elle était perdue et l'appli basculait sur
+      // l'appareil photo du téléphone
+      if (_recording) {
+        unawaited(_stopVideo(release: true));
+        return;
+      }
       _c = null;
       c.dispose();
       if (mounted) setState(() {});
-    } else if (state == AppLifecycleState.resumed) {
-      unawaited(_open(_camIndex));
     }
   }
+
+  bool _opening = false;
 
   /// L'appareil photo de l'appli ne marche pas ici : on passe à celui du téléphone.
   void _fallback() {
@@ -129,6 +140,15 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   Future<void> _open(int i) async {
+    _opening = true;
+    try {
+      await _openCam(i);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _openCam(int i) async {
     final old = _c;
     _c = null;
     if (mounted) setState(() {});
@@ -202,15 +222,27 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       await c.startVideoRecording();
       _recStart = DateTime.now();
       _tick = Timer.periodic(const Duration(milliseconds: 250), (_) => mounted ? setState(() {}) : null);
+      if (!mounted) return;
       setState(() => _recording = true);
+      if (_stopWhenStarted) {
+        _stopWhenStarted = false;
+        await _stopVideo();
+      }
     } catch (_) {
       _fallback();
     }
   }
 
-  Future<void> _stopVideo() async {
+  /// Doigt levé (vidéo rapide) avant que l'enregistrement ait vraiment démarré : on l'arrête dès qu'il démarre.
+  bool _stopWhenStarted = false;
+
+  Future<void> _stopVideo({bool release = false}) async {
     final c = _c;
-    if (c == null || !_recording) return;
+    if (c == null) return;
+    if (!_recording) {
+      if (_quickVideo) _stopWhenStarted = true;
+      return;
+    }
     _tick?.cancel();
     final ms = _recStart == null ? null : DateTime.now().difference(_recStart!).inMilliseconds;
     setState(() {
@@ -219,8 +251,21 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     });
     try {
       final f = await c.stopVideoRecording();
+      if (release && identical(_c, c)) {
+        _c = null;
+        await c.dispose();
+        if (mounted) setState(() {});
+      }
       if (mounted) await _review(f, true, ms);
     } catch (_) {
+      if (release) {
+        if (identical(_c, c)) _c = null;
+        try {
+          await c.dispose();
+        } catch (_) {}
+        if (mounted) setState(() {});
+        return; // la caméra se rouvrira au retour dans l'appli
+      }
       _fallback();
     }
   }
@@ -342,6 +387,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                     ? null
                     : (_) {
                         _quickVideo = true;
+                        _stopWhenStarted = false;
                         unawaited(_startVideo());
                       },
                 onLongPressEnd: (_) {

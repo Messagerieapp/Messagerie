@@ -175,13 +175,15 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                       ),
                     ),
                   const SizedBox(height: 10),
-                  Container(
+                  // Material (et pas une simple boîte colorée) : l'effet du toucher se voit sur chaque action
+                  Material(
+                    color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    elevation: 8,
+                    shadowColor: Colors.black54,
+                    clipBehavior: Clip.antiAlias,
+                    child: SizedBox(
                     width: 260,
-                    decoration: BoxDecoration(
-                      color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: const [BoxShadow(blurRadius: 16, color: Colors.black26)],
-                    ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -228,6 +230,7 @@ class _ActionsSheetState extends State<_ActionsSheet> {
                         ),
                       ],
                     ),
+                  ),
                   ),
                 ],
               ),

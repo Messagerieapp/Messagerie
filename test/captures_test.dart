@@ -79,6 +79,10 @@ void main() {
       final label = '${size.width < 600 ? 'telephone' : 'pc'}_${dark ? 'sombre' : 'clair'}';
       testWidgets('captures $label', (tester) async {
         HttpOverrides.global = null; // vrai faux serveur local (le banc de test bloque le réseau par défaut)
+        // modules du téléphone absents du banc de test (micro, service de fond) : réponses vides
+        for (final ch in const ['com.llfbandit.record/messages', 'flutter_foreground_task/methods']) {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(ch), (c) async => c.method.startsWith('check') ? 0 : null);
+        }
         await _fonts();
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;

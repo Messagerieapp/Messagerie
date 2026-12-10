@@ -155,9 +155,12 @@ class GuidePage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
           for (final (icon, color, title, lines) in _topics)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(14)),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              // Material : l'effet du toucher reste visible sur chaque sujet
+              child: Material(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
               clipBehavior: Clip.antiAlias,
               child: Theme(
                 data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -192,6 +195,7 @@ class GuidePage extends StatelessWidget {
                       ),
                   ],
                 ),
+              ),
               ),
             ),
         ],
