@@ -420,6 +420,79 @@ void main() {
     await until(() => hs.receipts.length == 2 && s.pendingReceipts.isEmpty, 'accusés renvoyés');
   });
 
+  test('non lu bloqué : réaction arrivée après le dernier message → lu jusqu\'à elle', () async {
+    const room = '!wa1:test.local';
+    hs.push(room, loicWa, 'Tu viens ?', eventId: r'$q1', unread: 1);
+    await until(() => s.rooms[room]!.findMsg(r'$q1') != null);
+    hs.pushEvent(room, {
+      'type': 'm.reaction',
+      'event_id': r'$r1',
+      'sender': loicWa,
+      'content': {
+        'm.relates_to': {'rel_type': 'm.annotation', 'event_id': r'$q1', 'key': '👍'}
+      },
+    }, unread: 2);
+    await until(() => s.rooms[room]!.unread == 2);
+    final loic = s.contacts().firstWhere((c) => c.name == 'Loïc Martin');
+    s.markRead(loic);
+    await until(() => hs.privateReceipts[room] == r'$r1', 'accusé privé jusqu\'à la réaction');
+    expect(hs.receipts[room], r'$q1', reason: 'accusé public sur le dernier vrai message (coches bleues)');
+    expect(s.pendingReceipts, isEmpty);
+  });
+
+  test('non lu bloqué : modification / vote / avis invisibles comptés par le serveur', () async {
+    const room = '!fb1:test.local';
+    hs.pushEvent(room, {
+      'type': 'org.matrix.msc3381.poll.response',
+      'event_id': r'$vote',
+      'sender': loicFb,
+      'content': {
+        'm.relates_to': {'rel_type': 'm.reference', 'event_id': r'$inconnu'},
+        'org.matrix.msc3381.poll.response': {'answers': ['a']}
+      },
+    }, unread: 2);
+    await until(() => s.rooms[room]!.unread == 2);
+    s.markRead(s.contacts().firstWhere((c) => c.name == 'Loïc Martin'));
+    await until(() => hs.privateReceipts[room] == r'$vote');
+    expect(s.rooms[room]!.unread, 0);
+  });
+
+  test('non lu sans message chargé : lu jusqu\'au dernier évènement du serveur', () async {
+    const room = '!fb1:test.local';
+    final r = s.rooms[room]!;
+    r.timeline.clear();
+    r.lastEventId = null;
+    r.unread = 3;
+    hs.latestEvent[room] = r'$dernier';
+    s.markRead(s.contacts().firstWhere((c) => c.name == 'Loïc Martin'));
+    expect(r.unread, 0);
+    await until(() => hs.receipts[room] == r'$dernier', 'accusé sur le dernier évènement');
+  });
+
+  test('accusé privé hors ligne : renvoyé à la synchro suivante', () async {
+    const room = '!wa1:test.local';
+    hs.pushEvent(room, {
+      'type': 'm.reaction',
+      'event_id': r'$r2',
+      'sender': loicWa,
+      'content': {
+        'm.relates_to': {'rel_type': 'm.annotation', 'event_id': '\$!wa1:test.local-2', 'key': '❤️'}
+      },
+    }, unread: 2);
+    await until(() => s.rooms[room]!.unread == 2);
+    hs.failReceipts = true;
+    s.markRead(s.contacts().firstWhere((c) => c.name == 'Loïc Martin'));
+    await until(() => s.pendingReceipts.containsKey('$room|p'), 'accusé privé gardé');
+    hs.failReceipts = false;
+    hs.push('!grp:test.local', jason, 'Réveil');
+    await until(() => hs.privateReceipts[room] == r'$r2' && s.pendingReceipts.isEmpty, 'accusé privé renvoyé');
+  });
+
+  test('cache : le dernier évènement est gardé au redémarrage', () {
+    final r = RoomInfo('!x:test.local')..lastEventId = r'$fin';
+    expect(RoomInfo.fromJson(jsonDecode(jsonEncode(r.toJson()))).lastEventId, r'$fin');
+  });
+
   test('nouveau message : compteur de non lus mis à jour', () async {
     hs.push('!grp:test.local', donovan, 'On commence à 19h', unread: 1);
     await until(() => s.rooms['!grp:test.local']!.unread == 1);

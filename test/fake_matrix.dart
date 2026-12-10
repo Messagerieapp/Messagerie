@@ -12,6 +12,8 @@ class FakeMatrix {
   static const me = '@moi:test.local';
   final rooms = <String, Map<String, dynamic>>{};
   final receipts = <String, String>{}; // salon -> événement lu
+  final privateReceipts = <String, String>{}; // salon -> événement lu (accusé privé, m.read.private)
+  final latestEvent = <String, String>{}; // salon -> dernier évènement renvoyé par /messages
   final accountData = <String, Map<String, dynamic>>{};
   final searchResults = <Map<String, dynamic>>[];
   final requests = <String>[];
@@ -242,12 +244,13 @@ class FakeMatrix {
     } else if (path.contains('/typing/')) {
       final parts = path.split('/');
       typingSent[Uri.decodeComponent(parts[5])] = (jsonDecode(body) as Map)['typing'] == true;
-    } else if (path.contains('/receipt/m.read/')) {
+    } else if (path.contains('/receipt/m.read/') || path.contains('/receipt/m.read.private/')) {
       if (failReceipts) {
         status = 502;
       } else {
         final parts = path.split('/');
-        receipts[Uri.decodeComponent(parts[5])] = Uri.decodeComponent(parts.last);
+        (path.contains('.private/') ? privateReceipts : receipts)[Uri.decodeComponent(parts[5])] =
+            Uri.decodeComponent(parts.last);
       }
     } else if (path.contains('/account_data/')) {
       final type = Uri.decodeComponent(path.split('/').last);
@@ -296,7 +299,14 @@ class FakeMatrix {
         out = {'errcode': 'M_NOT_FOUND'};
       }
     } else if (path.endsWith('/messages')) {
-      out = {'chunk': [], 'start': 'debut'};
+      final id = Uri.decodeComponent(path.split('/')[5]);
+      final last = latestEvent[id];
+      out = {
+        'chunk': [
+          if (last != null) {'type': 'm.reaction', 'event_id': last, 'sender': '@x:test.local', 'content': {}}
+        ],
+        'start': 'debut'
+      };
     }
     req.response.statusCode = status;
     req.response.headers.contentType = ContentType.json;

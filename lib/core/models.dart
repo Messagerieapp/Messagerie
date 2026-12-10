@@ -200,6 +200,9 @@ class RoomInfo {
   List<String> typing = const [];
   int typingAt = 0;
   bool markedUnread = false; // « marquer comme non lu » (m.marked_unread, partagé entre appareils)
+  /// Dernier évènement reçu dans la conversation, de n'importe quel type (réaction, modification,
+  /// vote, avis…). Le serveur compte les non lus jusqu'à lui : « lu » doit aller jusque-là.
+  String? lastEventId;
   List<Msg> timeline = [];
   String? prevBatch;
   bool hasMoreHistory = true;
@@ -266,6 +269,7 @@ class RoomInfo {
         'u': unread,
         if (markedUnread) 'mu': 1,
         if (myReadMsgTs > 0) 'mr': myReadMsgTs,
+        if (lastEventId != null) 'le': lastEventId,
         if (othersReadMsgTs > 0) 'or': othersReadMsgTs,
         if (othersReadAt > 0) 'oa': othersReadAt,
         if (readBy.isNotEmpty) 'rb': readBy,
@@ -289,6 +293,7 @@ class RoomInfo {
       ..bridgeChannelName = j['bn']
       ..markedUnread = j['mu'] == 1
       ..myReadMsgTs = j['mr'] ?? 0
+      ..lastEventId = j['le'] is String ? j['le'] as String : null
       ..othersReadMsgTs = j['or'] ?? 0
       ..othersReadAt = j['oa'] ?? 0
       ..hasMoreHistory = j['nm'] != 1

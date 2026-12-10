@@ -554,7 +554,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         }
         // nouveau message, ou conversation encore non lue sur le serveur (accusé refusé, autre appareil)
         if (timeline.length != _lastCount ||
-            c.rooms.any((r) => r.unread > 0 && r.timeline.any((m) => !m.pending && !m.eventId.startsWith('local-')))) {
+            c.rooms.any((r) => r.unread > 0)) {
           _lastCount = timeline.length;
           WidgetsBinding.instance.addPostFrameCallback((_) => _markReadIfShown());
         }

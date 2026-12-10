@@ -454,6 +454,8 @@ class AppStore extends ChangeNotifier {
             room.prevBatch = pb;
           }
           for (final ev in _list(timeline['events'])) {
+            final eid = ev['event_id'];
+            if (eid is String && eid.startsWith('\$')) room.lastEventId = eid;
             try {
               if (ev['state_key'] != null) _applyState(room, ev);
               final m = _addTimelineEvent(room, ev, append: true);
@@ -2458,29 +2460,48 @@ class AppStore extends ChangeNotifier {
         r.markedUnread = false;
         _putMarked(r, false);
       }
+      if (r.unread <= 0) continue;
+      r.unread = 0;
       final last = r.timeline.where((m) => !m.pending && !m.eventId.startsWith('local-')).lastOrNull;
-      if (r.unread > 0 && last != null) {
-        r.unread = 0;
-        unawaited(_sendReceipt(r.id, last.eventId));
-      }
+      // accusé public sur le dernier message affiché : coches bleues / « Vu » sur le réseau
+      if (last != null) unawaited(_sendReceipt(r.id, last.eventId));
+      // Le serveur compte aussi ce qui n'est pas une bulle (réaction, vote, modification, avis de la
+      // passerelle…) : arrivé après le dernier message, la conversation restait « non lue » pour
+      // toujours (WhatsApp surtout). Accusé privé jusqu'au tout dernier évènement : compteur à zéro.
+      final tail = r.lastEventId;
+      if (tail != null && tail != last?.eventId) unawaited(_sendReceipt(r.id, tail, private: true));
+      // rien de connu (conversation pas encore chargée) : on demande le dernier évènement au serveur
+      if (last == null && tail == null) unawaited(_readLatest(r.id));
     }
     notifyListeners();
   }
 
+  Future<void> _readLatest(String roomId) async {
+    try {
+      final res = await api!.messages(roomId, limit: 1);
+      final chunk = res['chunk'];
+      final id = chunk is List && chunk.isNotEmpty && chunk.first is Map ? chunk.first['event_id'] : null;
+      if (id is String) await _sendReceipt(roomId, id);
+    } catch (_) {}
+  }
+
   /// Accusés de lecture pas encore acceptés par le serveur (hors ligne…) : renvoyés après la synchro suivante,
   /// sinon la conversation redeviendrait « non lue » ailleurs (téléphone, montre, WhatsApp).
+  /// Clé : salon (accusé public) ou salon + « |p » (accusé privé).
   final pendingReceipts = <String, String>{};
 
-  Future<void> _sendReceipt(String roomId, String eventId) async {
-    pendingReceipts[roomId] = eventId;
-    final ok = await api?.sendReadReceipt(roomId, eventId) ?? false;
-    if (ok && pendingReceipts[roomId] == eventId) pendingReceipts.remove(roomId);
+  Future<void> _sendReceipt(String roomId, String eventId, {bool private = false}) async {
+    final key = private ? '$roomId|p' : roomId;
+    pendingReceipts[key] = eventId;
+    final ok = await (private ? api?.sendPrivateReceipt(roomId, eventId) : api?.sendReadReceipt(roomId, eventId)) ?? false;
+    if (ok && pendingReceipts[key] == eventId) pendingReceipts.remove(key);
     if (!ok) Diag.count('lu_reessai');
   }
 
   Future<void> _retryReceipts() async {
     for (final e in pendingReceipts.entries.toList()) {
-      await _sendReceipt(e.key, e.value);
+      final private = e.key.endsWith('|p');
+      await _sendReceipt(private ? e.key.substring(0, e.key.length - 2) : e.key, e.value, private: private);
     }
   }
 
