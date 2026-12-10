@@ -174,12 +174,24 @@ Future<String?> editTag(BuildContext context, {String? id}) async {
   return store.saveCustomTag(id: id, name: name.text.trim(), color: color, icon: icon);
 }
 
-/// Ordre des puces de l'accueil : « all » (Tout) puis les étiquettes, dans l'ordre choisi.
+/// Ordre des puces de l'accueil : « all » (Tout), « unread » (Non lus) puis les étiquettes, dans l'ordre choisi.
+/// Une puce nouvelle (ex. Non lus) arrive juste après « Tout », bien visible, sans défaire l'ordre choisi.
 List<String> chipOrder() {
-  final all = ['all', ...allTags()];
+  final all = ['all', 'unread', ...allTags()];
   final saved = store.data.tagOrder.where(all.contains).toList();
-  return [...saved, ...all.where((x) => !saved.contains(x))];
+  final out = [...saved, ...all.where((x) => !saved.contains(x) && x != 'unread')];
+  if (!out.contains('unread')) {
+    final i = out.indexOf('all');
+    out.insert(i < 0 ? 0 : i + 1, 'unread');
+  }
+  return out;
 }
+
+/// Puces qui ne sont pas des étiquettes : Tout, Non lus.
+bool isSpecialChip(String id) => id == 'all' || id == 'unread';
+String chipName(String id) => id == 'all' ? 'Tout' : (id == 'unread' ? 'Non lus' : tagName(id));
+IconData chipIcon(String id) =>
+    id == 'all' ? Icons.all_inclusive : (id == 'unread' ? Icons.mark_chat_unread_rounded : tagIcon(id));
 
 /// Réglages → Étiquettes : ordre (glisser), affichage sur l'accueil (œil), contacts (toucher), ajouter/modifier/supprimer.
 class TagsPage extends StatelessWidget {
@@ -236,18 +248,20 @@ class TagsPage extends StatelessWidget {
                   for (var i = 0; i < order.length; i++)
                     ListTile(
                       key: ValueKey(order[i]),
-                      leading: order[i] == 'all'
-                          ? const CircleAvatar(child: Icon(Icons.all_inclusive))
+                      leading: isSpecialChip(order[i])
+                          ? CircleAvatar(child: Icon(chipIcon(order[i])))
                           : CircleAvatar(
                               backgroundColor: tagColor(order[i]).withValues(alpha: 0.18),
                               child: Icon(tagIcon(order[i]), color: tagColor(order[i]))),
-                      title: Text(order[i] == 'all' ? 'Tout' : tagName(order[i])),
+                      title: Text(chipName(order[i])),
                       subtitle: Text(order[i] == 'all'
                           ? 'Toutes les conversations'
+                          : order[i] == 'unread'
+                          ? 'Seulement les conversations à lire'
                           : order[i] == 'perso'
                               ? '${count(order[i])} contact(s), par défaut ceux qui n\'ont aucune autre étiquette'
                               : '${count(order[i])} contact(s)'),
-                      onTap: order[i] == 'all'
+                      onTap: isSpecialChip(order[i])
                           ? null
                           : () => Navigator.of(context)
                               .push(MaterialPageRoute(builder: (_) => TagMembersPage(tag: order[i]))),
@@ -260,7 +274,7 @@ class TagsPage extends StatelessWidget {
                                   ? (List<String>.from(hidden)..remove(order[i]))
                                   : [...hidden, order[i]]),
                         ),
-                        if (order[i] != 'all' && !builtinTags.contains(order[i]))
+                        if (!isSpecialChip(order[i]) && !builtinTags.contains(order[i]))
                           PopupMenuButton<String>(
                             onSelected: (v) => v == 'edit' ? editTag(context, id: order[i]) : _delete(context, order[i]),
                             itemBuilder: (_) => const [
@@ -411,10 +425,13 @@ class _ChipReorderBarState extends State<ChipReorderBar> with SingleTickerProvid
     return Row(children: [
       Padding(
         padding: const EdgeInsets.only(left: 8, right: 4),
-        child: FilledButton(
-          style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-          onPressed: widget.onDone,
-          child: const Text('OK'),
+        child: Tooltip(
+          message: 'Glisse pour voir les autres puces, appui long sur une puce pour la déplacer',
+          child: FilledButton(
+            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: widget.onDone,
+            child: const Text('OK'),
+          ),
         ),
       ),
       Expanded(
@@ -430,7 +447,9 @@ class _ChipReorderBarState extends State<ChipReorderBar> with SingleTickerProvid
           },
           children: [
             for (var i = 0; i < visible.length; i++)
-              ReorderableDragStartListener(
+              // appui court puis glisser = faire défiler pour atteindre les puces du bout ;
+              // appui un peu long = attraper la puce (la barre défile seule près des bords)
+              ReorderableDelayedDragStartListener(
                 key: ValueKey(visible[i]),
                 index: i,
                 child: AnimatedBuilder(
@@ -442,8 +461,8 @@ class _ChipReorderBarState extends State<ChipReorderBar> with SingleTickerProvid
                   child: Padding(
                     padding: const EdgeInsets.all(4),
                     child: Chip(
-                      avatar: visible[i] == 'all' ? null : Icon(tagIcon(visible[i]), size: 18, color: Colors.amber),
-                      label: Text(visible[i] == 'all' ? 'Tout' : tagName(visible[i])),
+                      avatar: visible[i] == 'all' ? null : Icon(chipIcon(visible[i]), size: 18, color: Colors.amber),
+                      label: Text(chipName(visible[i])),
                     ),
                   ),
                 ),
