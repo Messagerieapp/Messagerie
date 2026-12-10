@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/app.dart';
 import 'package:messagerie/features/chat/floating_note.dart';
+import 'package:messagerie/features/chat/floating_pip.dart';
 
 Msg _m(String type, String body, {String? mxc, String? mime}) =>
     Msg(eventId: '\$e', roomId: '!r', sender: '@a:x', ts: 1, msgtype: type, body: body, mxc: mxc, mimetype: mime, mine: false);
@@ -16,6 +17,13 @@ void main() {
     expect(canFloat(_m('m.image', 'a.jpg', mxc: 'mxc://s/a')), isTrue);
     expect(canFloat(_m('m.audio', 'voix.ogg', mxc: 'mxc://s/o')), isFalse);
     expect(canFloat(_m('m.file', 'doc.pdf', mxc: 'mxc://s/p')), isFalse);
+  });
+
+  test('Image dans l\'image : forme de la fenêtre selon le contenu', () {
+    expect(FloatingPip.shapeOf(_m('m.text', 'court')), (4, 3));
+    expect(FloatingPip.shapeOf(_m('m.text', 'x' * 400)), (3, 4));
+    expect(FloatingPip.shapeOf(_m('m.text', '📝 A\n☐ a\n☐ b\n☐ c\n☐ d\n☐ e')), (3, 4));
+    expect(FloatingPip.shapeOf(_m('m.video', 'v.mp4', mxc: 'mxc://s/v')), (16, 9));
   });
 
   testWidgets('Mini-fenêtre au-dessus de l\'appli : texte affiché, boutons utilisables, sans plantage', (t) async {
