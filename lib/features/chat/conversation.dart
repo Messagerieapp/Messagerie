@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/app.dart';
+import '../notifications/notifications.dart';
 import '../common/widgets.dart';
 import '../contacts/contact_page.dart';
 import '../contacts/reach.dart';
@@ -456,7 +457,11 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
         }
         // pas de notification pour la conversation ouverte
         store.visibleRooms.removeAll(_visible);
-        _visible = c.rooms.map((r) => r.id).toSet();
+        final now = c.rooms.map((r) => r.id).toSet();
+        // conversation vue : ses notifications de réactions s'effacent
+        final fresh = now.difference(_visible);
+        if (fresh.isNotEmpty) unawaited(Notifications.instance.clearReactions(fresh));
+        _visible = now;
         store.visibleRooms.addAll(_visible);
 
         final timeline = store.mergedTimeline(c);

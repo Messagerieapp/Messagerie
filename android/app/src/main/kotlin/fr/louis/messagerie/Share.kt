@@ -22,7 +22,7 @@ object Share {
     const val CATEGORY = "fr.louis.messagerie.SHARE"
     const val PREFIX = "partage:"
     const val OPEN = "fr.louis.messagerie.contact"
-    private const val MAX = 100L * 1024 * 1024
+    private const val MAX = 16L * 1024 * 1024 * 1024 // plus de limite pratique (envoi par morceaux)
 
     fun isShare(i: Intent?): Boolean =
         i != null && (i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE) &&

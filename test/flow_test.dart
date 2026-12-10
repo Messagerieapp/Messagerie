@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cross_file/cross_file.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/models.dart';
 import 'package:messagerie/core/store.dart';
 import 'package:messagerie/core/settings.dart';
+import 'package:messagerie/features/chat/checklist.dart';
 import 'package:messagerie/features/chat/conversation_media.dart';
 import 'package:messagerie/features/contacts/received_contact.dart';
 import 'package:messagerie/features/media/open_file.dart';
@@ -237,6 +239,69 @@ void main() {
     expect((j['s'] as Map)[jason], 'Jason');
     expect((j['s'] as Map).values.any((v) => '$v'.contains('_')), false);
     expect(j['a'], isA<Map>(), reason: 'photos des contacts pour les notifications');
+  });
+
+  test('« Marketplace » : jamais le nom d\'une personne (groupe, conversation, notifications)', () async {
+    expect(AppStore.isPlaceholderName('Marketplace'), true);
+    expect(AppStore.isPlaceholderName('Utilisateur de Facebook'), true);
+    expect(AppStore.isPlaceholderName('Donovan'), false);
+    // Dono a sa conversation seul à seul ; dans un groupe Messenger la passerelle l'appelle « Marketplace »
+    const dono = '@meta_4242:test.local';
+    hs.addRoomLive('!fbdono:test.local', protocol: 'meta', people: {dono: 'Dono Exemple'}, messages: [(dono, 'Salut')]);
+    hs.addRoomLive('!fbsoiree:test.local',
+        protocol: 'meta',
+        name: 'Soirée',
+        people: {dono: 'Marketplace', loicFb: 'Loïc Martin', '@meta_77:test.local': 'Paul'},
+        messages: [(dono, 'On se voit à 20 h ?')]);
+    await until(() => s.rooms['!fbsoiree:test.local'] != null && s.rooms['!fbdono:test.local'] != null, 'salons reçus');
+    final grp = s.rooms['!fbsoiree:test.local']!;
+    expect(s.senderName(grp, dono), 'Dono Exemple', reason: 'le vrai nom, jamais « Marketplace »');
+    final j = jsonDecode(s.notifNamesJson()) as Map;
+    expect((j['s'] as Map)[dono], 'Dono Exemple', reason: 'notifications appli fermée');
+    expect((j['r'] as Map)['!fbdono:test.local'][0], 'Dono Exemple');
+  });
+
+  test('Perso : seulement les contacts sans autre étiquette (Pub, Famille… n\'y sont plus)', () async {
+    final spamC = s.contacts().firstWhere((c) => c.name == 'Vendeur Pizza');
+    expect(s.hasTag(spamC, 'perso'), true, reason: 'sans étiquette : Perso par défaut');
+    final pub = await s.saveCustomTag(name: 'Pub', color: 0xFFFF0000, icon: 'campaign');
+    await s.addTagTo(spamC.key, pub);
+    expect(s.hasTag(s.contactByKey(spamC.key)!, 'perso'), false, reason: 'étiqueté Pub : plus dans Perso');
+    expect(s.hasTag(s.contactByKey(spamC.key)!, pub), true);
+    await s.addTagTo(spamC.key, 'perso');
+    expect(s.hasTag(s.contactByKey(spamC.key)!, 'perso'), true, reason: 'Perso choisi à la main : reste');
+    final loic = s.contacts().firstWhere((c) => c.name.startsWith('Loïc'));
+    await s.addTagTo(loic.key, 'famille');
+    expect(s.hasTag(s.contactByKey(loic.key)!, 'perso'), false, reason: 'Famille : idem');
+  });
+
+  test('liste en message : texte lisible partout, cases cochables, coches gardées', () async {
+    final text = checklistText('Courses', [('Lait', false), ('Pain', true), ('Œufs', false)]);
+    expect(text, '📝 Courses\n☐ Lait\n☑ Pain\n☐ Œufs');
+    final d = parseChecklist(text)!;
+    expect(d.title, 'Courses');
+    expect(d.items, [('Lait', false), ('Pain', true), ('Œufs', false)]);
+    // listes reçues d'ailleurs : [ ] / [x], ✅
+    expect(parseChecklist('À faire\n- [ ] Appeler\n- [x] Payer')!.items, [('Appeler', false), ('Payer', true)]);
+    expect(parseChecklist('Coucou\nça va ?'), isNull);
+    expect(parseChecklist('☐ seule ligne'), isNull);
+    final room = s.rooms['!wa1:test.local']!;
+    await s.sendText(room, text);
+    await until(() => hs.sent.any((m) => m['body'] == text), 'liste envoyée en texte');
+    await s.setListChecks('\$liste', {0, 1}, asSent: {1});
+    expect(s.data.checks['\$liste'], [0, 1]);
+    await s.setListChecks('\$liste', {1}, asSent: {1});
+    expect(s.data.checks.containsKey('\$liste'), false, reason: 'identique au message : rien à garder');
+  });
+
+  test('envoi sans limite de taille : fichier lu par morceaux, vraie vidéo, avancement', () async {
+    final room = s.rooms['!wa1:test.local']!;
+    final data = Uint8List.fromList(List.generate(300000, (i) => i % 256));
+    await s.sendMedia(room, XFile.fromData(data, name: 'film.mp4'), mime: 'video/mp4', name: 'film.mp4', caption: 'Regarde');
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.video' && m['body'] == 'Regarde' && m['info']?['size'] == 300000),
+        'vidéo envoyée entière');
+    expect(openKind('film.mp4', null), 'video', reason: 'lue dans l\'appli');
+    expect(openKind('film.mov', null), 'video');
   });
 
   test('partager un contact : fiche .vcf relisible, texte pour les réseaux sans fiche', () async {

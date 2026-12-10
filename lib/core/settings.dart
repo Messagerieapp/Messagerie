@@ -219,11 +219,14 @@ class ContactsData {
   Map<String, Map<String, dynamic>> starred;
   /// Message épinglé en haut d'une conversation : clé du contact -> identifiant du message
   Map<String, String> pinnedMsg;
+  /// Listes en message : identifiant du message -> numéros des lignes cochées (ici, sur tous mes appareils)
+  Map<String, List<int>> checks;
 
   ContactsData({
     Map<String, int>? muted,
     Map<String, Map<String, dynamic>>? starred,
     Map<String, String>? pinnedMsg,
+    Map<String, List<int>>? checks,
     List<String>? pinned,
     Map<String, int>? reminders,
     Map<String, int>? senderColors,
@@ -256,6 +259,7 @@ class ContactsData {
         muted = muted ?? {},
         starred = starred ?? {},
         pinnedMsg = pinnedMsg ?? {},
+        checks = checks ?? {},
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -287,6 +291,10 @@ class ContactsData {
       pinnedMsg: {
         for (final e in Map<String, dynamic>.from(j['pinnedMsg'] ?? const {}).entries)
           if (e.value is String) e.key: e.value as String
+      },
+      checks: {
+        for (final e in Map<String, dynamic>.from(j['checks'] ?? const {}).entries)
+          if (e.value is List) e.key: [for (final x in e.value as List) if (x is num) x.toInt()]
       },
       trash: Map<String, int>.from(j['trash'] ?? const {}),
       dismissed: List<String>.from(j['dismissed'] ?? const []),
@@ -325,6 +333,7 @@ class ContactsData {
         'muted': muted,
         'starred': starred,
         'pinnedMsg': pinnedMsg,
+        'checks': checks,
         'trash': trash,
         'dismissed': dismissed,
         'blocked': blocked,

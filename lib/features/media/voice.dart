@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
@@ -18,6 +19,15 @@ class VoiceRecorder extends ChangeNotifier {
   DateTime? _start;
   Timer? _tick;
   String? _path;
+  StreamSubscription<RecordState>? _stateSub;
+  static const _ch = MethodChannel('fr.louis.messagerie/snap');
+
+  static Future<void> _keepScreenOn(bool on) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _ch.invokeMethod('keepScreenOn', {'on': on});
+    } catch (_) {}
+  }
 
   int get elapsedMs => _start == null ? 0 : DateTime.now().difference(_start!).inMilliseconds;
 
@@ -28,10 +38,27 @@ class VoiceRecorder extends ChangeNotifier {
     await OkClaude.pause(true); // le micro est pour le message vocal
     final dir = await getTemporaryDirectory();
     _path = '${dir.path}/vocal-${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1),
+    // Vocaux coupés au milieu : par défaut, le micro se mettait en pause au moindre son d'une autre appli
+    // (notification, GPS…) et ne reprenait plus. Désormais l'enregistrement continue quoi qu'il arrive,
+    // et l'écran reste allumé pendant l'enregistrement (écran en veille = micro coupé par Android).
+    await _rec.start(
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 64000,
+          sampleRate: 44100,
+          numChannels: 1,
+          audioInterruption: AudioInterruptionMode.none,
+          audioRouteChange: AudioRouteChangeMode.follow, // casque débranché : on continue sur le micro du téléphone
+        ),
         path: _path!);
     _start = DateTime.now();
     recording = true;
+    unawaited(_keepScreenOn(true));
+    // filet de sécurité : si Android met quand même le micro en pause, on relance tout de suite
+    _stateSub?.cancel();
+    _stateSub = _rec.onStateChanged().listen((s) {
+      if (recording && s == RecordState.pause) unawaited(_rec.resume().catchError((_) {}));
+    });
     _tick = Timer.periodic(const Duration(milliseconds: 100), (_) => notifyListeners());
     notifyListeners();
     return true;
@@ -42,6 +69,9 @@ class VoiceRecorder extends ChangeNotifier {
     if (!recording) return null;
     unawaited(OkClaude.pause(false));
     _tick?.cancel();
+    _stateSub?.cancel();
+    _stateSub = null;
+    unawaited(_keepScreenOn(false));
     final ms = elapsedMs;
     final path = await _rec.stop();
     recording = false;
@@ -62,6 +92,8 @@ class VoiceRecorder extends ChangeNotifier {
   @override
   void dispose() {
     _tick?.cancel();
+    _stateSub?.cancel();
+    if (recording) unawaited(_keepScreenOn(false));
     _rec.dispose();
     super.dispose();
   }

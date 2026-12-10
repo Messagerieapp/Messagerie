@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:cross_file/cross_file.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -57,11 +58,15 @@ Future<void> sendShared(RoomInfo room, SharedPayload p, String message,
     {AppStore? via, Future<Uint8List> Function(SharedFile f)? read}) async {
   final s = via ?? store;
   final msg = message.trim();
-  final load = read ?? (f) => File(f.path).readAsBytes();
   for (var i = 0; i < p.files.length; i++) {
     final f = p.files[i];
-    final bytes = await load(f);
     final cap = i == 0 && msg.isNotEmpty ? msg : null;
+    if (read == null) {
+      // fichier du téléphone : envoyé par morceaux, quelle que soit sa taille
+      await s.sendMedia(room, XFile(f.path, name: f.name, mimeType: f.mime), mime: f.mime, name: f.name, caption: cap);
+      continue;
+    }
+    final bytes = await read(f);
     if (f.isImage) {
       await s.sendImage(room, bytes, f.mime, f.name, caption: cap);
     } else {
@@ -124,7 +129,7 @@ class ShareIn {
         if (p.isEmpty) {
           final ctx = appNavigatorKey.currentContext;
           if (ctx != null && ctx.mounted) {
-            toast(ctx, p.tooBig > 0 ? 'Fichier trop lourd (100 Mo maximum)' : 'Rien à partager dans ce contenu');
+            toast(ctx, p.tooBig > 0 ? 'Fichier trop lourd' : 'Rien à partager dans ce contenu');
           }
         } else {
           _waiting = p;
@@ -295,7 +300,7 @@ class _ShareInPageState extends State<ShareInPage> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: Text(
               [
-                if (p.tooBig > 0) '${p.tooBig} fichier${p.tooBig > 1 ? 's' : ''} trop lourd${p.tooBig > 1 ? 's' : ''} (100 Mo maximum)',
+                if (p.tooBig > 0) '${p.tooBig} fichier${p.tooBig > 1 ? 's' : ''} trop lourd${p.tooBig > 1 ? 's' : ''}',
                 if (p.failed > 0) '${p.failed} fichier${p.failed > 1 ? 's' : ''} illisible${p.failed > 1 ? 's' : ''}',
               ].join(' · '),
               style: TextStyle(color: scheme.error, fontSize: 13),

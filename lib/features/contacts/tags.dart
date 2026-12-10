@@ -245,7 +245,7 @@ class TagsPage extends StatelessWidget {
                       subtitle: Text(order[i] == 'all'
                           ? 'Toutes les conversations'
                           : order[i] == 'perso'
-                              ? '${count(order[i])} contact(s), par défaut tous ceux qui ne sont pas Pro'
+                              ? '${count(order[i])} contact(s), par défaut ceux qui n\'ont aucune autre étiquette'
                               : '${count(order[i])} contact(s)'),
                       onTap: order[i] == 'all'
                           ? null
@@ -352,7 +352,7 @@ class _TagMembersPageState extends State<TagMembersPage> {
             if (t == 'perso')
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
-                child: Text('Retirer un contact de Perso le passe en Pro.'),
+                child: Text('Par défaut, Perso montre les contacts sans autre étiquette. Retirer un contact de Perso le passe en Pro.'),
               ),
             Expanded(
               child: list.isEmpty

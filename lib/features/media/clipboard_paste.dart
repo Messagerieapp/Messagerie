@@ -40,7 +40,7 @@ if (\$i) { \$i.Save('${png.replaceAll("'", "''")}', [Drawing.Imaging.ImageFormat
       final l = line.trim();
       if (l.startsWith('F:')) {
         final f = File(l.substring(2));
-        if (await f.exists() && await f.length() <= 100 * 1024 * 1024) {
+        if (await f.exists() && await f.length() <= 8 * 1024 * 1024 * 1024) {
           out.add((f.uri.pathSegments.last, await f.readAsBytes()));
         }
       } else if (l == 'I') {

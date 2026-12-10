@@ -345,8 +345,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   if (_admin)
                     _Row(
                       leading: const _Icon(Icons.person_add_alt_1, Color(0xFF0A84FF)),
-                      title: 'Inviter quelqu\'un',
-                      value: 'QR code',
+                      title: 'Personnes et comptes',
+                      value: 'Créer, inviter',
                       onTap: () => _push(const MembersPage()),
                     ),
                 ],

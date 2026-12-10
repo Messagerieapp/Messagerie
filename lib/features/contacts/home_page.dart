@@ -50,6 +50,10 @@ class _HomePageState extends State<HomePage> {
   bool _reorderChips = false;
   String? _tag; // « pro » (pro, et pro avec exception) ou « famille » : seulement ces conversations
   bool _favTab = false;
+  // filtre « Non lus » (cumulable avec une étiquette ou un réseau) ; une conversation ouverte
+  // depuis ce filtre y reste jusqu'à ce qu'on le quitte, pour ne pas sauter sous le doigt
+  bool _unreadOnly = false;
+  final Set<String> _keptUnread = {};
   final Set<String> _picked = {};
   bool _picking = false;
 
@@ -182,6 +186,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _open(String key) {
+    if (_unreadOnly) _keptUnread.add(key);
     if (_wide) {
       if (mounted) setState(() => _selected = key);
     } else {
@@ -464,6 +469,7 @@ class _HomePageState extends State<HomePage> {
     if (favMode == 'tab' && _favTab) contacts = store.favorites;
     if (_filter != null) contacts = contacts.where((c) => store.networksOf(c).contains(_filter)).toList();
     if (_tag != null) contacts = contacts.where((c) => store.hasTag(c, _tag!)).toList();
+    if (_unreadOnly) contacts = contacts.where((c) => c.isUnread || _keptUnread.contains(c.key)).toList();
     // « Tout » sans recherche : sans les étiquettes « Masquer dans Tout » (ex. Pub)
     if (_tag == null && _query.isEmpty && !(favMode == 'tab' && _favTab)) {
       contacts = contacts.where((c) => !store.hiddenInAll(c)).toList();
@@ -473,7 +479,7 @@ class _HomePageState extends State<HomePage> {
       contacts = contacts.where((c) => AppStore.normalize(c.name).contains(q)).toList();
     }
     if (_query.isEmpty) contacts = store.pinnedFirst(contacts);
-    final showExtras = !_picking && _query.isEmpty && _filter == null && _tag == null;
+    final showExtras = !_picking && _query.isEmpty && _filter == null && _tag == null && !_unreadOnly;
     final favs = favMode == 'bubbles' && showExtras ? store.favorites : const <Contact>[];
     final suggestion = showExtras ? store.suggestions.firstOrNull : null;
 
@@ -581,10 +587,12 @@ class _HomePageState extends State<HomePage> {
                           _chip(
                             label: 'Tout',
                             count: store.unreadForChip(tag: 'all'),
-                            selected: _filter == null && _tag == null,
+                            selected: _filter == null && _tag == null && !_unreadOnly,
                             onTap: () => setState(() {
                               _filter = null;
                               _tag = null;
+                              _unreadOnly = false;
+                              _keptUnread.clear();
                             }),
                           ),
                       ] else
@@ -595,6 +603,17 @@ class _HomePageState extends State<HomePage> {
                           selected: _tag == id,
                           onTap: () => setState(() => _tag = _tag == id ? null : id),
                         ),
+                  // « Non lus » : seulement les conversations à lire (cumulable avec une étiquette ou un réseau)
+                  if (!store.data.hiddenChips.contains('unread'))
+                    _chip(
+                      label: 'Non lus',
+                      icon: Icons.mark_chat_unread_outlined,
+                      selected: _unreadOnly,
+                      onTap: () => setState(() {
+                        _unreadOnly = !_unreadOnly;
+                        _keptUnread.clear();
+                      }),
+                    ),
                   for (final n in store.usedNetworks)
                     _chip(
                       label: n.label,
@@ -646,7 +665,13 @@ class _HomePageState extends State<HomePage> {
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: Center(
-                      child: _favTab
+                      child: _unreadOnly
+                          ? const Column(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.check_circle_outline_rounded, size: 48, color: Colors.green),
+                              SizedBox(height: 8),
+                              Text('Tout est lu', textAlign: TextAlign.center),
+                            ])
+                          : _favTab
                           ? const Text(
                               'Pas encore de favoris.\nOuvre une conversation puis touche ☆.',
                               textAlign: TextAlign.center,

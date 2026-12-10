@@ -339,6 +339,14 @@ class MainActivity : FlutterActivity() {
                 "watchQuiet" -> { Watch.keepServiceOnPhone(this); result.success(true) }
                 "okClaudeSaver" -> { WakeWordService.setSaver(this, call.argument<Boolean>("on") == true); result.success(true) }
                 "okClaudePause" -> { WakeWordService.pause(call.argument<Boolean>("pause") ?: false); result.success(true) }
+                // vocal en cours d'enregistrement : l'écran ne se met pas en veille (sinon le micro est coupé)
+                "keepScreenOn" -> {
+                    try {
+                        if (call.argument<Boolean>("on") == true) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } catch (_: Exception) {}
+                    result.success(true)
+                }
                 "openOverlay" -> {
                     try {
                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

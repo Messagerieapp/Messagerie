@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.81
+- Appareil photo : choisis PHOTO ou VIDÉO comme sur ton téléphone ; les vidéos reçues se regardent dans l'appli ; photos et vidéos partent sans limite de taille, en qualité d'origine.
+- « + » → Liste : une liste à cocher (courses, à faire…) ; filtre « Non lus » sur l'accueil ; l'administrateur crée un compte directement (Réglages → Personnes et comptes).
+- Corrigés : vocaux coupés au milieu, nom « Marketplace » à la place d'un contact, contacts Pub (ou autre étiquette) qui restaient dans Perso, notification de réaction qui restait après l'avoir vue.
 ## 2.9.80
 - Sondages : on vote en cochant une case, sans envoyer de message ; nombre de votes et barre pour chaque choix, recocher retire le vote.
 - Messenger, Instagram… (pas de vrais sondages) : le sondage se coche aussi dans Messagerie, les autres votent avec 1️⃣ 2️⃣….

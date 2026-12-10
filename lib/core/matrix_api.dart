@@ -280,6 +280,28 @@ class MatrixApi {
         .toList();
   }
 
+  /// Crée directement le compte d'une personne (administrateur seulement), jamais administrateur.
+  /// Refuse si l'identifiant existe déjà (un compte existant n'est jamais modifié ici).
+  Future<String> createUser(String localpart, String password, {String? displayName}) async {
+    final domain = userId!.split(':').skip(1).join(':');
+    final id = '@$localpart:$domain';
+    var exists = true;
+    try {
+      await _request('GET', '/_synapse/admin/v2/users/${_enc(id)}');
+    } on MatrixException catch (e) {
+      if (e.status == 404) exists = false;
+      if (e.status != 404) rethrow;
+    }
+    if (exists) throw MatrixException(409, 'M_USER_IN_USE', 'Identifiant déjà pris');
+    await _request('PUT', '/_synapse/admin/v2/users/${_enc(id)}', body: {
+      'password': password,
+      'admin': false,
+      'deactivated': false,
+      if (displayName != null && displayName.trim().isNotEmpty) 'displayname': displayName.trim(),
+    });
+    return id;
+  }
+
   Future<void> resetPassword(String user, String newPassword) async {
     await _request('POST', '/_synapse/admin/v1/reset_password/${_enc(user)}',
         body: {'new_password': newPassword, 'logout_devices': false});
@@ -483,14 +505,63 @@ class MatrixApi {
     final res = await _http
         .post(_uri('/_matrix/media/v3/upload', {'filename': filename}),
             headers: {...authHeaders, 'Content-Type': contentType}, body: bytes)
-        .timeout(const Duration(minutes: 3));
+        .timeout(Duration(seconds: max(180, bytes.length ~/ (50 * 1024))));
     return _decode(res)['content_uri'] as String;
+  }
+
+  /// Envoi d'un gros fichier (vidéo, photo d'origine…) sans le charger en mémoire : lu morceau par morceau,
+  /// avec l'avancement. Pas de limite de taille côté appli ; le délai grandit avec la taille.
+  Future<String> uploadStream(Stream<List<int>> data, int length, String contentType, String filename,
+      {void Function(double)? onProgress}) async {
+    final req = http.StreamedRequest('POST', _uri('/_matrix/media/v3/upload', {'filename': filename}));
+    req.headers.addAll({...authHeaders, 'Content-Type': contentType});
+    req.contentLength = length;
+    var sent = 0;
+    var last = -1;
+    // le flux est copié dans la requête pendant qu'elle part (pas d'attente : sinon blocage)
+    () async {
+      try {
+        await for (final chunk in data) {
+          req.sink.add(chunk);
+          sent += chunk.length;
+          final pct = length == 0 ? 100 : (sent * 100 ~/ length);
+          if (pct != last) {
+            last = pct;
+            onProgress?.call(pct / 100);
+          }
+        }
+      } catch (e) {
+        req.sink.addError(e);
+      } finally {
+        await req.sink.close();
+      }
+    }();
+    // au moins 3 min, et de quoi passer à 50 Ko/s (connexion mobile faible)
+    final timeout = Duration(seconds: max(180, length ~/ (50 * 1024)));
+    final streamed = await _http.send(req).timeout(timeout);
+    final res = await http.Response.fromStream(streamed).timeout(timeout);
+    return _decode(res)['content_uri'] as String;
+  }
+
+  /// Taille maximale d'un envoi acceptée par le serveur (null = inconnue).
+  Future<int?> maxUploadSize() async {
+    try {
+      final r = await _request('GET', '/_matrix/client/v1/media/config');
+      return (r['m.upload.size'] as num?)?.toInt();
+    } catch (_) {
+      try {
+        final r = await _request('GET', '/_matrix/media/v3/config');
+        return (r['m.upload.size'] as num?)?.toInt();
+      } catch (_) {
+        return null;
+      }
+    }
   }
 
   Future<Uint8List> download(String mxc) async {
     final url = mediaUrl(mxc);
     if (url == null) throw MatrixException(400, 'M_INVALID', 'Média invalide');
-    final res = await _http.get(Uri.parse(url), headers: authHeaders).timeout(const Duration(minutes: 2));
+    final res = await _http.get(Uri.parse(url), headers: authHeaders).timeout(const Duration(minutes: 30));
     if (res.statusCode >= 400) throw MatrixException(res.statusCode, '', 'Téléchargement impossible');
     return res.bodyBytes;
   }

@@ -9,6 +9,7 @@ import '../contacts/reach.dart';
 import '../contacts/received_contact.dart';
 import '../location/location.dart';
 import '../location/poll.dart';
+import 'checklist.dart';
 import 'link_preview.dart';
 import '../media/images.dart';
 import '../media/open_file.dart';
@@ -82,14 +83,14 @@ class MessageBubble extends StatelessWidget {
     if (videoOnly) {
       content = LinkPreview(url: link, fg: fg, maxWidth: maxW.toDouble() - 60, alone: true, given: given, caption: rest);
     } else if (isVideoFile) {
-      // vidéo reçue (Reel, vidéo WhatsApp…) : vignette façon Messenger ; toucher = l'enregistrer
+      // vidéo reçue (Reel, vidéo WhatsApp…) : vignette façon Messenger ; toucher = la regarder dans l'appli
       content = VideoCard(
         url: msg.mxc!,
         info: LinkInfo(msg.mxc!, title: msg.caption, image: msg.thumb, video: true),
         loading: false,
         maxWidth: maxW.toDouble() - 60,
         share: false,
-        // toucher : lecteur vidéo du téléphone / du PC (« Ouvrir avec… »), ou téléchargement sur le web
+        // toucher : lue dans l'appli (téléphone, PC) ; format rare ou web : « Ouvrir avec… » / téléchargement
         onTap: () => openFileMsg(context, msg),
       );
     } else if (isMedia) {
@@ -157,14 +158,24 @@ class MessageBubble extends StatelessWidget {
     } else if (msg.msgtype == 'm.location' && msg.preview?['geo'] != null && !msg.deleted) {
       // position (WhatsApp, Telegram, Signal…) : toucher ouvre la carte
       content = LocationChip(geo: msg.preview!['geo']!, fg: fg);
+    } else if (!msg.deleted && msg.msgtype == 'm.text' && parseChecklist(msg.body) != null) {
+      // liste à cocher (envoyée d'ici ou reçue) : de vraies cases, cochables d'un doigt
+      content = ChecklistCard(msg: msg, data: parseChecklist(msg.body)!, fg: fg);
     } else if (PollChoices.isPoll(msg) && !msg.deleted) {
       // sondage : la question et les choix, toucher un choix = voter
       content = PollChoices(msg: msg, fg: fg);
-    } else if (msg.pending && msg.isImage) {
+    } else if (msg.pending && msg.mxc == null && (msg.isImage || msg.msgtype == 'm.video' || msg.msgtype == 'm.file')) {
+      // envoi en cours (gros fichiers : avancement en pour cent)
+      final p = msg.progress;
+      final what = msg.isImage ? 'la photo' : (msg.msgtype == 'm.video' ? 'la vidéo' : 'du fichier');
       content = Row(mainAxisSize: MainAxisSize.min, children: [
-        SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: fg)),
+        SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2.2, color: fg, value: p != null && p > 0 ? p : null)),
         const SizedBox(width: 8),
-        Text('Envoi de la photo…', style: TextStyle(color: fg)),
+        Text(p != null && p > 0 && p < 1 ? 'Envoi de $what… ${(p * 100).round()} %' : 'Envoi de $what…',
+            style: TextStyle(color: fg, fontFeatures: const [FontFeature.tabularFigures()])),
       ]);
     } else {
       // Texte simple (pas de sélection : l'appui long reste pour les réactions), liens touchables + aperçu.

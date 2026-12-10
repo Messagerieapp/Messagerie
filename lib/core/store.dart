@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:cross_file/cross_file.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'local_cache.dart';
@@ -595,7 +596,18 @@ class AppStore extends ChangeNotifier {
         if (uid == null) return;
         room.knownMembers.add(uid);
         final dn = content['displayname'];
-        if (dn is String && dn.isNotEmpty) room.displayNames[uid] = dn;
+        // « Marketplace », « Utilisateur de Facebook »… : nom de remplacement de la passerelle, jamais
+        // celui de la personne. On garde le vrai nom déjà connu (ici ou dans une autre conversation).
+        if (dn is String && dn.isNotEmpty) {
+          if (!isPlaceholderName(dn)) {
+            room.displayNames[uid] = dn;
+            _goodNames[uid] = dn;
+          } else if (_goodNames[uid] != null) {
+            room.displayNames[uid] = _goodNames[uid]!;
+          } else {
+            room.displayNames.remove(uid);
+          }
+        }
         final av = content['avatar_url'];
         if (av is String && av.startsWith('mxc://')) room.memberAvatars[uid] = av;
       case 'm.bridge':
@@ -1188,11 +1200,11 @@ class AppStore extends ChangeNotifier {
   bool isGroup(RoomInfo room) => _otherPeople(room).length > 1 || room.joinedCount > 3;
 
   String roomName(RoomInfo room) {
-    var n = room.explicitName;
+    var n = isPlaceholderName(room.explicitName) ? null : room.explicitName;
     if (n == null) {
       final others = _otherPeople(room);
       if (others.isNotEmpty) {
-        n = others.map((u) => room.displayNames[u] ?? _localName(u)).join(', ');
+        n = others.map((u) => _plainName(room, u)).join(', ');
       }
     }
     n ??= room.canonicalAlias ?? 'Conversation';
@@ -1230,6 +1242,7 @@ class AppStore extends ChangeNotifier {
     final rr = <String, List<Object>>{};
     final ss = <String, String>{};
     final aa = <String, String>{};
+    final dmNamed = <String>{};
     for (final c in contacts(includeTrash: true, focus: false)) {
       final face = avatarOf(c);
       for (final r in c.rooms) {
@@ -1237,12 +1250,14 @@ class AppStore extends ChangeNotifier {
         rr[r.id] = [group ? roomName(r) : c.name, group ? 1 : 0, networkOf(r)?.label ?? ''];
         for (final e in r.displayNames.entries) {
           if (ss.length > 5000) break;
-          if (e.key != myUserId) ss[e.key] = cleanName(e.value);
+          // le nom de la conversation seul à seul (plus bas) l'emporte toujours sur celui vu dans un groupe
+          if (e.key != myUserId && !dmNamed.contains(e.key) && !isPlaceholderName(e.value)) ss[e.key] = cleanName(e.value);
         }
         // conversation à deux : la personne porte le nom du contact (fusionné, renommé)
         if (!group) {
           for (final u in _otherPeople(r)) {
             ss[u] = c.name;
+            dmNamed.add(u);
             if (face != null) aa[u] = face;
           }
         } else {
@@ -1255,13 +1270,48 @@ class AppStore extends ChangeNotifier {
     return jsonEncode({'r': rr, 's': ss, 'a': aa});
   }
 
+  /// Vrais noms vus pour chaque personne (toutes conversations) : remplacent un nom de remplacement.
+  final Map<String, String> _goodNames = {};
+
+  /// Nom que la passerelle donne faute de mieux (Messenger : « Marketplace » pour une personne
+  /// rencontrée via Marketplace, « Utilisateur de Facebook »…) : jamais affiché comme nom de personne.
+  static bool isPlaceholderName(String? n) {
+    if (n == null) return false;
+    final k = normalize(n);
+    return const {
+      'marketplace',
+      'facebook marketplace',
+      'utilisateur de facebook',
+      'utilisateur facebook',
+      'facebook user',
+      'utilisateur de messenger',
+      'messenger user',
+      'instagram user',
+      'utilisateur d instagram',
+      'utilisateur instagram',
+    }.contains(k);
+  }
+
   static String cleanName(String n) => n
       .replaceAll(RegExp(r'\s*\((WA|WhatsApp|SMS|Messenger|Facebook|Instagram)\)\s*$', caseSensitive: false), '')
       .trim();
 
+  /// Nom d'une personne d'après les conversations seulement (sans passer par les contacts).
+  String _plainName(RoomInfo room, String userId) {
+    final n = room.displayNames[userId] ?? _goodNames[userId];
+    return n != null && !isPlaceholderName(n) ? n : _localName(userId);
+  }
+
   String senderName(RoomInfo room, String userId) {
     if (userId == myUserId) return 'Toi';
-    return cleanName(room.displayNames[userId] ?? _localName(userId));
+    final n = room.displayNames[userId] ?? _goodNames[userId];
+    if (n != null && !isPlaceholderName(n)) return cleanName(n);
+    // pas de vrai nom dans ce groupe : celui de sa conversation seul à seul (contact fusionné, renommé)
+    if (_contactsCache != null && isGroup(room)) {
+      final own = contactOfUser(userId)?.name;
+      if (own != null && own.isNotEmpty && !isPlaceholderName(own)) return own;
+    }
+    return _localName(userId);
   }
 
   static String normalize(String s) {
@@ -1954,6 +2004,69 @@ class AppStore extends ChangeNotifier {
     });
   }
 
+  /// Envoi d'une photo, vidéo ou d'un fichier de n'importe quelle taille, lu par morceaux (jamais en entier
+  /// en mémoire), avec l'avancement affiché dans la bulle. En cas d'échec, « Réessayer » reprend le même fichier.
+  Future<void> sendMedia(RoomInfo room, XFile file,
+      {required String mime, String? name, int? width, int? height, int? durationMs, String? replyTo, String? caption}) async {
+    final filename = (name != null && name.isNotEmpty) ? name : (file.name.isNotEmpty ? file.name : 'fichier');
+    final kind = mime.startsWith('image/') && mime != 'image/heic'
+        ? 'm.image'
+        : mime.startsWith('video/')
+            ? 'm.video'
+            : 'm.file';
+    final txn = MatrixApi.txnId();
+    final cap = caption?.trim() ?? '';
+    final local = _localEcho(
+        room,
+        switch (kind) { 'm.image' => '📷 Photo', 'm.video' => '🎬 Vidéo', _ => '📎 $filename' },
+        kind,
+        txn,
+        replyTo: replyTo);
+    if (cap.isNotEmpty) local.caption = cap;
+    local.progress = 0;
+    _pendingMedia[local.eventId] = (target) =>
+        sendMedia(target, file, mime: mime, name: name, width: width, height: height, durationMs: durationMs, caption: caption);
+    await _sendWithEcho(room, local, () async {
+      final size = await file.length();
+      var shown = 0.0;
+      final mxc = await api!.uploadStream(file.openRead(), size, mime, filename, onProgress: (p) {
+        // pas plus d'un rafraîchissement par pour cent
+        if (p - shown >= 0.01 || p >= 1) {
+          shown = p;
+          local.progress = p;
+          notifyListeners();
+        }
+      });
+      if (kind == 'm.image' && (width == null || height == null) && size < 40 * 1024 * 1024) {
+        try {
+          final codec = await ui.instantiateImageCodec(await file.readAsBytes());
+          final f = await codec.getNextFrame();
+          width = f.image.width;
+          height = f.image.height;
+          f.image.dispose();
+        } catch (_) {}
+      }
+      return _withReply({
+        'msgtype': kind,
+        'body': cap.isNotEmpty ? cap : filename,
+        'filename': filename,
+        'url': mxc,
+        'info': {
+          'mimetype': mime,
+          'size': size,
+          if (width != null) 'w': width,
+          if (height != null) 'h': height,
+          if (durationMs != null) 'duration': durationMs,
+        },
+      }, replyTo);
+    });
+    local.progress = null;
+    if (!local.failed) _pendingMedia.remove('local-$txn');
+  }
+
+  /// Fichiers dont l'envoi a échoué avant d'arriver sur le serveur : de quoi les renvoyer à l'identique.
+  final Map<String, Future<void> Function(RoomInfo)> _pendingMedia = {};
+
   Future<void> sendVoice(RoomInfo room, Uint8List bytes, String mime, int durationMs, {String? replyTo}) async {
     final txn = MatrixApi.txnId();
     final ext = mime.contains('ogg') ? 'ogg' : 'm4a';
@@ -1993,6 +2106,9 @@ class AppStore extends ChangeNotifier {
   /// Envoie à nouveau le contenu d'un message (texte, photo, vocal, fichier) dans [target].
   Future<void> resend(Msg m, RoomInfo target, {bool keepReply = false}) async {
     final reply = keepReply && target.id == m.roomId ? m.replyTo : null;
+    // gros fichier jamais arrivé sur le serveur : on renvoie le même fichier
+    final again = m.mxc == null ? _pendingMedia.remove(m.eventId) : null;
+    if (again != null) return again(target);
     if (m.msgtype == 'm.text' || m.msgtype == 'm.notice' || m.mxc == null) {
       await sendText(target, m.body, replyTo: reply);
       return;
@@ -2051,6 +2167,21 @@ class AppStore extends ChangeNotifier {
   // ---------- Messages importants, message épinglé, réponse en privé ----------
 
   bool isStarred(String eventId) => data.starred.containsKey(eventId);
+
+  /// Listes en message : mes coches (suivies sur tous mes appareils). [asSent] = coches écrites dans le
+  /// message lui-même : identiques, on ne garde rien (les corrections de l'auteur s'affichent alors telles quelles).
+  Future<void> setListChecks(String eventId, Set<int> on, {Set<int>? asSent}) async {
+    data.checks.remove(eventId);
+    if (asSent == null || !setEquals(on, asSent)) {
+      data.checks[eventId] = on.toList()..sort();
+      // les plus anciennes s'effacent : jamais plus de 300 listes gardées
+      while (data.checks.length > 300) {
+        data.checks.remove(data.checks.keys.first);
+      }
+    }
+    notifyListeners();
+    await _saveContactsData();
+  }
 
   /// Étoile sur un message (gardée dans le compte : visible sur tous les appareils).
   Future<void> toggleStar(Msg m) async {
@@ -2563,7 +2694,8 @@ class AppStore extends ChangeNotifier {
   Future<void> removeTagFrom(String key, String tag) async {
     final c = contactByKey(key);
     final set = {...tagsOf(key, rooms: c?.rooms)}..remove(tag);
-    if (tag == 'perso') set.add('pro');
+    // retiré de Perso sans autre étiquette : il passe en Pro (sinon il resterait Perso par défaut)
+    if (tag == 'perso' && set.isEmpty) set.add('pro');
     if (tag == 'pro') _clearProFlags(key, c);
     _setTagsLocal(key, set, c);
     await _saveContactsData();
@@ -2648,9 +2780,13 @@ class AppStore extends ChangeNotifier {
 
   bool hasTag(Contact c, String tag) {
     if (tag == 'pro') return c.rooms.any((r) => isProRoom(r, contactKey: c.key));
-    // Perso par défaut : tout contact qui n'est pas pro (Famille, Amis… compris), ou marqué Perso à la main
+    // Perso : marqué Perso à la main, ou par défaut tout contact sans aucune autre étiquette.
+    // Un contact rangé ailleurs (Pub, Famille, une étiquette perso…) n'apparaît plus dans Perso.
     if (tag == 'perso') {
-      return tagsOf(c.key, rooms: c.rooms).contains('perso') || !c.rooms.any((r) => isProRoom(r, contactKey: c.key));
+      final t = tagsOf(c.key, rooms: c.rooms);
+      if (t.contains('perso')) return true;
+      if (t.isNotEmpty) return false;
+      return !c.rooms.any((r) => isProRoom(r, contactKey: c.key));
     }
     return tagsOf(c.key, rooms: c.rooms).contains(tag);
   }

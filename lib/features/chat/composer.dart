@@ -544,14 +544,14 @@ class ComposerState extends State<Composer> {
                           else ...[
                             if (hasCamera)
                               IconButton(
-                                tooltip: 'Prendre une photo',
+                                tooltip: 'Photo ou vidéo',
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () => pickAndSendImage(context, widget.sendRoom, replyTo: _replyId, source: ImageSource.camera)
                                     .then((_) => widget.onCancelReply()),
                                 icon: const Icon(Icons.photo_camera_outlined),
                               ),
                             IconButton(
-                              tooltip: 'Envoyer une photo',
+                              tooltip: 'Photos et vidéos',
                               visualDensity: VisualDensity.compact,
                               onPressed: () => pickAndSendImage(context, widget.sendRoom, replyTo: _replyId, source: ImageSource.gallery)
                                   .then((_) => widget.onCancelReply()),

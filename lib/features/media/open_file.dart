@@ -13,6 +13,7 @@ import '../common/widgets.dart';
 import 'images.dart';
 import 'pdf_page.dart';
 import 'save.dart';
+import 'video_page.dart';
 import 'web_download.dart';
 
 /// Type d'un fichier d'après son nom (envoi et ouverture) : tous les formats courants.
@@ -104,6 +105,8 @@ String mimeForName(String name, [String? given]) {
 String openKind(String name, String? mime) {
   final m = mimeForName(name, mime);
   if (m == 'application/pdf') return 'pdf';
+  // vidéos courantes : lues dans l'appli (les formats rares partent vers une autre appli)
+  if (const {'video/mp4', 'video/quicktime', 'video/x-m4v', 'video/webm', 'video/3gpp'}.contains(m)) return 'video';
   if (const {'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp'}.contains(m)) return 'image';
   if (m.startsWith('text/') || const {'application/json', 'application/xml'}.contains(m)) {
     return m == 'text/vcard' || m == 'text/calendar' || m == 'text/html' ? 'other' : 'text';
@@ -130,6 +133,9 @@ Future<void> openFileMsg(BuildContext context, Msg m) async {
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfPage(mxc: mxc, name: name)));
     case 'image':
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => GalleryPage(mxcs: [mxc])));
+    case 'video' when !kIsWeb:
+      await Navigator.of(context).push(MaterialPageRoute(
+          builder: (ctx) => VideoPage(mxc: mxc, name: name, mime: mime, onMore: () => openElsewhere(ctx, mxc, name, mime))));
     case 'text':
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TextFilePage(mxc: mxc, name: name, mime: mime)));
     default:

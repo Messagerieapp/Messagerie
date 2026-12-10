@@ -8,9 +8,10 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/app.dart';
 import '../common/disk_image.dart';
 import '../common/widgets.dart';
+import 'camera_page.dart';
 import 'save.dart';
 
-/// Choisir une photo (galerie ou appareil photo) et l'envoyer.
+/// Choisir une photo ou une vidéo (galerie ou appareil photo) et l'envoyer, en qualité d'origine.
 Future<void> pickAndSendImage(BuildContext context, RoomInfo room, {String? replyTo, ImageSource? source}) async {
   final mobile = !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
   if (source == ImageSource.gallery) return pickAndSendFromGallery(context, room, replyTo: replyTo);
@@ -24,39 +25,67 @@ Future<void> pickAndSendImage(BuildContext context, RoomInfo room, {String? repl
           ListTile(
             leading: const Icon(Icons.photo_library_outlined),
             title: const Text('Galerie'),
+            subtitle: const Text('Photos et vidéos'),
             onTap: () => Navigator.pop(ctx, ImageSource.gallery),
           ),
           ListTile(
             leading: const Icon(Icons.photo_camera_outlined),
             title: const Text('Appareil photo'),
+            subtitle: const Text('Photo ou vidéo'),
             onTap: () => Navigator.pop(ctx, ImageSource.camera),
           ),
         ]),
       ),
     );
   }
-  if (source == null) return;
-  final img = await ImagePicker().pickImage(source: source, maxWidth: 2560, maxHeight: 2560, imageQuality: 88);
-  if (img == null) return;
-  final bytes = await img.readAsBytes();
-  final size = await imageSize(bytes);
-  final name = img.name.isNotEmpty ? img.name : 'photo.jpg';
-  await store.sendImage(room, bytes, img.mimeType ?? _mimeFromName(name), name,
-      width: size?.$1, height: size?.$2, replyTo: replyTo);
+  if (source == null || !context.mounted) return;
+  if (source == ImageSource.gallery) return pickAndSendFromGallery(context, room, replyTo: replyTo);
+  // appareil photo de l'appli : PHOTO / VIDÉO comme celui du téléphone
+  final shot = await openCamera(context);
+  if (shot == null) return;
+  final name = shot.file.name.isNotEmpty ? shot.file.name : (shot.video ? 'video.mp4' : 'photo.jpg');
+  await store.sendMedia(room, shot.file,
+      mime: shot.video ? _videoMime(name) : (shot.file.mimeType ?? _mimeFromName(name)),
+      name: name,
+      durationMs: shot.durationMs,
+      caption: shot.caption,
+      replyTo: replyTo);
 }
 
-/// Photos déjà prises (plusieurs possibles : elles s'affichent en pile dans la conversation).
+/// Photos et vidéos déjà prises (plusieurs possibles : les photos s'affichent en pile), en qualité d'origine.
 Future<void> pickAndSendFromGallery(BuildContext context, RoomInfo room, {String? replyTo}) async {
-  final imgs = await ImagePicker().pickMultiImage(maxWidth: 2560, maxHeight: 2560, imageQuality: 88, limit: 30);
+  List<XFile> items;
+  try {
+    items = await ImagePicker().pickMultipleMedia(limit: 30);
+  } catch (_) {
+    // ancien sélecteur : photos seulement
+    items = await ImagePicker().pickMultiImage(limit: 30);
+  }
   var first = true;
-  for (final img in imgs) {
-    final bytes = await img.readAsBytes();
-    final size = await imageSize(bytes);
-    final name = img.name.isNotEmpty ? img.name : 'photo.jpg';
-    await store.sendImage(room, bytes, img.mimeType ?? _mimeFromName(name), name,
-        width: size?.$1, height: size?.$2, replyTo: first ? replyTo : null);
+  for (final f in items) {
+    final name = f.name.isNotEmpty ? f.name : 'photo.jpg';
+    final video = (f.mimeType ?? '').startsWith('video/') || _isVideoName(name);
+    try {
+      await store.sendMedia(room, f,
+          mime: video ? (f.mimeType ?? _videoMime(name)) : (f.mimeType ?? _mimeFromName(name)),
+          name: name,
+          replyTo: first ? replyTo : null);
+    } catch (_) {
+      if (context.mounted) toast(context, 'Envoi de $name impossible');
+    }
     first = false;
   }
+}
+
+bool _isVideoName(String n) => RegExp(r'\.(mp4|mov|m4v|3gp|webm|mkv|avi)$', caseSensitive: false).hasMatch(n);
+
+String _videoMime(String n) {
+  final l = n.toLowerCase();
+  if (l.endsWith('.mov')) return 'video/quicktime';
+  if (l.endsWith('.webm')) return 'video/webm';
+  if (l.endsWith('.3gp')) return 'video/3gpp';
+  if (l.endsWith('.mkv')) return 'video/x-matroska';
+  return 'video/mp4';
 }
 
 /// Vrai sur téléphone (appareil photo disponible).

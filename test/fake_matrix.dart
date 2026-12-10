@@ -74,6 +74,19 @@ class FakeMatrix {
     };
   }
 
+  /// Salon ajouté après la connexion : livré tel quel à la prochaine synchro.
+  void addRoomLive(String id,
+      {required String protocol, required Map<String, String> people, String? name, List<(String, String)> messages = const []}) {
+    addRoom(id, protocol: protocol, people: people, name: name, messages: messages);
+    _pending.add({
+      'rooms': {
+        'join': {id: rooms[id]}
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
   /// Prochaine synchro : un nouveau message (et son compteur de non lus).
   void push(String roomId, String sender, String body, {int unread = 1, String? eventId}) {
     _pending.add({
@@ -200,7 +213,7 @@ class FakeMatrix {
   Future<void> _handle(HttpRequest req) async {
     final path = req.uri.path;
     requests.add('${req.method} $path');
-    final body = await utf8.decodeStream(req);
+    final body = const Utf8Decoder(allowMalformed: true).convert(await req.fold<List<int>>(<int>[], (a, b) => a..addAll(b)));
     Object? out = {};
     var status = 200;
     if (path == '/_matrix/media/v3/upload') {

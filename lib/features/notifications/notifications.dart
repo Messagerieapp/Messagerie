@@ -296,18 +296,35 @@ class Notifications with WidgetsBindingObserver {
     _cleanupTimer = Timer(const Duration(milliseconds: 800), () => unawaited(_cleanup()));
   }
 
+  /// Conversation ouverte : ses notifications de réactions (« Marie a réagi 👍 ») ont été vues, on les retire.
+  Future<void> clearReactions(Iterable<String> roomIds) async {
+    if (!_ready) return;
+    for (final id in roomIds) {
+      final nid = '$id|r'.hashCode;
+      try {
+        forgetNotifHistory(nid);
+        await _plugin.cancel(id: nid);
+      } catch (_) {}
+    }
+  }
+
   /// Une conversation lue (ici, sur un autre appareil ou dans l'appli d'origine) : sa notification disparaît.
   /// Plus aucun message non lu : toutes les notifications de messages disparaissent.
   Future<void> _cleanup() async {
     try {
       final byId = {for (final r in store.rooms.values) r.id.hashCode: r};
       final reactionIds = {for (final r in store.rooms.values) '${r.id}|r'.hashCode};
+      final seenReactionIds = {
+        if (_foreground)
+          for (final id in store.visibleRooms) '$id|r'.hashCode
+      };
       final anyUnread = store.rooms.values.any((r) => r.unread > 0 || r.markedUnread);
       if (isAndroid) {
         bool read(ActiveNotification n) {
           final id = n.id;
           if (id == null || (n.channelId != null && n.channelId != messagesChannelId)) return false;
-          if (reactionIds.contains(id)) return false; // réaction : reste jusqu'à ce qu'on la balaie
+          // réaction : disparaît dès que la conversation est vue (ouverte), sinon reste jusqu'à ce qu'on la balaie
+          if (reactionIds.contains(id)) return seenReactionIds.contains(id);
           final r = byId[id];
           return r == null ? !anyUnread : (r.unread == 0 && !r.markedUnread);
         }
@@ -1073,8 +1090,10 @@ class _BackgroundSync extends TaskHandler {
   /// Nom d'une personne : celui de l'appli, sinon celui de la conversation (évènements reçus), sinon
   /// demandé au serveur, sinon un nom de secours lisible (« Contact Messenger », numéro).
   Future<String> _personName(String roomId, String userId, Map<String, String> fromSync) async {
-    final known = _appPeople[userId] ?? fromSync[userId] ?? _fetchedNames[userId];
-    if (known != null && known.isNotEmpty) return AppStore.cleanName(known);
+    final known = [_appPeople[userId], fromSync[userId], _fetchedNames[userId]]
+        .where((n) => n != null && n.isNotEmpty && !AppStore.isPlaceholderName(n))
+        .firstOrNull;
+    if (known != null) return AppStore.cleanName(known);
     try {
       final r = await _http
           .get(
@@ -1083,7 +1102,9 @@ class _BackgroundSync extends TaskHandler {
               headers: {'Authorization': 'Bearer $_token'})
           .timeout(const Duration(seconds: 10));
       final dn = r.statusCode == 200 ? (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['displayname'] : null;
-      if (dn is String && dn.trim().isNotEmpty) return AppStore.cleanName(_fetchedNames[userId] = dn);
+      if (dn is String && dn.trim().isNotEmpty && !AppStore.isPlaceholderName(dn)) {
+        return AppStore.cleanName(_fetchedNames[userId] = dn);
+      }
     } catch (_) {}
     return AppStore.friendlyId(userId);
   }
@@ -1282,13 +1303,16 @@ class _BackgroundSync extends TaskHandler {
         if (ev is! Map) continue;
         final c = ev['content'];
         if (c is! Map) continue;
-        if (ev['type'] == 'm.room.member' && c['displayname'] is String && ev['state_key'] is String) {
+        if (ev['type'] == 'm.room.member' && c['displayname'] is String && ev['state_key'] is String &&
+            !AppStore.isPlaceholderName(c['displayname'] as String)) {
           names[ev['state_key']] = c['displayname'];
         }
         if (ev['type'] == 'm.room.member' && c['avatar_url'] is String && ev['state_key'] is String) {
           avatars[ev['state_key']] = c['avatar_url'];
         }
-        if (ev['type'] == 'm.room.name' && c['name'] is String) roomName = c['name'];
+        if (ev['type'] == 'm.room.name' && c['name'] is String && !AppStore.isPlaceholderName(c['name'] as String)) {
+          roomName = c['name'];
+        }
         if (ev['type'] == 'm.bridge' && c['protocol'] is Map) protocol = c['protocol']['id']?.toString();
       }
       final events = fresh[entry.key]!;

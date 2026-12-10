@@ -5,6 +5,7 @@ import '../../core/app.dart';
 import 'open_file.dart';
 import '../location/location.dart';
 import '../location/poll.dart';
+import '../chat/checklist.dart';
 import '../contacts/share_contact.dart';
 import '../common/widgets.dart';
 import 'images.dart';
@@ -43,6 +44,12 @@ Future<void> showAttachMenu(BuildContext context, RoomInfo room,
           subtitle: const Text('Envoyer l\'endroit où tu es'),
           onTap: () => Navigator.pop(ctx, 'position'),
         ),
+        ListTile(
+          leading: const Icon(Icons.checklist_rounded),
+          title: const Text('Liste'),
+          subtitle: const Text('Courses, choses à faire… à cocher'),
+          onTap: () => Navigator.pop(ctx, 'list'),
+        ),
         if (!(store.networkOf(room)?.viaPhone ?? false))
           ListTile(
             leading: const Icon(Icons.poll_outlined),
@@ -70,6 +77,7 @@ Future<void> showAttachMenu(BuildContext context, RoomInfo room,
   if (choice == 'photo') return pickAndSendImage(context, room, replyTo: replyTo);
   if (choice == 'position') return shareMyPosition(context, room, replyTo: replyTo);
   if (choice == 'poll') return createPoll(context, room);
+  if (choice == 'list') return createChecklist(context, room, replyTo: replyTo);
   if (choice == 'contact') {
     final c = await pickContact(context);
     if (c == null || !context.mounted) return;
@@ -94,18 +102,10 @@ Future<void> pickAndSendFile(BuildContext context, RoomInfo room, {String? reply
   }
   for (final f in files) {
     try {
-      final bytes = await f.xFile.readAsBytes();
-      if (bytes.length > 100 * 1024 * 1024) {
-        if (context.mounted) toast(context, '${f.name} est trop lourd (100 Mo maximum)');
-        continue;
-      }
       final ext = (f.extension ?? '').replaceAll('.', '').toLowerCase();
       final mime = mimeForName(f.name, fileMimes[ext]);
-      if (mime.startsWith('image/') && mime != 'image/heic') {
-        await store.sendImage(room, bytes, mime, f.name, replyTo: replyTo);
-      } else {
-        await store.sendFile(room, bytes, mime, f.name, replyTo: replyTo);
-      }
+      // aucune limite de taille : le fichier part par morceaux, avec l'avancement dans la bulle
+      await store.sendMedia(room, f.xFile, mime: mime, name: f.name, replyTo: replyTo);
     } catch (_) {
       if (context.mounted) toast(context, 'Envoi de ${f.name} impossible');
     }

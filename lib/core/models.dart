@@ -91,6 +91,8 @@ class Msg {
   String? caption;
   /// Aperçu de lien fourni par la passerelle (com.beeper.linkpreviews) : url, title, image, site.
   Map<String, String>? preview;
+  /// Envoi en cours d'un gros fichier : avancement de 0 à 1 (null = inconnu).
+  double? progress;
 
   Msg({
     required this.eventId,
