@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.86
+- Conversations qui restaient « non lues » (réaction, vote ou modification arrivés après le dernier message, surtout WhatsApp) : réparé, même quand tu lis sur WhatsApp.
+- Mini-fenêtre : elle reste à l'écran quand tu appuies sur Accueil (mode « image dans l'image » d'Android, sans autorisation à donner) ; boutons de la mini-fenêtre réparés.
+- Touche retour : efface d'abord la recherche de l'accueil. Appareil photo : plus d'écran noir au retour, vidéo gardée si un appel l'interrompt.
 ## 2.9.85
 - Mini-fenêtre : les photos et vidéos aussi (appui long → « Garder en mini-fenêtre »), la vidéo se lit dedans.
 - Coin en bas à droite pour l'agrandir ou la rapetisser (double-toucher le coin = taille automatique).
