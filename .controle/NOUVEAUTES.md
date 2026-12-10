@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.83
+- Puces de l'accueil : en mode déplacement, glisse pour atteindre celles du bout, appui long pour en déplacer une ; « Non lus » se déplace comme les autres.
+- Mises à jour plus sûres : le fichier est vérifié entier avant l'installation, et retéléchargé tout seul en cas d'échec.
 ## 2.9.82
 - Listes : tout le monde peut les modifier (bouton « Modifier » : ajouter, retirer, renommer, cocher) ; les coches partent chez tous, l'ancienne version se replie.
 - Le filtre « Non lus » est maintenant la première puce de l'accueil, avec le nombre de messages à lire.

@@ -206,11 +206,24 @@ object AutoUpdate {
 
         log(ctx, "téléchargement $remote (actuelle $cur)")
         val apk = File(ctx.cacheDir, "mise-a-jour.apk")
-        try {
-            val c = URL("$hs/app/Messagerie.apk").openConnection() as HttpURLConnection
-            c.connectTimeout = 15_000; c.readTimeout = 60_000
-            c.inputStream.use { input -> apk.outputStream().use { input.copyTo(it) } }
-        } catch (e: Exception) { apk.delete(); log(ctx, "téléchargement échoué (${e.javaClass.simpleName})"); return false }
+        // fichier complet exigé : taille annoncée par le serveur vérifiée, 3 essais (un téléchargement coupé
+        // ou mélangé avec une version publiée pendant ce temps donnait « application non installée »)
+        var ok = false
+        for (attempt in 1..3) {
+            try {
+                apk.delete()
+                val c = URL("$hs/app/Messagerie.apk").openConnection() as HttpURLConnection
+                c.connectTimeout = 15_000; c.readTimeout = 60_000
+                c.setRequestProperty("Cache-Control", "no-cache")
+                val expected = c.contentLengthLong
+                c.inputStream.use { input -> apk.outputStream().use { input.copyTo(it) } }
+                if (expected > 0 && apk.length() != expected) {
+                    log(ctx, "téléchargement incomplet (${apk.length()}/$expected), essai $attempt"); continue
+                }
+                ok = true; break
+            } catch (e: Exception) { log(ctx, "téléchargement échoué (${e.javaClass.simpleName}), essai $attempt") }
+        }
+        if (!ok) { apk.delete(); return false }
         // le fichier doit être une version plus récente de cette même appli
         val archived = ctx.packageManager.getPackageArchiveInfo(apk.path, 0)
         if (archived == null || archived.packageName != ctx.packageName || !newer(archived.versionName ?: "0", cur)) {
@@ -328,6 +341,17 @@ class UpdateResult : BroadcastReceiver() {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.take(120) ?: ""
         AutoUpdate.log(ctx, "résultat $status $msg")
+        if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            // échec (fichier abîmé…) : on retélécharge tout seul, deux fois au plus d'affilée
+            val p = ctx.getSharedPreferences("mise_a_jour", Context.MODE_PRIVATE)
+            val tries = p.getInt("echecs", 0)
+            if (tries < 2) {
+                p.edit().putInt("echecs", tries + 1).remove("pending").apply()
+                Thread { try { Thread.sleep(20_000); AutoUpdate.run(ctx.applicationContext, now = true) } catch (_: Throwable) {} }.start()
+            }
+        } else if (status == PackageInstaller.STATUS_SUCCESS) {
+            ctx.getSharedPreferences("mise_a_jour", Context.MODE_PRIVATE).edit().remove("echecs").apply()
+        }
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
             val confirm = if (Build.VERSION.SDK_INT >= 33)
