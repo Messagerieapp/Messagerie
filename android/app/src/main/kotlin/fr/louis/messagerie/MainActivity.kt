@@ -76,6 +76,19 @@ class MainActivity : FlutterActivity() {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
+    /** « Image dans l'image » autorisé pour Messagerie (l'utilisateur peut l'avoir coupé dans les réglages). */
+    private fun pipAllowed(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
+            val ops = getSystemService(APP_OPS_SERVICE) as AppOpsManager
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, Process.myUid(), packageName)
+            else ops.checkOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, Process.myUid(), packageName)
+            mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT
+        } catch (_: Throwable) { true }
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Android 12+ entre seul (setAutoEnterEnabled) ; avant, on le demande ici
@@ -107,7 +120,18 @@ class MainActivity : FlutterActivity() {
                         if (pipSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             try { setPictureInPictureParams(pipParams()) } catch (_: Throwable) {}
                         }
-                        result.success(pipSupported())
+                        result.success(mapOf("supported" to pipSupported(), "allowed" to (pipSupported() && pipAllowed())))
+                    }
+                    // réglage « Image dans l'image » de Messagerie (s'il a été coupé)
+                    "settings" -> {
+                        try {
+                            startActivity(Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS", Uri.parse("package:$packageName")))
+                        } catch (_: Exception) {
+                            try {
+                                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                            } catch (_: Exception) {}
+                        }
+                        result.success(true)
                     }
                     // la fenêtre « image dans l'image » est-elle là (ou en train d'arriver) ?
                     "active" -> result.success(

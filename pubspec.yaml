@@ -62,7 +62,6 @@ dependencies:
   video_player: ^2.14.1
   video_player_win: ^3.3.2
   cross_file: ^0.3.5+5
-  flutter_overlay_window: ^1.0.2
 
 dev_dependencies:
   flutter_test:

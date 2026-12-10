@@ -9,7 +9,7 @@ import 'checklist.dart';
 
 /// Mini-fenêtre flottante : un message, une liste, une photo ou une vidéo « sorti » de sa conversation,
 /// qui reste par-dessus toute l'appli (autre conversation, recherche, réglages…) et, sur Android,
-/// par-dessus les autres applis quand on quitte Messagerie (voir floating_overlay.dart).
+/// à l'écran quand on quitte Messagerie (mode « image dans l'image », voir floating_pip.dart).
 /// On la déplace du doigt, on l'agrandit / la rapetisse par le coin, on la réduit en pastille.
 class FloatingNote {
   static final current = ValueNotifier<Msg?>(null);
@@ -34,8 +34,8 @@ class FloatingNote {
   /// mini-fenêtre ouverte). Seule la mini-fenêtre est alors dessinée, en plein dans cette fenêtre.
   static final inPip = ValueNotifier<bool>(false);
 
-  /// Android : la fenêtre ne peut pas encore rester par-dessus les autres applis (autorisation manquante).
-  /// Un bouton dans sa barre permet alors de l'autoriser à tout moment.
+  /// Android : « image dans l'image » coupé pour Messagerie dans les réglages du téléphone.
+  /// Un bouton dans sa barre ouvre alors ce réglage.
   static final outsideBlocked = ValueNotifier<bool>(false);
   static Future<void> Function()? askOutside;
 
@@ -215,7 +215,7 @@ class _FloatingNoteLayerState extends State<FloatingNoteLayer> {
                 builder: (context, blocked, _) => !blocked || FloatingNote.askOutside == null
                     ? const SizedBox.shrink()
                     : IconButton(
-                        tooltip: 'Garder aussi par-dessus les autres applis',
+                        tooltip: 'Garder aussi en quittant l\'appli (réglage Android)',
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.picture_in_picture_alt_rounded, size: 18),
                         onPressed: () => FloatingNote.askOutside?.call(),

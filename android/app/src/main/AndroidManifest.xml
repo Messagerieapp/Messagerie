@@ -18,8 +18,6 @@
     <!-- « Ok Claude » (activé seulement dans les réglages) : écoute sur le téléphone, ouverture de Claude -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-    <!-- Mini-fenêtre qui reste par-dessus les autres applis -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <application
         android:label="Messagerie"
@@ -96,15 +94,6 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService"/>
             </intent-filter>
-        </service>
-        <!-- Mini-fenêtre (message, liste, photo, vidéo) gardée par-dessus les autres applis -->
-        <service
-            android:name="flutter.overlay.window.flutter_overlay_window.OverlayService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Mini-fenetre flottante choisie par l'utilisateur (message ou liste gardes a l'ecran)" />
         </service>
         <!-- Mises à jour automatiques -->
         <service

@@ -297,7 +297,7 @@ Future<void> resendVia(BuildContext context, Contact c, Msg msg, {required Strin
     await addIdentity(context, c);
     final fresh = store.contactByKey(c.key) ?? c;
     final added = fresh.rooms.where((r) => !before.contains(r.id)).firstOrNull;
-    if (added == null) return;
+    if (added == null || !context.mounted) return;
     await _resendTo(context, msg, added);
     return;
   }
