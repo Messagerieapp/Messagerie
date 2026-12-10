@@ -248,6 +248,24 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    // touche retour du téléphone : d'abord effacer la recherche en cours (au lieu de quitter l'appli)
+    return ListenableBuilder(
+      listenable: _sc,
+      builder: (context, child) => PopScope(
+        canPop: _sc.text.isEmpty && _query.isEmpty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _sc.clear();
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => _query = '');
+        },
+        child: child!,
+      ),
+      child: _content(context),
+    );
+  }
+
+  Widget _content(BuildContext context) {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {

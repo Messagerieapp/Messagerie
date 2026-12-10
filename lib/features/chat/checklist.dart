@@ -63,6 +63,11 @@ Msg latestListVersion(Msg m, ChecklistData d) {
   return m;
 }
 
+/// Liste faite avec Messagerie (« 📝 Titre ») : ses coches partent chez les autres toutes seules.
+/// Un message ordinaire qui ressemble à une liste (« ✅ Commande confirmée… » d'une entreprise) se coche
+/// seulement ici : jamais d'envoi automatique sur un simple toucher (« Modifier » reste possible).
+bool isSharedList(Msg m) => m.body.trimLeft().startsWith(_listIcon);
+
 /// Texte envoyé (lisible sur tous les réseaux).
 String checklistText(String title, List<(String, bool)> items) {
   final t = title.trim().isEmpty ? 'Liste' : title.trim();
@@ -282,7 +287,9 @@ class _ChecklistCardState extends State<ChecklistCard> {
     // chacun coche : la liste à jour part chez tout le monde après une courte pause
     // (plusieurs coches d'affilée = un seul envoi)
     _sync?.cancel();
-    _sync = Timer(Duration(seconds: store.canEdit(widget.msg) ? 2 : 5), () => unawaited(_pushEdit()));
+    if (isSharedList(widget.msg)) {
+      _sync = Timer(Duration(seconds: store.canEdit(widget.msg) ? 2 : 5), () => unawaited(_pushEdit()));
+    }
     if (mounted) setState(() {});
   }
 

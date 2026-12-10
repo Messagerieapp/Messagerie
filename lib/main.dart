@@ -1,5 +1,6 @@
 import 'features/chat/floating_note.dart';
 import 'features/chat/floating_overlay.dart';
+import 'features/chat/floating_pip.dart';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -32,7 +33,8 @@ Future<void> main() async {
   await Notifications.instance.init();
   await Desktop.instance.init();
   ShareIn.init(); // « Partager avec Messagerie » depuis les autres applis
-  FloatingOverlay.instance.init(); // Android : la mini-fenêtre continue par-dessus les autres applis
+  FloatingPip.instance.init(); // Android : la mini-fenêtre reste à l'écran quand on quitte l'appli
+  FloatingOverlay.instance.init(); // … ou par-dessus les autres applis si « image dans l'image » n'existe pas
   runApp(const MessagerieApp());
   // une fois l'écran affiché (Android n'autorise le micro en arrière-plan que lancé depuis l'appli visible)
   Future.delayed(const Duration(seconds: 3), OkClaude.resumeIfEnabled);

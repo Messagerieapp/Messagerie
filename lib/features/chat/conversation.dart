@@ -111,6 +111,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     final st = WidgetsBinding.instance.lifecycleState;
     if (st == AppLifecycleState.hidden || st == AppLifecycleState.paused || st == AppLifecycleState.detached) return;
     if (Desktop.inTray) return; // PC : fenêtre rangée près de l'horloge
+    if (FloatingNote.inPip.value) return; // téléphone : seule la mini-fenêtre est à l'écran
     final c = store.contactByKey(widget.contactKey);
     if (c != null) store.markRead(c);
   }

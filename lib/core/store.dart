@@ -486,6 +486,14 @@ class AppStore extends ChangeNotifier {
         }
         final un = d['unread_notifications'];
         if (un is Map && un['notification_count'] is int) room.unread = un['notification_count'];
+        if (_readElsewhere.remove(room.id) && room.unread > 0) {
+          final tail = room.lastEventId;
+          final lastShown = room.timeline.where((m) => !m.pending && !m.eventId.startsWith('local-')).lastOrNull;
+          if (tail != null && tail != lastShown?.eventId) {
+            room.unread = 0;
+            unawaited(_sendReceipt(room.id, tail, private: true));
+          }
+        }
         _handleReactions(room, d);
         for (final ev in _list(d['account_data']?['events'])) {
           if (ev['type'] == 'm.marked_unread' || ev['type'] == 'com.famedly.marked_unread') {
@@ -496,6 +504,9 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  /// Conversations lues ailleurs jusqu'à leur dernier message pendant cette synchro.
+  final Set<String> _readElsewhere = {};
+
   void _applyReceipts(RoomInfo room, Map<String, dynamic> ev) {
     (ev['content'] as Map).forEach((eventId, kinds) {
       if (kinds is! Map) return;
@@ -505,6 +516,10 @@ class AppStore extends ChangeNotifier {
         if (user == myUserId) {
           final mine = room.findMsg('$eventId');
           if (mine != null && mine.ts > room.myReadMsgTs) room.myReadMsgTs = mine.ts;
+          // lu ailleurs (WhatsApp sur le téléphone…) jusqu'au dernier message : ce qui reste compté après
+          // (réaction, vote, modification) ne doit pas laisser la conversation « non lue »
+          final lastShown = room.timeline.where((m) => !m.pending && !m.eventId.startsWith('local-')).lastOrNull;
+          if (lastShown != null && lastShown.eventId == '$eventId') _readElsewhere.add(room.id);
           return;
         }
         final msg = room.findMsg('$eventId');
@@ -2470,18 +2485,22 @@ class AppStore extends ChangeNotifier {
       // toujours (WhatsApp surtout). Accusé privé jusqu'au tout dernier évènement : compteur à zéro.
       final tail = r.lastEventId;
       if (tail != null && tail != last?.eventId) unawaited(_sendReceipt(r.id, tail, private: true));
-      // rien de connu (conversation pas encore chargée) : on demande le dernier évènement au serveur
-      if (last == null && tail == null) unawaited(_readLatest(r.id));
+      // dernier évènement inconnu (conversation pas encore chargée, appli mise à jour) : demandé au serveur
+      if (tail == null) unawaited(_readLatest(r.id, shown: last?.eventId));
     }
     notifyListeners();
   }
 
-  Future<void> _readLatest(String roomId) async {
+  /// Accusé jusqu'au dernier évènement de la conversation, demandé au serveur. [shown] = dernier message
+  /// affiché (accusé public déjà parti) : l'accusé est alors privé, seulement pour remettre le compteur à zéro.
+  Future<void> _readLatest(String roomId, {String? shown}) async {
     try {
       final res = await api!.messages(roomId, limit: 1);
       final chunk = res['chunk'];
       final id = chunk is List && chunk.isNotEmpty && chunk.first is Map ? chunk.first['event_id'] : null;
-      if (id is String) await _sendReceipt(roomId, id);
+      if (id is! String || id == shown) return;
+      rooms[roomId]?.lastEventId ??= id;
+      await _sendReceipt(roomId, id, private: shown != null);
     } catch (_) {}
   }
 

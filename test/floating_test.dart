@@ -47,6 +47,22 @@ void main() {
     FloatingNote.close();
     await t.pumpAndSettle();
   });
+
+  testWidgets('Accueil du téléphone : en « image dans l\'image », seule la mini-fenêtre est dessinée', (t) async {
+    await pumpLayer(t, _m('m.text', 'Code portail 1234'));
+    FloatingNote.inPip.value = true;
+    await t.pumpAndSettle();
+    expect(find.text('Code portail 1234'), findsOneWidget);
+    expect(find.text('accueil'), findsNothing, reason: 'l\'appli reste en mémoire mais cachée');
+    expect(find.byIcon(Icons.close_rounded), findsNothing, reason: 'pas de barre : Android a ses propres boutons');
+    FloatingNote.inPip.value = false;
+    await t.pumpAndSettle();
+    expect(find.text('accueil'), findsOneWidget);
+    expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+    FloatingNote.close();
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
 }
 
 // La mini-fenêtre est posée au-dessus du Navigator (MaterialApp.builder), comme dans l'appli :

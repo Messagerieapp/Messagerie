@@ -488,6 +488,35 @@ void main() {
     await until(() => hs.privateReceipts[room] == r'$r2' && s.pendingReceipts.isEmpty, 'accusé privé renvoyé');
   });
 
+  test('lu sur WhatsApp (téléphone) jusqu\'au dernier message : la réaction après ne laisse pas « non lu »', () async {
+    const room = '!grp:test.local';
+    hs.push(room, julie, 'Il a enfin redormi', eventId: r'$dodo', unread: 1);
+    await until(() => s.rooms[room]!.findMsg(r'$dodo') != null);
+    hs.pushEvent(room, {
+      'type': 'm.reaction',
+      'event_id': r'$coeur',
+      'sender': jason,
+      'content': {
+        'm.relates_to': {'rel_type': 'm.annotation', 'event_id': r'$dodo', 'key': '❤️'}
+      },
+    }, unread: 2);
+    await until(() => s.rooms[room]!.unread == 2);
+    hs.pushReceipt(room, r'$dodo', FakeMatrix.me, DateTime.now().millisecondsSinceEpoch);
+    await until(() => hs.privateReceipts[room] == r'$coeur', 'compteur remis à zéro jusqu\'à la réaction');
+    expect(s.rooms[room]!.unread, 0);
+  });
+
+  test('après mise à jour (dernier évènement inconnu) : lu jusqu\'au dernier évènement du serveur', () async {
+    const room = '!wa1:test.local';
+    final r = s.rooms[room]!;
+    r.lastEventId = null;
+    r.unread = 3;
+    hs.latestEvent[room] = r'$cache';
+    s.markRead(s.contacts().firstWhere((c) => c.name == 'Loïc Martin'));
+    await until(() => hs.privateReceipts[room] == r'$cache');
+    expect(hs.receipts[room], '\$!wa1:test.local-2', reason: 'accusé public sur le dernier message affiché');
+  });
+
   test('cache : le dernier évènement est gardé au redémarrage', () {
     final r = RoomInfo('!x:test.local')..lastEventId = r'$fin';
     expect(RoomInfo.fromJson(jsonDecode(jsonEncode(r.toJson()))).lastEventId, r'$fin');

@@ -1,6 +1,11 @@
 package fr.louis.messagerie
 
 import android.app.AppOpsManager
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.util.Rational
+import androidx.annotation.RequiresApi
 import android.content.ComponentName
 import android.net.Uri
 import android.os.Build
@@ -53,8 +58,65 @@ class MainActivity : FlutterActivity() {
         AutoUpdate.onAppHidden(this)
     }
 
+    // ── Mini-fenêtre gardée quand on quitte l'appli (touche Accueil, autre appli) : mode « image dans
+    // l'image » d'Android. Aucune autorisation à donner ; la fenêtre se déplace et s'agrandit d'elle-même.
+    private var floatOn = false
+    private var floatRatio = Rational(4, 3)
+    private var pipAsked = false
+    private var pipChannel: MethodChannel? = null
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipParams(): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder().setAspectRatio(floatRatio)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setAutoEnterEnabled(floatOn).setSeamlessResizeEnabled(true)
+        return b.build()
+    }
+
+    private fun pipSupported(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 12+ entre seul (setAutoEnterEnabled) ; avant, on le demande ici
+        if (floatOn && pipSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            pipAsked = try { enterPictureInPictureMode(pipParams()) } catch (_: Throwable) { false }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (!isInPictureInPictureMode) pipAsked = false
+        // fermée par la croix : activité déjà arrêtée (CREATED) ; agrandie : STARTED
+        val closed = !isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        pipChannel?.invokeMethod("pip", mapOf("on" to isInPictureInPictureMode, "closed" to closed))
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pipChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/pip").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "set" -> {
+                        floatOn = call.argument<Boolean>("on") == true
+                        val w = call.argument<Int>("w") ?: 4
+                        val h = call.argument<Int>("h") ?: 3
+                        // Android refuse un rapport plus étiré que 2,39:1
+                        val r = (w.toDouble() / h.coerceAtLeast(1)).coerceIn(1 / 2.3, 2.3)
+                        floatRatio = Rational((r * 1000).toInt(), 1000)
+                        if (pipSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try { setPictureInPictureParams(pipParams()) } catch (_: Throwable) {}
+                        }
+                        result.success(pipSupported())
+                    }
+                    // la fenêtre « image dans l'image » est-elle là (ou en train d'arriver) ?
+                    "active" -> result.success(
+                        pipAsked || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) ||
+                            (floatOn && pipSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S))
+                    else -> result.notImplemented()
+                }
+            }
+        }
         shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/share").also { ch ->
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {

@@ -154,4 +154,23 @@ void main() {
     expect(src('android/app/src/main/kotlin/fr/louis/messagerie/MainActivity.kt'), contains('"position" -> Position.get(this, result)'));
     expect(src('android/app/src/main/kotlin/fr/louis/messagerie/Position.kt'), contains('requestPermissions'));
   });
+
+  test('accueil : la touche retour efface d\'abord la recherche', () {
+    final h = src('lib/features/contacts/home_page.dart');
+    expect(h, contains('canPop: _sc.text.isEmpty && _query.isEmpty'));
+  });
+
+  test('mini-fenêtre : reste à l\'écran en quittant l\'appli (image dans l\'image, sans autorisation)', () {
+    expect(src('android/app/src/main/AndroidManifest.xml'), contains('android:supportsPictureInPicture="true"'));
+    final a = src('android/app/src/main/kotlin/fr/louis/messagerie/MainActivity.kt');
+    expect(a, contains('setAutoEnterEnabled'));
+    expect(a, contains('override fun onUserLeaveHint'));
+    expect(src('lib/main.dart'), contains('FloatingPip.instance.init()'));
+    expect(src('lib/features/chat/conversation.dart'), contains('FloatingNote.inPip.value'),
+        reason: 'pas de « lu » pendant que seule la mini-fenêtre est à l\'écran');
+  });
+
+  test('non lus : lu jusqu\'au dernier évènement (réaction, vote…), pas seulement le dernier message', () {
+    expect(src('lib/core/store.dart'), contains('_sendReceipt(r.id, tail, private: true)'));
+  });
 }

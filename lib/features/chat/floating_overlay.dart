@@ -11,6 +11,7 @@ import '../media/float_video.dart';
 import '../notifications/notifications.dart' show appNavigatorKey;
 import 'checklist.dart';
 import 'floating_note.dart';
+import 'floating_pip.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Côté appli : quand on quitte Messagerie avec une mini-fenêtre ouverte, elle continue par-dessus
@@ -37,6 +38,7 @@ class FloatingOverlay with WidgetsBindingObserver {
       WidgetsBinding.instance.addObserver(this);
       _sub = FlutterOverlayWindow.overlayListener.listen(_fromOverlay, onError: (_) {});
       FloatingNote.showHooks.add((_) => unawaited(_askOnce()));
+      FloatingNote.askOutside = () => _ask(force: true);
       FloatingNote.current.addListener(() {
         if (FloatingNote.current.value == null && _open) unawaited(_hide());
       });
@@ -46,19 +48,40 @@ class FloatingOverlay with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
-      unawaited(_showOutside());
+      if (!_askingPermission) unawaited(_showOutside());
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_hide());
+      // retour des réglages : le bouton « par-dessus les autres applis » disparaît si c'est autorisé
+      if (FloatingNote.outsideBlocked.value) {
+        unawaited(FlutterOverlayWindow.isPermissionGranted()
+            .then((g) => FloatingNote.outsideBlocked.value = !g)
+            .catchError((_) => FloatingNote.outsideBlocked.value));
+      }
     }
   }
 
-  /// Une seule fois : expliquer et proposer l'autorisation (sans elle, la mini-fenêtre reste dans l'appli).
-  Future<void> _askOnce() async {
+  /// À l'ouverture d'une mini-fenêtre : expliquer et proposer l'autorisation (sans elle, la mini-fenêtre
+  /// reste dans l'appli). Redemandé à l'ouverture suivante si « Plus tard » (3 fois au plus) ; ensuite
+  /// le bouton de la barre de la fenêtre reste là pour l'autoriser quand on veut.
+  Future<void> _askOnce() => _ask(force: false);
+
+  Future<void> _ask({required bool force}) async {
     try {
-      if (await FlutterOverlayWindow.isPermissionGranted()) return;
+      // « image dans l'image » prend le relais sans aucune autorisation : rien à demander
+      await Future.delayed(const Duration(milliseconds: 400)); // le temps de savoir si le téléphone le permet
+      if (FloatingPip.supported && !force) {
+        FloatingNote.outsideBlocked.value = false;
+        return;
+      }
+      if (await FlutterOverlayWindow.isPermissionGranted()) {
+        FloatingNote.outsideBlocked.value = false;
+        return;
+      }
+      FloatingNote.outsideBlocked.value = true;
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('overlayAsked') ?? false) return;
-      await prefs.setBool('overlayAsked', true);
+      final asked = prefs.getInt('overlayAskedN') ?? ((prefs.getBool('overlayAsked') ?? false) ? 1 : 0);
+      if (!force && asked >= 3) return;
+      await prefs.setInt('overlayAskedN', asked + 1);
       final ctx = appNavigatorKey.currentContext;
       if (ctx == null || !ctx.mounted) return;
       final ok = await showDialog<bool>(
@@ -67,7 +90,7 @@ class FloatingOverlay with WidgetsBindingObserver {
           icon: const Icon(Icons.picture_in_picture_alt_rounded),
           title: const Text('Garder la mini-fenêtre partout ?'),
           content: const Text(
-              'Elle peut rester à l\'écran quand tu passes dans une autre appli (navigateur, Maps…). '
+              'Elle peut rester à l\'écran quand tu passes dans une autre appli (accueil, navigateur, Maps…). '
               'Android demande pour ça l\'autorisation « Afficher par-dessus les autres applis » : active-la pour Messagerie puis reviens.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Plus tard')),
@@ -75,14 +98,25 @@ class FloatingOverlay with WidgetsBindingObserver {
           ],
         ),
       );
-      if (ok == true) await FlutterOverlayWindow.requestPermission();
-    } catch (_) {}
+      if (ok == true) {
+        await prefs.setInt('overlayAskedN', 99); // choisi : on ne redemande plus de soi-même
+        _askingPermission = true;
+        await FlutterOverlayWindow.requestPermission();
+      }
+    } catch (_) {
+    } finally {
+      _askingPermission = false;
+    }
   }
+
+  /// Écran des réglages Android ouvert pour l'autorisation : l'appli passe en arrière-plan sans qu'on la quitte.
+  bool _askingPermission = false;
 
   Future<void> _showOutside() async {
     final m = FloatingNote.current.value;
     if (m == null || _open) return;
     try {
+      if (await FloatingPip.active()) return; // déjà en fenêtre « image dans l'image »
       if (!await FlutterOverlayWindow.isPermissionGranted()) return;
       final payload = _payload(m);
       if (payload == null) return;
@@ -206,6 +240,7 @@ class FloatingOverlay with WidgetsBindingObserver {
     await store.setListChecks(eventId, on.toSet(), asSent: {for (var k = 0; k < d.items.length; k++) if (d.items[k].$2) k});
     if (_last != null && _last!['event'] == eventId) _last!['on'] = on;
     _tickTimers[eventId]?.cancel();
+    if (!isSharedList(m)) return;
     _tickTimers[eventId] = Timer(const Duration(seconds: 4), () {
       _tickTimers.remove(eventId);
       final set = on.toSet();
