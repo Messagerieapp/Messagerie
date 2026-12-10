@@ -513,29 +513,23 @@ class MatrixApi {
   /// avec l'avancement. Pas de limite de taille côté appli ; le délai grandit avec la taille.
   Future<String> uploadStream(Stream<List<int>> data, int length, String contentType, String filename,
       {void Function(double)? onProgress}) async {
-    final req = http.StreamedRequest('POST', _uri('/_matrix/media/v3/upload', {'filename': filename}));
-    req.headers.addAll({...authHeaders, 'Content-Type': contentType});
-    req.contentLength = length;
     var sent = 0;
     var last = -1;
-    // le flux est copié dans la requête pendant qu'elle part (pas d'attente : sinon blocage)
-    () async {
-      try {
-        await for (final chunk in data) {
-          req.sink.add(chunk);
-          sent += chunk.length;
-          final pct = length == 0 ? 100 : (sent * 100 ~/ length);
-          if (pct != last) {
-            last = pct;
-            onProgress?.call(pct / 100);
-          }
-        }
-      } catch (e) {
-        req.sink.addError(e);
-      } finally {
-        await req.sink.close();
+    // Le fichier est lu au rythme où il part sur le réseau (contre-pression) : jamais en entier en mémoire,
+    // et l'avancement suit le vrai envoi. (Avant : tout le fichier était lu d'un coup dans un tampon →
+    // mémoire saturée pour une grosse vidéo, et 100 % affiché tout de suite.)
+    final body = data.map((chunk) {
+      sent += chunk.length;
+      final pct = length == 0 ? 100 : (sent * 100 ~/ length);
+      if (pct != last) {
+        last = pct;
+        onProgress?.call(pct / 100);
       }
-    }();
+      return chunk;
+    });
+    final req = _UploadRequest('POST', _uri('/_matrix/media/v3/upload', {'filename': filename}), body);
+    req.headers.addAll({...authHeaders, 'Content-Type': contentType});
+    req.contentLength = length;
     // au moins 3 min, et de quoi passer à 50 Ko/s (connexion mobile faible)
     final timeout = Duration(seconds: max(180, length ~/ (50 * 1024)));
     final streamed = await _http.send(req).timeout(timeout);
@@ -564,6 +558,19 @@ class MatrixApi {
     final res = await _http.get(Uri.parse(url), headers: authHeaders).timeout(const Duration(minutes: 30));
     if (res.statusCode >= 400) throw MatrixException(res.statusCode, '', 'Téléchargement impossible');
     return res.bodyBytes;
+  }
+
+  /// Téléchargement en flux (gros fichiers : vidéo…) : jamais tout en mémoire. Taille annoncée si connue.
+  Future<(Stream<List<int>>, int?)> downloadStream(String mxc) async {
+    final url = mediaUrl(mxc);
+    if (url == null) throw MatrixException(400, 'M_INVALID', 'Média invalide');
+    final req = http.Request('GET', Uri.parse(url))..headers.addAll(authHeaders);
+    final res = await _http.send(req).timeout(const Duration(minutes: 2));
+    if (res.statusCode >= 400) {
+      await res.stream.drain<void>();
+      throw MatrixException(res.statusCode, '', 'Téléchargement impossible');
+    }
+    return (res.stream, res.contentLength);
   }
 
   /// URL authentifiée pour un mxc:// (images, avatars). À charger avec [authHeaders].
@@ -612,5 +619,17 @@ class MatrixApi {
 
   Future<void> deletePushRule(String kind, String ruleId) async {
     await _request('DELETE', '/_matrix/client/v3/pushrules/global/$kind/${Uri.encodeComponent(ruleId)}');
+  }
+}
+
+/// Requête d'envoi dont le corps est un flux lu à la demande (contre-pression respectée).
+class _UploadRequest extends http.BaseRequest {
+  final Stream<List<int>> _body;
+  _UploadRequest(super.method, super.url, this._body);
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return http.ByteStream(_body);
   }
 }

@@ -695,6 +695,23 @@ Future<void> handleNotificationAction(NotificationResponse r) async {
               headers: headers, body: '{}')
           .timeout(const Duration(seconds: 20));
       if (res.statusCode >= 400) Diag.anomaly('lu_refuse', {'code': res.statusCode, 'action': r.actionId});
+      // une réaction, un vote ou une modification arrivés après ce message laissaient la conversation
+      // « non lue » dans l'appli : accusé privé jusqu'au dernier évènement s'il n'est pas un nouveau message
+      try {
+        final last = await http
+            .get(Uri.parse('$hs/_matrix/client/v3/rooms/$room/messages?dir=b&limit=1'), headers: headers)
+            .timeout(const Duration(seconds: 15));
+        final chunk = last.statusCode == 200 ? (jsonDecode(utf8.decode(last.bodyBytes)) as Map)['chunk'] : null;
+        final ev = chunk is List && chunk.isNotEmpty && chunk.first is Map ? chunk.first as Map : null;
+        final id = ev?['event_id'];
+        final me = prefs.getString('userId');
+        if (id is String && id != event && (ev!['type'] != 'm.room.message' || ev['sender'] == me || r.actionId == 'reply')) {
+          await http
+              .post(Uri.parse('$hs/_matrix/client/v3/rooms/$room/receipt/m.read.private/${Uri.encodeComponent(id)}'),
+                  headers: headers, body: '{}')
+              .timeout(const Duration(seconds: 15));
+        }
+      } catch (_) {}
     }
     final nid = (p['id'] as num?)?.toInt() ?? roomId.hashCode;
     forgetNotifHistory(nid);

@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/app.dart';
 import 'package:messagerie/features/chat/floating_note.dart';
@@ -16,4 +17,45 @@ void main() {
     expect(canFloat(_m('m.audio', 'voix.ogg', mxc: 'mxc://s/o')), isFalse);
     expect(canFloat(_m('m.file', 'doc.pdf', mxc: 'mxc://s/p')), isFalse);
   });
+
+  testWidgets('Mini-fenêtre au-dessus de l\'appli : texte affiché, boutons utilisables, sans plantage', (t) async {
+    await pumpLayer(t, _m('m.text', 'Code portail 1234'));
+    expect(find.text('Code portail 1234'), findsOneWidget);
+    // appui long sur « Réduire » (bulle d'aide) puis réduire, rouvrir, fermer
+    await t.longPress(find.byIcon(Icons.remove_rounded));
+    await t.pumpAndSettle();
+    await t.tap(find.byIcon(Icons.remove_rounded));
+    await t.pumpAndSettle();
+    expect(find.text('Code portail 1234'), findsNothing);
+    await t.tap(find.byIcon(Icons.sticky_note_2_outlined));
+    await t.pumpAndSettle();
+    // coin : agrandir puis double-toucher (taille automatique)
+    await t.drag(find.byIcon(Icons.open_in_full_rounded), const Offset(40, 60));
+    await t.pumpAndSettle();
+    expect(FloatingNote.size, isNotNull);
+    await t.tap(find.byIcon(Icons.close_rounded));
+    await t.pumpAndSettle();
+    expect(FloatingNote.current.value, isNull);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Mini-fenêtre : une liste s\'affiche et se coche sans plantage', (t) async {
+    await pumpLayer(t, _m('m.text', '📝 Courses\n☐ pain\n☑ lait'));
+    expect(find.text('pain'), findsOneWidget);
+    expect(find.text('lait'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    FloatingNote.close();
+    await t.pumpAndSettle();
+  });
+}
+
+// La mini-fenêtre est posée au-dessus du Navigator (MaterialApp.builder), comme dans l'appli :
+// elle ne doit jamais planter (bulles d'aide, boutons, coin) faute d'Overlay.
+Future<void> pumpLayer(WidgetTester t, Msg m) async {
+  await t.pumpWidget(MaterialApp(
+    builder: (context, child) => FloatingNoteLayer(child: child ?? const SizedBox.shrink()),
+    home: const Scaffold(body: Text('accueil')),
+  ));
+  FloatingNote.show(m);
+  await t.pumpAndSettle();
 }

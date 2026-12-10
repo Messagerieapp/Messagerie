@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
+import 'file_download.dart';
 
 /// Où enregistrer photos et vocaux (Réglages → Stockage).
 const mediaFolders = {
@@ -30,7 +31,6 @@ Future<Directory?> mediaDirectory() async {
 /// Enregistre un média dans le dossier choisi ; en cas d'échec, dans le dossier de l'appli.
 Future<void> saveMedia(BuildContext context, String mxc, String filename) async {
   try {
-    final bytes = await store.api!.download(mxc);
     var dir = await mediaDirectory();
     try {
       await dir!.create(recursive: true);
@@ -38,8 +38,8 @@ Future<void> saveMedia(BuildContext context, String mxc, String filename) async 
       dir = Directory('${(await getApplicationDocumentsDirectory()).path}/Messagerie');
       await dir.create(recursive: true);
     }
-    final f = File('${dir.path}${Platform.pathSeparator}$filename');
-    await f.writeAsBytes(bytes);
+    // jamais d'écrasement (« image.jpg » de WhatsApp…) ; gros fichier lu par morceaux
+    final f = await downloadToFile(mxc, freeFile(dir, filename));
     if (context.mounted) {
       final where = dir.path.split(Platform.pathSeparator).reversed.take(2).toList().reversed.join('/');
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(

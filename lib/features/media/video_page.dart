@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/app.dart';
+import 'file_download.dart';
 
 /// Vidéo reçue ou envoyée, lue dans l'appli : lecture tout de suite (téléphone : en continu pendant le
 /// téléchargement), pause, avance en glissant, son coupé / remis, vitesse. « ⋯ » : enregistrer, partager,
@@ -58,7 +59,7 @@ class _VideoPageState extends State<VideoPage> {
         final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}videos');
         await dir.create(recursive: true);
         final f = File('${dir.path}${Platform.pathSeparator}${widget.mxc.hashCode.toUnsigned(32)}.${_ext()}');
-        if (!await f.exists() || await f.length() == 0) await f.writeAsBytes(await api.download(widget.mxc));
+        if (!await f.exists() || await f.length() == 0) await downloadToFile(widget.mxc, f);
         v = VideoPlayerController.file(f);
       } else {
         return _fail(); // navigateur : il ne peut pas joindre la clé d'accès, on télécharge à la place

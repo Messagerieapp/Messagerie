@@ -74,30 +74,41 @@ class _FloatingNoteLayerState extends State<FloatingNoteLayer> {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<Msg?>(
       valueListenable: FloatingNote.current,
-      builder: (context, msg, _) {
-        if (msg == null) return widget.child;
-        return LayoutBuilder(builder: (context, box) {
-          final size = Size(box.maxWidth, box.maxHeight);
-          final chosen = FloatingNote.size;
-          var w = _mini ? 56.0 : (chosen?.width ?? _defaultW);
-          if (w > size.width - 16) w = size.width - 16;
-          final start = Offset(size.width - w - 12, size.height * 0.40);
-          var p = _pos ?? start;
-          p = Offset(p.dx.clamp(4.0, (size.width - w - 4).clamp(4.0, double.infinity)),
-              p.dy.clamp(MediaQuery.paddingOf(context).top + 4, (size.height - 70).clamp(60.0, double.infinity)));
-          return Stack(children: [
-            widget.child,
-            Positioned(
-              left: p.dx,
-              top: p.dy,
-              width: w,
-              child: GestureDetector(
-                onPanUpdate: (d) => setState(() => _pos = p + d.delta),
-                child: _mini ? _bubble(context, msg) : _card(context, msg, size, w),
+      // l'appli reste toujours au même endroit de l'arbre (rien n'est reconstruit quand la fenêtre s'ouvre)
+      child: widget.child,
+      builder: (context, msg, app) {
+        return Stack(children: [
+          app!,
+          if (msg != null)
+            // posée au-dessus du Navigator : elle a son propre Overlay (bulles d'aide des boutons, sinon
+            // « No Overlay widget found » et une fenêtre grise). Les touches hors de la carte passent à l'appli.
+            Positioned.fill(
+              child: Overlay.wrap(
+                clipBehavior: Clip.none,
+                child: LayoutBuilder(builder: (context, box) {
+                  final size = Size(box.maxWidth, box.maxHeight);
+                  final chosen = FloatingNote.size;
+                  var w = _mini ? 56.0 : (chosen?.width ?? _defaultW);
+                  if (w > size.width - 16) w = size.width - 16;
+                  final start = Offset(size.width - w - 12, size.height * 0.40);
+                  var p = _pos ?? start;
+                  p = Offset(p.dx.clamp(4.0, (size.width - w - 4).clamp(4.0, double.infinity)),
+                      p.dy.clamp(MediaQuery.paddingOf(context).top + 4, (size.height - 70).clamp(60.0, double.infinity)));
+                  return Stack(children: [
+                    Positioned(
+                      left: p.dx,
+                      top: p.dy,
+                      width: w,
+                      child: GestureDetector(
+                        onPanUpdate: (d) => setState(() => _pos = p + d.delta),
+                        child: _mini ? _bubble(context, msg) : _card(context, msg, size, w),
+                      ),
+                    ),
+                  ]);
+                }),
               ),
             ),
-          ]);
-        });
+        ]);
       },
     );
   }
