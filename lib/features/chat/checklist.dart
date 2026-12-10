@@ -56,27 +56,31 @@ String checklistText(String title, List<(String, bool)> items) {
 
 /// « + » → Liste : un titre et autant de lignes qu'on veut (coller plusieurs lignes d'un coup marche aussi).
 Future<void> createChecklist(BuildContext context, RoomInfo room, {String? replyTo}) async {
-  final res = await Navigator.of(context).push<(String, List<String>)>(
+  final res = await Navigator.of(context).push<(String, List<(String, bool)>)>(
     MaterialPageRoute(fullscreenDialog: true, builder: (_) => const _ListEditor()),
   );
   if (res == null || !context.mounted) return;
   try {
-    await store.sendText(room, checklistText(res.$1, [for (final s in res.$2) (s, false)]), replyTo: replyTo);
+    await store.sendText(room, checklistText(res.$1, res.$2), replyTo: replyTo);
   } catch (_) {
     if (context.mounted) toast(context, 'Liste non envoyée (connexion ?). Réessaie.');
   }
 }
 
 class _ListEditor extends StatefulWidget {
-  const _ListEditor();
+  final String title;
+  final List<(String, bool)> items;
+  const _ListEditor({this.title = '', this.items = const []});
   @override
   State<_ListEditor> createState() => _ListEditorState();
 }
 
 class _ListEditorState extends State<_ListEditor> {
-  final _title = TextEditingController();
-  final _items = [TextEditingController()];
-  final _focus = [FocusNode()];
+  late final _title = TextEditingController(text: widget.title);
+  late final _items = [for (final (t, _) in widget.items) TextEditingController(text: t), TextEditingController()];
+  late final _focus = [for (var i = 0; i < _items.length; i++) FocusNode()];
+  late final _done = [for (final (_, on) in widget.items) on, false];
+  bool get _editing => widget.items.isNotEmpty;
 
   @override
   void dispose() {
@@ -90,13 +94,17 @@ class _ListEditorState extends State<_ListEditor> {
     super.dispose();
   }
 
-  List<String> get _filled => [for (final c in _items) if (c.text.trim().isNotEmpty) c.text.trim()];
+  List<(String, bool)> get _filled => [
+        for (var i = 0; i < _items.length; i++)
+          if (_items[i].text.trim().isNotEmpty) (_items[i].text.trim(), _done[i])
+      ];
 
   void _addLine({String text = '', bool focus = true}) {
     final c = TextEditingController(text: text);
     final f = FocusNode();
     _items.add(c);
     _focus.add(f);
+    _done.add(false);
     if (focus) WidgetsBinding.instance.addPostFrameCallback((_) => f.requestFocus());
   }
 
@@ -117,13 +125,13 @@ class _ListEditorState extends State<_ListEditor> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Liste'),
+        title: Text(_editing ? 'Modifier la liste' : 'Liste'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: FilledButton(
               onPressed: _filled.length >= 2 ? () => Navigator.pop(context, (_title.text, _filled)) : null,
-              child: const Text('Envoyer'),
+              child: Text(_editing ? 'Enregistrer' : 'Envoyer'),
             ),
           ),
         ],
@@ -133,7 +141,7 @@ class _ListEditorState extends State<_ListEditor> {
         children: [
           TextField(
             controller: _title,
-            autofocus: true,
+            autofocus: !_editing,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Titre', hintText: 'Courses, À faire, Valise…', border: OutlineInputBorder()),
             onSubmitted: (_) => _focus.first.requestFocus(),
@@ -143,8 +151,13 @@ class _ListEditorState extends State<_ListEditor> {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(children: [
-                const Icon(Icons.check_box_outline_blank_rounded, color: Colors.grey),
-                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: _done[i] ? 'Décocher' : 'Cocher',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _done[i] = !_done[i]),
+                  icon: Icon(_done[i] ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                      color: _done[i] ? Theme.of(context).colorScheme.primary : Colors.grey),
+                ),
                 Expanded(
                   child: TextField(
                     controller: _items[i],
@@ -167,14 +180,17 @@ class _ListEditorState extends State<_ListEditor> {
                     onPressed: () => setState(() {
                       _items.removeAt(i).dispose();
                       _focus.removeAt(i).dispose();
+                      _done.removeAt(i);
                     }),
                   ),
               ]),
             ),
           const SizedBox(height: 8),
           Text(
-            'Elle part en message que tout le monde peut lire. Dans Messagerie, chacun coche d\'un doigt ; '
-            'astuce : colle une liste copiée ailleurs, chaque ligne devient une case.',
+            _editing
+                ? 'Ajoute, retire, renomme ou coche. Tout le monde voit la liste à jour.'
+                : 'Elle part en message que tout le monde peut lire. Dans Messagerie, chacun coche et modifie la liste ; '
+                    'astuce : colle une liste copiée ailleurs, chaque ligne devient une case.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
@@ -217,46 +233,64 @@ class _ChecklistCardState extends State<ChecklistCard> {
     return [for (var i = 0; i < widget.data.items.length; i++) (widget.data.items[i].$1, on.contains(i))];
   }
 
-  bool get _differs {
-    final on = _checked;
-    for (var i = 0; i < widget.data.items.length; i++) {
-      if (widget.data.items[i].$2 != on.contains(i)) return true;
-    }
-    return false;
-  }
-
   Future<void> _toggle(int i) async {
     final on = _checked;
     on.contains(i) ? on.remove(i) : on.add(i);
     await store.setListChecks(widget.msg.eventId, on,
         asSent: {for (var k = 0; k < widget.data.items.length; k++) if (widget.data.items[k].$2) k});
-    // ma liste, encore modifiable sur le réseau : corrigée chez tout le monde (après une courte pause)
-    if (store.canEdit(widget.msg)) {
-      _sync?.cancel();
-      _sync = Timer(const Duration(seconds: 2), () => unawaited(_pushEdit()));
-    }
+    // chacun coche : la liste à jour part chez tout le monde après une courte pause
+    // (plusieurs coches d'affilée = un seul envoi)
+    _sync?.cancel();
+    _sync = Timer(Duration(seconds: store.canEdit(widget.msg) ? 2 : 5), () => unawaited(_pushEdit()));
     if (mounted) setState(() {});
   }
 
-  Future<void> _pushEdit() async {
-    if (!store.canEdit(widget.msg)) return;
-    final items = _current();
-    if (await store.editMessage(widget.msg, checklistText(widget.data.title, items))) {
-      // le message porte maintenant les coches : plus besoin de les garder à part
-      await store.setListChecks(widget.msg.eventId, {for (var k = 0; k < items.length; k++) if (items[k].$2) k},
-          asSent: {for (var k = 0; k < items.length; k++) if (items[k].$2) k});
+  /// Publie la liste à jour : corrigée sur place si c'est la mienne et que le réseau le permet encore,
+  /// sinon envoyée en nouvelle version (l'ancienne se replie dans la conversation).
+  Future<void> _pushEdit({String? title, List<(String, bool)>? items}) async {
+    final t = title ?? widget.data.title;
+    final list = items ?? _current();
+    final text = checklistText(t, list);
+    if (text == widget.msg.body) return;
+    final sent = {for (var k = 0; k < list.length; k++) if (list[k].$2) k};
+    if (store.canEdit(widget.msg)) {
+      if (await store.editMessage(widget.msg, text)) {
+        // le message porte maintenant les coches : plus besoin de les garder à part
+        await store.setListChecks(widget.msg.eventId, sent, asSent: sent);
+        return;
+      }
     }
-  }
-
-  Future<void> _sendUpdate() async {
     final room = store.rooms[widget.msg.roomId];
     if (room == null) return;
     try {
-      await store.sendText(room, checklistText(widget.data.title, _current()), replyTo: widget.msg.eventId);
-      if (mounted) toast(context, 'Liste à jour envoyée');
+      await store.sendText(room, text, replyTo: widget.msg.eventId);
     } catch (_) {
-      if (mounted) toast(context, 'Non envoyée (connexion ?)');
+      if (mounted) toast(context, 'Liste non envoyée (connexion ?)');
     }
+  }
+
+  /// « Modifier » : ajouter, retirer, renommer, cocher — ouvert à tout le monde.
+  Future<void> _edit() async {
+    _sync?.cancel();
+    final res = await Navigator.of(context).push<(String, List<(String, bool)>)>(
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => _ListEditor(title: widget.data.title, items: _current())),
+    );
+    if (res == null) return;
+    await _pushEdit(title: res.$1, items: res.$2);
+  }
+
+  /// Une version plus récente de cette liste (même titre) plus bas dans la conversation ?
+  bool get _replaced {
+    final room = store.rooms[widget.msg.roomId];
+    if (room == null) return false;
+    final key = AppStore.normalize(widget.data.title);
+    for (final m in room.timeline.reversed) {
+      if (m.ts <= widget.msg.ts) break;
+      if (m.deleted || m.msgtype != 'm.text' || m.eventId == widget.msg.eventId) continue;
+      final d = parseChecklist(m.body);
+      if (d != null && AppStore.normalize(d.title) == key) return true;
+    }
+    return false;
   }
 
   @override
@@ -265,6 +299,17 @@ class _ChecklistCardState extends State<ChecklistCard> {
     final on = _checked;
     final n = widget.data.items.length;
     final local = !widget.msg.eventId.startsWith('local-');
+    if (_replaced) {
+      // ancienne version : repliée, la liste à jour est plus bas
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.checklist_rounded, color: fg.withValues(alpha: 0.6), size: 18),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text('${widget.data.title.isEmpty ? 'Liste' : widget.data.title} · mise à jour plus bas',
+              style: TextStyle(color: fg.withValues(alpha: 0.65), fontSize: 14, fontStyle: FontStyle.italic)),
+        ),
+      ]);
+    }
     return ConstrainedBox(
       constraints: const BoxConstraints(minWidth: 200, maxWidth: 320),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -312,15 +357,14 @@ class _ChecklistCardState extends State<ChecklistCard> {
               ]),
             ),
           ),
-        // pas modifiable chez les autres (SMS, liste reçue, trop ancienne) : la renvoyer à jour en un geste
-        if (local && _differs && !store.canEdit(widget.msg))
+        if (local)
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: fg, visualDensity: VisualDensity.compact),
-              onPressed: _sendUpdate,
-              icon: const Icon(Icons.send_rounded, size: 16),
-              label: const Text('Envoyer la liste à jour'),
+              onPressed: _edit,
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Modifier'),
             ),
           ),
       ]),

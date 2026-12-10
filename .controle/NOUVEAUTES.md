@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.82
+- Listes : tout le monde peut les modifier (bouton « Modifier » : ajouter, retirer, renommer, cocher) ; les coches partent chez tous, l'ancienne version se replie.
+- Le filtre « Non lus » est maintenant la première puce de l'accueil, avec le nombre de messages à lire.
 ## 2.9.81
 - Appareil photo : choisis PHOTO ou VIDÉO comme sur ton téléphone ; les vidéos reçues se regardent dans l'appli ; photos et vidéos partent sans limite de taille, en qualité d'origine.
 - « + » → Liste : une liste à cocher (courses, à faire…) ; filtre « Non lus » sur l'accueil ; l'administrateur crée un compte directement (Réglages → Personnes et comptes).

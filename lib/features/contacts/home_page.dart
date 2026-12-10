@@ -571,6 +571,18 @@ class _HomePageState extends State<HomePage> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 children: [
+                  // « Non lus » en tête, bien visible : seulement les conversations à lire
+                  // (cumulable avec une étiquette ou un réseau)
+                  _chip(
+                    label: 'Non lus',
+                    icon: Icons.mark_chat_unread_rounded,
+                    count: store.unreadForChip(tag: 'all'),
+                    selected: _unreadOnly,
+                    onTap: () => setState(() {
+                      _unreadOnly = !_unreadOnly;
+                      _keptUnread.clear();
+                    }),
+                  ),
                   // ordre et puces visibles : appui long sur une puce (ou Réglages → Étiquettes)
                   for (final id in chipOrder())
                     if (!store.data.hiddenChips.contains(id))
@@ -603,17 +615,6 @@ class _HomePageState extends State<HomePage> {
                           selected: _tag == id,
                           onTap: () => setState(() => _tag = _tag == id ? null : id),
                         ),
-                  // « Non lus » : seulement les conversations à lire (cumulable avec une étiquette ou un réseau)
-                  if (!store.data.hiddenChips.contains('unread'))
-                    _chip(
-                      label: 'Non lus',
-                      icon: Icons.mark_chat_unread_outlined,
-                      selected: _unreadOnly,
-                      onTap: () => setState(() {
-                        _unreadOnly = !_unreadOnly;
-                        _keptUnread.clear();
-                      }),
-                    ),
                   for (final n in store.usedNetworks)
                     _chip(
                       label: n.label,
