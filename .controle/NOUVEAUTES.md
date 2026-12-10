@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.87
+- Appli plus légère au démarrage : l'ancien système de fenêtre « par-dessus les autres applis » (qui ne marchait pas) est retiré, la mini-fenêtre passe par « image dans l'image ».
+- Si « image dans l'image » est coupé dans les réglages du téléphone, un bouton dans la mini-fenêtre ouvre le bon réglage.
 ## 2.9.86
 - Conversations qui restaient « non lues » (réaction, vote ou modification arrivés après le dernier message, surtout WhatsApp) : réparé, même quand tu lis sur WhatsApp.
 - Mini-fenêtre : elle reste à l'écran quand tu appuies sur Accueil (mode « image dans l'image » d'Android, sans autorisation à donner) ; boutons de la mini-fenêtre réparés.
