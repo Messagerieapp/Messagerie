@@ -59,6 +59,23 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
         </activity>
+        <!-- Mini-fenêtre « bulle » : une conversation entière par-dessus les autres applis -->
+        <activity
+            android:name=".BubbleActivity"
+            android:exported="false"
+            android:label="Messagerie"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+        </activity>
         <!-- Service discret qui garde la connexion au serveur pour recevoir les messages appli fermée -->
         <service
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"

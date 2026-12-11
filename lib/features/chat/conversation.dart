@@ -21,6 +21,7 @@ import 'message_bubble.dart';
 import 'checklist.dart';
 import 'collapsible.dart';
 import 'floating_note.dart';
+import 'bubble.dart';
 
 class ConversationPage extends StatefulWidget {
   final String contactKey;
@@ -637,6 +638,20 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                               tooltip: 'Résumer avec Claude',
                               icon: const Icon(Icons.auto_awesome_outlined),
                               onPressed: () => _summarize(c),
+                            ),
+                          // Android : conversation en mini-fenêtre par-dessus toutes les applis (dans la
+                          // mini-fenêtre : la rouvrir dans l'appli en grand)
+                          if (Bubble.inBubble)
+                            IconButton(
+                              tooltip: 'Ouvrir dans l\'appli',
+                              icon: const Icon(Icons.open_in_full_rounded),
+                              onPressed: Bubble.expand,
+                            )
+                          else if (Bubble.supported)
+                            IconButton(
+                              tooltip: 'Mini-fenêtre par-dessus les applis',
+                              icon: const Icon(Icons.picture_in_picture_alt_outlined),
+                              onPressed: () => Bubble.open(context, c),
                             ),
                           IconButton(
                             tooltip: 'Rechercher dans la conversation',

@@ -1,5 +1,8 @@
 import 'features/chat/floating_note.dart';
 import 'features/chat/floating_pip.dart';
+import 'features/chat/bubble.dart';
+import 'features/chat/conversation.dart';
+
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -38,7 +41,10 @@ Future<void> main() async {
   Future.delayed(const Duration(seconds: 3), OkClaude.resumeIfEnabled);
   OkClaude.watchResume();
   // journal technique (anomalies, sans contenu) envoyé à mon serveur, au plus toutes les 6 h
-  Future.delayed(const Duration(seconds: 40), () => Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken));
+  Future.delayed(
+    const Duration(seconds: 40),
+    () => Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken),
+  );
 }
 
 /// Réveil par push (appli fermée) : Android lance ce point d'entrée, sans écran.
@@ -47,6 +53,60 @@ Future<void> pushWakeMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   await pushWake();
+}
+
+/// Mini-fenêtre « bulle » d'Android : une conversation par-dessus les autres applis.
+@pragma('vm:entry-point')
+Future<void> bubbleMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  Diag.installCrashHandlers();
+  await Bubble.initInBubble();
+  await store.restore();
+  runApp(const BubbleApp());
+}
+
+class BubbleApp extends StatelessWidget {
+  const BubbleApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: store,
+    builder: (context, _) => MaterialApp(
+      navigatorKey: appNavigatorKey,
+      title: 'Messagerie',
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('fr', 'FR'),
+      supportedLocales: const [Locale('fr', 'FR'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      theme: appTheme(Brightness.light),
+      darkTheme: appTheme(Brightness.dark),
+      themeMode: store.settings.flutterThemeMode,
+      home: ValueListenableBuilder<String?>(
+        valueListenable: Bubble.key,
+        builder: (context, key, _) {
+          if (store.restoring) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          if (key == null || !store.loggedIn || store.contactByKey(key) == null) {
+            return Scaffold(
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Conversation introuvable', textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      FilledButton(onPressed: Bubble.expand, child: const Text('Ouvrir Messagerie')),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          return ConversationPage(key: ValueKey(key), contactKey: key);
+        },
+      ),
+    ),
+  );
 }
 
 class MessagerieApp extends StatefulWidget {
@@ -74,11 +134,45 @@ class _MessagerieAppState extends State<MessagerieApp> {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness b) {
-      final accent = Color(store.settings.accentColor);
-      final dark = b == Brightness.dark;
-      // style épuré façon iPhone : fond gris clair (noir en sombre), cartes blanches, accent franc
-      final scheme = ColorScheme.fromSeed(
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => MaterialApp(
+        navigatorKey: appNavigatorKey,
+        title: 'Messagerie',
+        debugShowCheckedModeBanner: false,
+        // calendriers, horloges et menus système en français
+        locale: const Locale('fr', 'FR'),
+        supportedLocales: const [Locale('fr', 'FR'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: appTheme(Brightness.light),
+        darkTheme: appTheme(Brightness.dark),
+        themeMode: store.settings.flutterThemeMode,
+        // Android affiche l'appli sous la barre de navigation (retour, accueil, applis récentes) :
+        // on garde le contenu au-dessus pour que rien ne soit masqué
+        builder: (context, child) => ColoredBox(
+          color: Theme.of(context).colorScheme.surface,
+          // mini-fenêtre flottante (message ou liste) par-dessus toute l'appli
+          child: SafeArea(top: false, child: FloatingNoteLayer(child: child ?? const SizedBox.shrink())),
+        ),
+        home: ListenableBuilder(
+          listenable: store,
+          builder: (context, _) {
+            if (store.restoring) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+            return store.loggedIn ? const HomeShell() : const LoginPage();
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Thème de l'appli (clair ou sombre), aussi utilisé par la mini-fenêtre.
+ThemeData appTheme(Brightness b) {
+  final accent = Color(store.settings.accentColor);
+  final dark = b == Brightness.dark;
+  // style épuré façon iPhone : fond gris clair (noir en sombre), cartes blanches, accent franc
+  final scheme =
+      ColorScheme.fromSeed(
         seedColor: accent,
         brightness: b,
         dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
@@ -88,43 +182,12 @@ class _MessagerieAppState extends State<MessagerieApp> {
         surfaceContainerLowest: dark ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
         surfaceContainerLow: dark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF),
       );
-      return ThemeData(
-        colorScheme: scheme,
-        useMaterial3: true,
-        splashFactory: InkSparkle.splashFactory,
-        appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0.5),
-        listTileTheme: const ListTileThemeData(minVerticalPadding: 10),
-        snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
-      );
-    }
-
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) => MaterialApp(
-      navigatorKey: appNavigatorKey,
-      title: 'Messagerie',
-      debugShowCheckedModeBanner: false,
-      // calendriers, horloges et menus système en français
-      locale: const Locale('fr', 'FR'),
-      supportedLocales: const [Locale('fr', 'FR'), Locale('en')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
-      themeMode: store.settings.flutterThemeMode,
-      // Android affiche l'appli sous la barre de navigation (retour, accueil, applis récentes) :
-      // on garde le contenu au-dessus pour que rien ne soit masqué
-      builder: (context, child) => ColoredBox(
-        color: Theme.of(context).colorScheme.surface,
-        // mini-fenêtre flottante (message ou liste) par-dessus toute l'appli
-        child: SafeArea(top: false, child: FloatingNoteLayer(child: child ?? const SizedBox.shrink())),
-      ),
-      home: ListenableBuilder(
-        listenable: store,
-        builder: (context, _) {
-          if (store.restoring) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-          return store.loggedIn ? const HomeShell() : const LoginPage();
-        },
-      ),
-    ));
-  }
+  return ThemeData(
+    colorScheme: scheme,
+    useMaterial3: true,
+    splashFactory: InkSparkle.splashFactory,
+    appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0.5),
+    listTileTheme: const ListTileThemeData(minVerticalPadding: 10),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+  );
 }

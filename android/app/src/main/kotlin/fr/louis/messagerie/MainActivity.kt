@@ -17,7 +17,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+open class MainActivity : FlutterActivity() {
     companion object {
         /** Appli à l'écran : le push n'a rien à faire, l'appli est connectée en direct. */
         @Volatile var visible = false
@@ -46,13 +46,19 @@ class MainActivity : FlutterActivity() {
         return false
     }
 
+    /** Vrai dans la mini-fenêtre (bulle) : ce n'est pas l'appli principale à l'écran. */
+    protected open val inBubble = false
+    protected var bubbleChannel: MethodChannel? = null
+
     override fun onStart() {
         super.onStart()
+        if (inBubble) return
         visible = true
         AutoUpdate.onAppShown()
     }
 
     override fun onStop() {
+        if (inBubble) return super.onStop()
         visible = false
         super.onStop()
         AutoUpdate.onAppHidden(this)
@@ -137,6 +143,34 @@ class MainActivity : FlutterActivity() {
                     "active" -> result.success(
                         pipAsked || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) ||
                             (floatOn && pipSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S))
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        // conversation en mini-fenêtre par-dessus toutes les applis (bulles d'Android)
+        bubbleChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/bulle").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "state" -> result.success(Bubble.state(this, call.argument<String>("key")))
+                    "show" -> {
+                        val key = call.argument<String>("key")
+                        if (key == null) result.success("erreur")
+                        else result.success(Bubble.show(this, key, call.argument<String>("name") ?: "", call.argument<ByteArray>("icon")))
+                    }
+                    "hide" -> { call.argument<String>("key")?.let { Bubble.hide(this, it) }; result.success(true) }
+                    "settings" -> { Bubble.openSettings(this, call.argument<Boolean>("notifs") == true); result.success(true) }
+                    // dans la bulle : quelle conversation, et « ouvrir dans l'appli »
+                    "key" -> result.success(intent?.getStringExtra(Bubble.KEY))
+                    "expand" -> {
+                        val key = intent?.getStringExtra(Bubble.KEY)
+                        try {
+                            startActivity(Intent(this, MainActivity::class.java)
+                                .setAction(Intent.ACTION_VIEW)
+                                .putExtra(Share.OPEN, key)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Throwable) {}
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }

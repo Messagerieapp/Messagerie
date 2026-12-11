@@ -173,4 +173,19 @@ void main() {
   test('non lus : lu jusqu\'au dernier évènement (réaction, vote…), pas seulement le dernier message', () {
     expect(src('lib/core/store.dart'), contains('_sendReceipt(r.id, tail, private: true)'));
   });
+
+  test('conversation en mini-fenêtre par-dessus toutes les applis (bulle Android, utilisable)', () {
+    final m = src('android/app/src/main/AndroidManifest.xml');
+    expect(m, contains('android:name=".BubbleActivity"'));
+    expect(m, contains('android:allowEmbedded="true"'));
+    expect(m, contains('android:documentLaunchMode="always"'));
+    final b = src('android/app/src/main/kotlin/fr/louis/messagerie/Bubble.kt');
+    expect(b, contains('setAutoExpandBubble(true)'));
+    expect(b, contains('FLAG_MUTABLE'), reason: 'Android 12+ refuse une bulle sans intention modifiable');
+    expect(b, contains('setLongLived(true)'), reason: 'une bulle demande un raccourci de conversation');
+    expect(src('android/app/src/main/kotlin/fr/louis/messagerie/BubbleActivity.kt'), contains('"bubbleMain"'));
+    final main = src('lib/main.dart');
+    expect(main, contains("@pragma('vm:entry-point')\nFuture<void> bubbleMain()"));
+    expect(src('lib/features/chat/conversation.dart'), contains('Bubble.open(context, c)'));
+  });
 }
