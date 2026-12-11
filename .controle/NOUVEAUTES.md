@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.88
+- Nouveau : une conversation entière en mini-fenêtre par-dessus toutes les applis (bouton en haut de la conversation). On y lit, répond et réagit comme dans l'appli.
+- La première fois, Android demande d'autoriser les « bulles » : un seul appui, la mini-fenêtre s'ouvre ensuite toute seule.
 ## 2.9.87
 - Appli plus légère au démarrage : l'ancien système de fenêtre « par-dessus les autres applis » (qui ne marchait pas) est retiré, la mini-fenêtre passe par « image dans l'image ».
 - Si « image dans l'image » est coupé dans les réglages du téléphone, un bouton dans la mini-fenêtre ouvre le bon réglage.
