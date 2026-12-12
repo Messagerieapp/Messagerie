@@ -2,7 +2,9 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
@@ -21,20 +23,23 @@ Future<void> pickAndSendImage(BuildContext context, RoomInfo room, {String? repl
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: const Icon(Icons.photo_library_outlined),
-            title: const Text('Galerie'),
-            subtitle: const Text('Photos et vidéos'),
-            onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-          ),
-          ListTile(
-            leading: const Icon(Icons.photo_camera_outlined),
-            title: const Text('Appareil photo'),
-            subtitle: const Text('Photo ou vidéo'),
-            onTap: () => Navigator.pop(ctx, ImageSource.camera),
-          ),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Galerie'),
+              subtitle: const Text('Photos et vidéos'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Appareil photo'),
+              subtitle: const Text('Photo ou vidéo'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -44,12 +49,15 @@ Future<void> pickAndSendImage(BuildContext context, RoomInfo room, {String? repl
   final shot = await openCamera(context);
   if (shot == null) return;
   final name = shot.file.name.isNotEmpty ? shot.file.name : (shot.video ? 'video.mp4' : 'photo.jpg');
-  await store.sendMedia(room, shot.file,
-      mime: shot.video ? _videoMime(name) : (shot.file.mimeType ?? _mimeFromName(name)),
-      name: name,
-      durationMs: shot.durationMs,
-      caption: shot.caption,
-      replyTo: replyTo);
+  await store.sendMedia(
+    room,
+    shot.file,
+    mime: shot.video ? _videoMime(name) : (shot.file.mimeType ?? _mimeFromName(name)),
+    name: name,
+    durationMs: shot.durationMs,
+    caption: shot.caption,
+    replyTo: replyTo,
+  );
 }
 
 /// Photos et vidéos déjà prises (plusieurs possibles : les photos s'affichent en pile), en qualité d'origine.
@@ -66,10 +74,13 @@ Future<void> pickAndSendFromGallery(BuildContext context, RoomInfo room, {String
     final name = f.name.isNotEmpty ? f.name : 'photo.jpg';
     final video = (f.mimeType ?? '').startsWith('video/') || _isVideoName(name);
     try {
-      await store.sendMedia(room, f,
-          mime: video ? (f.mimeType ?? _videoMime(name)) : (f.mimeType ?? _mimeFromName(name)),
-          name: name,
-          replyTo: first ? replyTo : null);
+      await store.sendMedia(
+        room,
+        f,
+        mime: video ? (f.mimeType ?? _videoMime(name)) : (f.mimeType ?? _mimeFromName(name)),
+        name: name,
+        replyTo: first ? replyTo : null,
+      );
     } catch (_) {
       if (context.mounted) toast(context, 'Envoi de $name impossible');
     }
@@ -117,19 +128,20 @@ class ImageViewerPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, actions: [
-        if (!kIsWeb)
-          IconButton(
-            tooltip: 'Enregistrer',
-            icon: const Icon(Icons.download_rounded),
-            onPressed: () => saveMedia(context, mxc, 'photo-${DateTime.now().millisecondsSinceEpoch}.jpg'),
-          ),
-      ]),
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        actions: [
+          if (!kIsWeb)
+            IconButton(
+              tooltip: 'Enregistrer',
+              icon: const Icon(Icons.download_rounded),
+              onPressed: () => saveMedia(context, mxc, 'photo-${DateTime.now().millisecondsSinceEpoch}.jpg'),
+            ),
+        ],
+      ),
       body: Center(
-        child: InteractiveViewer(
-          maxScale: 5,
-          child: MxcImage(mxc, fit: BoxFit.contain),
-        ),
+        child: InteractiveViewer(maxScale: 5, child: MxcImage(mxc, fit: BoxFit.contain)),
       ),
     );
   }
@@ -167,7 +179,13 @@ class _GalleryPageState extends State<GalleryPage> {
     final url = api?.mediaUrl(mxc);
     if (api == null || url == null) return null;
     final px = (MediaQuery.sizeOf(context).longestSide * MediaQuery.devicePixelRatioOf(context)).round().clamp(800, 2600);
-    return ResizeImage(cachedNetworkImage(url, api.authHeaders), width: px, height: px, policy: ResizeImagePolicy.fit, allowUpscaling: false);
+    return ResizeImage(
+      cachedNetworkImage(url, api.authHeaders),
+      width: px,
+      height: px,
+      policy: ResizeImagePolicy.fit,
+      allowUpscaling: false,
+    );
   }
 
   /// Miniature déjà affichée dans la conversation (donc en cache) : visible tout de suite.
@@ -206,26 +224,87 @@ class _GalleryPageState extends State<GalleryPage> {
             ),
         ],
       ),
-      body: PageView.builder(
-        controller: _ctrl,
-        itemCount: n,
-        // zoomé : le doigt déplace la photo ; sinon il passe à la suivante (plus de conflit qui fait accrocher)
-        physics: _zoomed ? const NeverScrollableScrollPhysics() : const PageScrollPhysics(parent: BouncingScrollPhysics()),
-        allowImplicitScrolling: true,
-        onPageChanged: (i) {
-          setState(() {
-            _i = i;
-            _zoomed = false;
-          });
-          _preload(i);
-        },
-        itemBuilder: (_, i) => _ZoomPhoto(
-          key: ValueKey(widget.mxcs[i]),
-          full: _full(widget.mxcs[i]),
-          thumb: _thumb(widget.mxcs[i]),
-          onZoom: (z) {
-            if (z != _zoomed) setState(() => _zoomed = z);
+      body: _desktopNav(
+        n,
+        PageView.builder(
+          controller: _ctrl,
+          itemCount: n,
+          // zoomé : le doigt déplace la photo ; sinon il passe à la suivante (plus de conflit qui fait accrocher)
+          physics: _zoomed ? const NeverScrollableScrollPhysics() : const PageScrollPhysics(parent: BouncingScrollPhysics()),
+          allowImplicitScrolling: true,
+          onPageChanged: (i) {
+            setState(() {
+              _i = i;
+              _zoomed = false;
+            });
+            _preload(i);
           },
+          itemBuilder: (_, i) => _ZoomPhoto(
+            key: ValueKey(widget.mxcs[i]),
+            full: _full(widget.mxcs[i]),
+            thumb: _thumb(widget.mxcs[i]),
+            onZoom: (z) {
+              if (z != _zoomed) setState(() => _zoomed = z);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _go(int d) {
+    final j = _i + d;
+    if (j < 0 || j >= widget.mxcs.length || !_ctrl.hasClients) return;
+    _ctrl.animateToPage(j, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+  }
+
+  /// PC : flèches ← → à l'écran et au clavier, glisser à la souris (comme au doigt).
+  Widget _desktopNav(int n, Widget pages) {
+    final phone = !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+    Widget arrow(bool next) {
+      final on = next ? _i < n - 1 : _i > 0;
+      return AnimatedOpacity(
+        opacity: on ? 1 : 0,
+        duration: const Duration(milliseconds: 150),
+        child: IgnorePointer(
+          ignoring: !on,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.45),
+              shape: const CircleBorder(),
+              child: IconButton(
+                tooltip: next ? 'Photo suivante (→)' : 'Photo précédente (←)',
+                iconSize: 32,
+                color: Colors.white,
+                icon: Icon(next ? Icons.chevron_right_rounded : Icons.chevron_left_rounded),
+                onPressed: () => _go(next ? 1 : -1),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _go(1),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _go(-1),
+        const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(context).maybePop(),
+      },
+      child: Focus(
+        autofocus: true,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+          child: Stack(
+            children: [
+              Positioned.fill(child: pages),
+              if (n > 1 && !phone) ...[
+                Align(alignment: Alignment.centerLeft, child: arrow(false)),
+                Align(alignment: Alignment.centerRight, child: arrow(true)),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -246,6 +325,19 @@ class _ZoomPhotoState extends State<_ZoomPhoto> with SingleTickerProviderStateMi
   final _t = TransformationController();
   late final _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
   Offset _tap = Offset.zero;
+  bool _in = false; // zoom en cours
+
+  /// PC (souris) : sans zoom, la photo ne capte pas le glisser, qui passe à la photo suivante.
+  static bool get _pc => kIsWeb || (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS);
+
+  @override
+  void initState() {
+    super.initState();
+    _t.addListener(() {
+      final z = _t.value.getMaxScaleOnAxis() > 1.01;
+      if (z != _in && mounted) setState(() => _in = z);
+    });
+  }
 
   @override
   void dispose() {
@@ -281,10 +373,15 @@ class _ZoomPhotoState extends State<_ZoomPhoto> with SingleTickerProviderStateMi
             filterQuality: FilterQuality.medium,
             frameBuilder: (_, child, frame, sync) => sync || frame != null
                 ? child
-                : Stack(fit: StackFit.expand, children: [
-                    thumb,
-                    const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70))),
-                  ]),
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      thumb,
+                      const Center(
+                        child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70)),
+                      ),
+                    ],
+                  ),
             errorBuilder: (_, _, _) => thumb,
           );
     return GestureDetector(
@@ -294,17 +391,33 @@ class _ZoomPhotoState extends State<_ZoomPhoto> with SingleTickerProviderStateMi
           _animateTo(Matrix4.identity());
         } else {
           const z = 2.5;
-          _animateTo(Matrix4.identity()
-            ..translateByDouble(-_tap.dx * (z - 1), -_tap.dy * (z - 1), 0, 1)
-            ..scaleByDouble(z, z, 1, 1));
+          _animateTo(
+            Matrix4.identity()
+              ..translateByDouble(-_tap.dx * (z - 1), -_tap.dy * (z - 1), 0, 1)
+              ..scaleByDouble(z, z, 1, 1),
+          );
         }
       },
-      child: InteractiveViewer(
-        transformationController: _t,
-        maxScale: 5,
-        onInteractionEnd: (_) => _changed(),
-        child: SizedBox.expand(child: img),
-      ),
+      child: !_pc || _in
+          ? InteractiveViewer(
+              transformationController: _t,
+              maxScale: 5,
+              onInteractionEnd: (_) => _changed(),
+              child: SizedBox.expand(child: img),
+            )
+          : Listener(
+              // molette vers le haut : zoom là où est la souris (ensuite, la photo se déplace à la souris)
+              onPointerSignal: (e) {
+                if (e is PointerScrollEvent && e.scrollDelta.dy < 0) {
+                  const z = 1.6;
+                  _t.value = Matrix4.identity()
+                    ..translateByDouble(-e.localPosition.dx * (z - 1), -e.localPosition.dy * (z - 1), 0, 1)
+                    ..scaleByDouble(z, z, 1, 1);
+                  _changed();
+                }
+              },
+              child: SizedBox.expand(child: img),
+            ),
     );
   }
 }

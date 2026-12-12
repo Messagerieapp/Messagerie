@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
+import '../media/video_thumbs.dart';
 
 final _urlRe = RegExp(r'https?://[^\s<>"]+', caseSensitive: false);
 
@@ -216,6 +217,10 @@ class VideoCard extends StatelessWidget {
   /// Toucher (par défaut : ouvrir le lien). Pour une vidéo reçue en fichier : l'enregistrer.
   final VoidCallback? onTap;
   final String caption;
+
+  /// Vidéo reçue en fichier : type (pour fabriquer sa vignette si elle n'en a pas) et proportions (largeur / hauteur).
+  final String? mime;
+  final double? aspect;
   const VideoCard(
       {super.key,
       required this.url,
@@ -224,7 +229,9 @@ class VideoCard extends StatelessWidget {
       required this.maxWidth,
       this.share = true,
       this.onTap,
-      this.caption = ''});
+      this.caption = '',
+      this.mime,
+      this.aspect});
 
   static const _white = TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6, color: Colors.black54)]);
 
@@ -241,11 +248,16 @@ class VideoCard extends StatelessWidget {
       decoration: const BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2B2D42), Color(0xFF111111)])),
     );
+    // proportions de la vidéo quand on les connaît (paysage, portrait), sinon format Reel
+    final h = aspect != null && aspect! > 0 ? (w / aspect!).clamp(w * 9 / 16, w * 1.6) : w * 1.25;
     Widget img;
-    if (image == null) {
+    if (image == null && url.startsWith('mxc://') && VideoThumbs.supported) {
+      // vidéo reçue sans vignette : une image de la vidéo, fabriquée sur l'appareil
+      img = VideoThumbImage(mxc: url, mime: mime, width: w, height: h, fallback: fallback);
+    } else if (image == null) {
       img = fallback;
     } else if (image.startsWith('mxc://')) {
-      img = MxcImage(image, thumbSize: 640, width: w, height: w * 1.25, fallback: fallback);
+      img = MxcImage(image, thumbSize: 640, width: w, height: h, fallback: fallback);
     } else {
       // format d'origine (vertical pour un Reel, horizontal pour YouTube), limité en hauteur
       img = ConstrainedBox(

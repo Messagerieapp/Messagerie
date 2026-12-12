@@ -305,6 +305,27 @@ void main() {
     expect(openKind('film.mov', null), 'video');
   });
 
+  test('vidéo envoyée : sa vignette part avec elle ; si la vignette échoue, la vidéo part quand même', () async {
+    final room = s.rooms['!wa1:test.local']!;
+    final dir = await Directory.systemTemp.createTemp('vignette');
+    final f = File('${dir.path}/clip.mp4');
+    await f.writeAsBytes(Uint8List(5000));
+    s.videoThumbnailer = (path) async => (Uint8List.fromList(List.filled(1234, 7)), 360, 640);
+    await s.sendMedia(room, XFile(f.path), mime: 'video/mp4', name: 'clip.mp4');
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.video' && m['info']?['size'] == 5000), 'vidéo envoyée');
+    final info = hs.sent.lastWhere((m) => m['msgtype'] == 'm.video')['info'] as Map;
+    expect('${info['thumbnail_url']}', startsWith('mxc://'), reason: 'vignette jointe');
+    expect(info['thumbnail_info']['w'], 360);
+    expect((info['w'], info['h']), (360, 640), reason: 'proportions de la vidéo (portrait)');
+    // vignette impossible (format rare) : la vidéo part sans
+    s.videoThumbnailer = (path) async => throw Exception('format');
+    await s.sendMedia(room, XFile(f.path), mime: 'video/mp4', name: 'clip2.mp4');
+    await until(() => hs.sent.any((m) => m['msgtype'] == 'm.video' && m['filename'] == 'clip2.mp4'), 'vidéo envoyée sans vignette');
+    expect((hs.sent.lastWhere((m) => m['filename'] == 'clip2.mp4')['info'] as Map).containsKey('thumbnail_url'), false);
+    s.videoThumbnailer = null;
+    await dir.delete(recursive: true);
+  });
+
   test('gros fichier du téléphone : envoyé entier, avancement qui progresse vraiment', () async {
     final room = s.rooms['!wa1:test.local']!;
     final dir = await Directory.systemTemp.createTemp('envoi');

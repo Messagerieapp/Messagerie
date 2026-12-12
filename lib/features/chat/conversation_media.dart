@@ -7,6 +7,7 @@ import '../contacts/reach.dart';
 import '../media/images.dart';
 import '../media/open_file.dart';
 import '../media/pdf_page.dart';
+import '../media/video_thumbs.dart';
 import 'link_preview.dart';
 
 /// Ce qu'une conversation contient : photos et vidéos, liens, fichiers (le plus récent d'abord).
@@ -36,7 +37,7 @@ class ConvMedia {
   }
 }
 
-/// Fiche → « Photos, liens et fichiers » : tout ce qui a été échangé, tous réseaux confondus.
+/// ⋮ d'une conversation (ou fiche) → « Médias » : photos et vidéos, documents, liens : tout ce qui a été échangé, tous réseaux confondus.
 class ConversationMediaPage extends StatefulWidget {
   final String contactKey;
   const ConversationMediaPage({super.key, required this.contactKey});
@@ -99,9 +100,9 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
             appBar: AppBar(
               title: Text(c.name),
               bottom: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
-                Tab(text: 'Médias (${all.media.length})'),
+                Tab(text: 'Photos et vidéos (${all.media.length})'),
+                Tab(text: 'Documents (${all.files.length})'),
                 Tab(text: 'Liens (${all.links.length})'),
-                Tab(text: 'Fichiers (${all.files.length})'),
                 Tab(text: 'Importants (${stars.length})'),
               ]),
             ),
@@ -136,9 +137,13 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
                                 else if (m.thumb != null)
                                   MxcImage(m.thumb!, thumbSize: 320)
                                 else
-                                  Container(color: scheme.surfaceContainerHighest),
+                                  // vidéo reçue sans vignette : image fabriquée sur l'appareil
+                                  VideoThumbImage(
+                                      mxc: m.mxc!, mime: m.mimetype, fallback: Container(color: scheme.surfaceContainerHighest)),
                                 if (video)
-                                  const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 36)),
+                                  const Center(
+                                      child: Icon(Icons.play_circle_fill_rounded,
+                                          color: Colors.white, size: 36, shadows: [Shadow(blurRadius: 8, color: Colors.black54)])),
                               ]),
                             );
                           },
@@ -146,6 +151,27 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
                       ),
                       SliverToBoxAdapter(child: footer()),
                     ]),
+              // ---------- Fichiers ----------
+              all.files.isEmpty
+                  ? empty('Aucun document pour l\'instant.')
+                  : ListView.builder(
+                      itemCount: all.files.length + 1,
+                      itemBuilder: (_, i) {
+                        if (i == all.files.length) return footer();
+                        final m = all.files[i];
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: scheme.secondaryContainer,
+                            child: Icon(Icons.insert_drive_file_outlined, color: scheme.onSecondaryContainer),
+                          ),
+                          title: Text(_name(m), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text([formatDay(m.ts), if (m.caption != null) m.caption!].join(' · '),
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          trailing: Icon(isPdf(m) ? Icons.visibility_outlined : Icons.open_in_new_rounded),
+                          onTap: () => openFileMsg(context, m),
+                        );
+                      },
+                    ),
               // ---------- Liens ----------
               all.links.isEmpty
                   ? empty('Aucun lien pour l\'instant.')
@@ -163,27 +189,6 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
                           title: Text(host, maxLines: 1, overflow: TextOverflow.ellipsis),
                           subtitle: Text('${formatDay(m.ts)} · $url', maxLines: 2, overflow: TextOverflow.ellipsis),
                           onTap: () => openUrl(context, Uri.parse(url)),
-                        );
-                      },
-                    ),
-              // ---------- Fichiers ----------
-              all.files.isEmpty
-                  ? empty('Aucun fichier pour l\'instant.')
-                  : ListView.builder(
-                      itemCount: all.files.length + 1,
-                      itemBuilder: (_, i) {
-                        if (i == all.files.length) return footer();
-                        final m = all.files[i];
-                        return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: scheme.secondaryContainer,
-                            child: Icon(Icons.insert_drive_file_outlined, color: scheme.onSecondaryContainer),
-                          ),
-                          title: Text(_name(m), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text([formatDay(m.ts), if (m.caption != null) m.caption!].join(' · '),
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                          trailing: Icon(isPdf(m) ? Icons.visibility_outlined : Icons.open_in_new_rounded),
-                          onTap: () => openFileMsg(context, m),
                         );
                       },
                     ),

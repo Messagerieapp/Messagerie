@@ -22,6 +22,7 @@ import 'checklist.dart';
 import 'collapsible.dart';
 import 'floating_note.dart';
 import 'bubble.dart';
+import 'conversation_media.dart';
 
 class ConversationPage extends StatefulWidget {
   final String contactKey;
@@ -403,6 +404,11 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
       try {
         if (f is DropItemDirectory) continue;
         final name = f.name;
+        // vidéo : envoyée par morceaux, avec sa vignette
+        if (mimeForName(name, f.mimeType).startsWith('video/') && f.path.isNotEmpty) {
+          await store.sendMedia(room, f, mime: mimeForName(name, f.mimeType), name: name, replyTo: replyTo);
+          continue;
+        }
         final bytes = await f.readAsBytes();
         if (bytes.isEmpty) continue;
         final String mime = mimeForName(name, f.mimeType);
@@ -658,10 +664,37 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                             icon: const Icon(Icons.search_rounded),
                             onPressed: () => setState(() => _searching = true),
                           ),
-                          IconButton(
-                            tooltip: 'Fiche contact',
-                            icon: const Icon(Icons.info_outline_rounded),
-                            onPressed: () => _openContact(c),
+                          // ⋮ : médias de la conversation, fiche (le nom en haut l'ouvre aussi)
+                          PopupMenuButton<String>(
+                            tooltip: 'Plus',
+                            icon: const Icon(Icons.more_vert_rounded),
+                            onSelected: (v) {
+                              if (v == 'media') {
+                                Navigator.of(context)
+                                    .push(MaterialPageRoute(builder: (_) => ConversationMediaPage(contactKey: c.key)));
+                              } else if (v == 'contact') {
+                                _openContact(c);
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'media',
+                                child: ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(Icons.perm_media_outlined),
+                                  title: Text(groupChat ? 'Médias du groupe' : 'Médias de la conversation'),
+                                  subtitle: const Text('Photos, vidéos, documents, liens'),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'contact',
+                                child: ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(Icons.info_outline_rounded),
+                                  title: Text(groupChat ? 'Infos du groupe' : 'Fiche contact'),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),

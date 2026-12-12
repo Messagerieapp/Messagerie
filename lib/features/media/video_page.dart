@@ -9,6 +9,13 @@ import 'package:video_player/video_player.dart';
 import '../../core/app.dart';
 import 'file_download.dart';
 
+/// Copie locale d'une vidéo (PC) : la même pour la lecture et pour fabriquer sa vignette (une seule fois téléchargée).
+Future<File> videoCacheFile(String mxc, String ext) async {
+  final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}videos');
+  await dir.create(recursive: true);
+  return File('${dir.path}${Platform.pathSeparator}${mxc.hashCode.toUnsigned(32)}.$ext');
+}
+
 /// Vidéo reçue ou envoyée, lue dans l'appli : lecture tout de suite (téléphone : en continu pendant le
 /// téléchargement), pause, avance en glissant, son coupé / remis, vitesse. « ⋯ » : enregistrer, partager,
 /// ouvrir avec une autre appli. Si la lecture est impossible (format rare), on propose une autre appli.
@@ -56,9 +63,7 @@ class _VideoPageState extends State<VideoPage> {
         v = VideoPlayerController.networkUrl(Uri.parse(url), httpHeaders: api.authHeaders);
       } else if (!kIsWeb) {
         // ordinateur : copie locale (gardée en cache pour la revoir sans attendre)
-        final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}videos');
-        await dir.create(recursive: true);
-        final f = File('${dir.path}${Platform.pathSeparator}${widget.mxc.hashCode.toUnsigned(32)}.${_ext()}');
+        final f = await videoCacheFile(widget.mxc, _ext());
         if (!await f.exists() || await f.length() == 0) await downloadToFile(widget.mxc, f);
         v = VideoPlayerController.file(f);
       } else {

@@ -6,6 +6,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_windows
   desktop_drop
   emoji_picker_flutter
+  fc_native_video_thumbnail
   file_selector_windows
   flutter_inappwebview_windows
   record_windows

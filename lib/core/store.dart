@@ -128,6 +128,9 @@ class AppStore extends ChangeNotifier {
   /// Prévenu quand l'heure du prochain message programmé change (le service de fond s'allume au besoin).
   void Function()? onOutboxNextChanged;
 
+  /// Image d'une vidéo sur l'appareil (JPEG, largeur, hauteur), jointe à l'envoi comme vignette. Branchée par l'appli.
+  Future<(Uint8List, int, int)?> Function(String path)? videoThumbnailer;
+
   MatrixApi? api;
   bool restoring = true;
   bool initialSyncDone = false;
@@ -2045,6 +2048,31 @@ class AppStore extends ChangeNotifier {
         sendMedia(target, file, mime: mime, name: name, width: width, height: height, durationMs: durationMs, caption: caption);
     await _sendWithEcho(room, local, () async {
       final size = await file.length();
+      // vidéo : une image de la vidéo part avec elle (vignette visible par tous, sur tous les appareils).
+      // Si on n'y arrive pas, la vidéo part quand même, sans vignette.
+      Map<String, dynamic>? thumbInfo;
+      if (kind == 'm.video' && videoThumbnailer != null && file.path.isNotEmpty) {
+        try {
+          final t = await videoThumbnailer!(file.path);
+          if (t != null) {
+            final (bytes, tw, th) = t;
+            final tmxc = await api!.upload(bytes, 'image/jpeg', 'vignette.jpg');
+            thumbInfo = {
+              'thumbnail_url': tmxc,
+              'thumbnail_info': {'mimetype': 'image/jpeg', 'size': bytes.length, 'w': tw, 'h': th},
+            };
+            local.thumb = tmxc;
+            // proportions de la vidéo (PC : vignette toujours carrée, donc rien à en tirer)
+            if (tw != th && width == null && height == null) {
+              width = tw;
+              height = th;
+              local.width = tw;
+              local.height = th;
+            }
+            notifyListeners();
+          }
+        } catch (_) {}
+      }
       var shown = 0.0;
       final mxc = await api!.uploadStream(file.openRead(), size, mime, filename, onProgress: (p) {
         // pas plus d'un rafraîchissement par pour cent
@@ -2074,6 +2102,7 @@ class AppStore extends ChangeNotifier {
           if (width != null) 'w': width,
           if (height != null) 'h': height,
           if (durationMs != null) 'duration': durationMs,
+          ...?thumbInfo,
         },
       }, replyTo);
     });

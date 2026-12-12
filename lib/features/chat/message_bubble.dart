@@ -91,6 +91,8 @@ class MessageBubble extends StatelessWidget {
         loading: false,
         maxWidth: maxW.toDouble() - 60,
         share: false,
+        mime: msg.mimetype,
+        aspect: (msg.width ?? 0) > 0 && (msg.height ?? 0) > 0 ? msg.width! / msg.height! : null,
         // toucher : lue dans l'appli (téléphone, PC) ; format rare ou web : « Ouvrir avec… » / téléchargement
         onTap: () => openFileMsg(context, msg),
       );

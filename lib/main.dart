@@ -18,6 +18,7 @@ import 'features/contacts/home_shell.dart';
 import 'features/desktop/desktop.dart';
 import 'features/notifications/notifications.dart';
 import 'features/share/share_in.dart';
+import 'features/media/video_thumbs.dart';
 
 // Organisation du code : une brique par fonction, dans lib/features/<fonction>/,
 // et le cœur (serveur, synchronisation, contacts unifiés) dans lib/core/.
@@ -32,6 +33,7 @@ Future<void> main() async {
   }
   Diag.installCrashHandlers();
   await store.restore();
+  store.videoThumbnailer = VideoThumbs.ofLocalFile; // vidéo envoyée : sa vignette part avec elle
   await Notifications.instance.init();
   await Desktop.instance.init();
   ShareIn.init(); // « Partager avec Messagerie » depuis les autres applis
@@ -62,6 +64,7 @@ Future<void> bubbleMain() async {
   Diag.installCrashHandlers();
   await Bubble.initInBubble();
   await store.restore();
+  store.videoThumbnailer = VideoThumbs.ofLocalFile;
   runApp(const BubbleApp());
 }
 

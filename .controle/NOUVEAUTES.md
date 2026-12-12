@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.89
+- Vidéos : on voit enfin leur image au lieu d'un fond noir, pour les vidéos reçues comme envoyées.
+- Sur PC, dans une pile de photos : flèches ← → à l'écran et au clavier, ou glisser à la souris. Molette = zoom.
+- Nouveau : ⋮ en haut d'une conversation → « Médias » : toutes les photos, vidéos, documents et liens échangés.
 ## 2.9.88
 - Nouveau : une conversation entière en mini-fenêtre par-dessus toutes les applis (bouton en haut de la conversation). On y lit, répond et réagit comme dans l'appli.
 - La première fois, Android demande d'autoriser les « bulles » : un seul appui, la mini-fenêtre s'ouvre ensuite toute seule.
