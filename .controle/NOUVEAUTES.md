@@ -11,6 +11,8 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.90
+- Version web réparée (elle n'avait pas pu être construite avec la 2.9.89) : vignettes des vidéos, photos et « Médias » aussi sur le web.
 ## 2.9.89
 - Vidéos : on voit enfin leur image au lieu d'un fond noir, pour les vidéos reçues comme envoyées.
 - Sur PC, dans une pile de photos : flèches ← → à l'écran et au clavier, ou glisser à la souris. Molette = zoom.

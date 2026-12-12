@@ -65,12 +65,13 @@ class VideoThumbs {
 
   /// Nom de fichier stable (le même d'un lancement à l'autre).
   static String _key(String mxc) {
-    var h = 0xcbf29ce484222325;
+    // deux empreintes 32 bits (FNV-1a), calculables aussi dans la version web
+    var a = 0x811c9dc5, b = 0x01000193;
     for (final c in mxc.codeUnits) {
-      h ^= c;
-      h = (h * 0x100000001b3) & 0x7fffffffffffffff;
+      a = ((a ^ c) * 0x01000193) & 0xffffffff;
+      b = ((b ^ c) * 0x0100019d) & 0xffffffff;
     }
-    return h.toRadixString(36);
+    return '${a.toRadixString(36)}${b.toRadixString(36)}';
   }
 
   static String _ext(String? mime) {
