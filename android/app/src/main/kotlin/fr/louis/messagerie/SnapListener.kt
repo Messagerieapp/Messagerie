@@ -19,6 +19,8 @@ import org.json.JSONObject
 class SnapListener : NotificationListenerService() {
     companion object {
         const val SNAP = "com.snapchat.android"
+        /** Snapchat / TikTok ne sont plus relayés (2.9.95, trop peu fiable) : le service ne sert plus qu'aux doubles. */
+        const val CAPTURE = false
         /** Applis lues -> réseau. Aucune connexion à leurs serveurs : on lit seulement ce que le téléphone affiche. */
         val APPS = mapOf(
             SNAP to "snapchat",
@@ -179,7 +181,7 @@ class SnapListener : NotificationListenerService() {
             if (isMessagesChannel(sbn.notification) && !sbn.isOngoing) clearDuplicates(sbn)
             return
         }
-        val net = APPS[sbn.packageName]
+        val net = if (CAPTURE) APPS[sbn.packageName] else null
         if (net == null) {
             if (sbn.packageName in clearSet() && isPlainMessage(sbn) && messagerieShowsRecent(sbn)) {
                 try { cancelNotification(sbn.key) } catch (_: Exception) {}

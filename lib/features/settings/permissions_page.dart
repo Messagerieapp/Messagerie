@@ -166,7 +166,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                 ok: s['listener'] == true,
                 icon: Icons.mark_chat_unread_outlined,
                 title: 'Accès aux notifications',
-                why: 'Pour Snapchat, et pour effacer les notifications en double.',
+                why: 'Pour effacer les notifications en double.',
                 hint: 'Active « Messagerie » dans la liste',
                 onTap: SnapBridge.openSettings,
               ),

@@ -22,7 +22,6 @@ const _apps = <(String, String, Network)>[
   ('com.twitter.android', 'X', Network.twitter),
   ('xyz.blueskyweb.app', 'Bluesky', Network.bluesky),
   ('com.linkedin.android', 'LinkedIn', Network.linkedin),
-  ('org.telegram.messenger', 'Telegram', Network.telegram),
 ];
 
 const _ch = MethodChannel('fr.louis.messagerie/snap');

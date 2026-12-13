@@ -105,7 +105,7 @@
         <!-- Snapchat et TikTok : lecture des notifications (activée seulement si l'utilisateur l'autorise dans Android) -->
         <service
             android:name=".SnapListener"
-            android:label="Messagerie (Snapchat, TikTok)"
+            android:label="Messagerie (notifications en double)"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
             <intent-filter>

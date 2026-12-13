@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.95
+- Snapchat et TikTok sont retirés : ils passaient par les notifications du téléphone et ce n'était pas fiable. Tes anciennes conversations restent lisibles.
+- Mes réseaux ne propose plus que les réseaux qui marchent vraiment.
+
 ## 2.9.94
 - Listes : appui long pour Renommer, Déplacer ou Supprimer.
 - Liste en photo : la photo est nettoyée avant lecture, et ton serveur peut la lire (bien mieux pour l'écriture à la main). Le téléphone reste en secours.

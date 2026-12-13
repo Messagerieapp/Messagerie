@@ -87,10 +87,9 @@ class _HomePageState extends State<HomePage> {
     });
     // contacts du téléphone : complètent les fiches (numéros, anniversaires…), accès demandé une seule fois
     Future.delayed(const Duration(seconds: 4), DeviceContacts.autoSync);
-    // Snapchat (Android) : messages lus dans les notifications, recopiés après chaque synchro
-    SnapBridge.install();
     // une fois : proposer de supprimer les notifications en double (SMS, WhatsApp…)
     if (SnapBridge.available) Future.delayed(const Duration(seconds: 10), _suggestDuplicates);
+    // Snapchat / TikTok ne sont plus relayés (2.9.95) : on recopie une dernière fois ce qui attendait encore
     Future.delayed(const Duration(seconds: 6), SnapBridge.drain);
   }
 

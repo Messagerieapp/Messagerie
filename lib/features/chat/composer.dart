@@ -194,24 +194,12 @@ class ComposerState extends State<Composer> {
     }
     final phoneNet = store.networkOf(room);
     if (phoneNet != null && phoneNet.viaPhone) {
+      // Snapchat / TikTok ne sont plus relayés : l'historique reste lisible, la réponse se fait dans leur appli
       final name = phoneNet.label;
-      if (!SnapBridge.available) {
-        // PC / web : le téléphone l'enverra par la notification à sa prochaine synchro
-        await store.recordSnapReply(room, t, viaPhone: true);
-        if (mounted) toast(context, 'Ton téléphone l\'envoie sur $name dès qu\'il le reçoit');
-        return;
-      }
-      // téléphone : la réponse part par l'action « Répondre » de la notification
-      final ok = await SnapBridge.reply(room.explicitName ?? '', t, net: phoneNet);
-      if (ok) {
-        await store.recordSnapReply(room, t);
-      } else if (mounted) {
-        // plus de notification : le texte est copié, on ouvre l'appli, il n'y a plus qu'à coller
-        await Clipboard.setData(ClipboardData(text: t));
-        if (!mounted) return;
-        toast(context, 'Texte copié : colle-le dans $name (appui long → Coller)');
-        SnapBridge.openApp(phoneNet);
-      }
+      await Clipboard.setData(ClipboardData(text: t));
+      if (!mounted) return;
+      toast(context, '$name n\'est plus relié à Messagerie : texte copié, colle-le dans $name');
+      if (SnapBridge.available) SnapBridge.openApp(phoneNet);
       return;
     }
     final mentions = Map<String, String>.from(_mentions);

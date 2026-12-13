@@ -1194,7 +1194,8 @@ class AppStore extends ChangeNotifier {
     final used = <Network>{Network.whatsapp, Network.messenger, Network.instagram, Network.sms};
     for (final r in rooms.values) {
       final n = networkOf(r);
-      if (n != null && n != Network.matrix) used.add(n);
+      // Snapchat / TikTok ne sont plus relayés : leurs anciennes conversations restent, sans filtre dédié
+      if (n != null && n != Network.matrix && !n.viaPhone) used.add(n);
     }
     return Network.values.where(used.contains).toList();
   }
