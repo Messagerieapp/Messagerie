@@ -10,7 +10,7 @@ médiathèque, sur le disque de la maison). Ce petit service ajoute seulement :
   lecture seule, fin obligatoire (1, 7 ou 30 jours), annulable depuis l'appli, annulé tout seul si le fichier
   part à la corbeille. Mettre `LINKS: "0"` pour couper tous les liens d'un coup.
 
-Python seul, aucune dépendance, médiathèque montée en lecture seule, conteneur en lecture seule (128 Mo max).
+Python seul, aucune dépendance, médiathèque montée en lecture seule, conteneur en lecture seule .
 S'il s'arrête : la messagerie et le Cloud marchent, il manque seulement la jauge et les liens.
 
 Test rapide : `curl https://<serveur>/_cloud/sante` → `{"ok": true}`.
