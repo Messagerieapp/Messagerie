@@ -81,6 +81,14 @@ class PushService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        // Firebase a ralenti un push urgent (trop de pushs sans notification, selon lui) : l'appli repasse
+        // quelques jours en connexion permanente de secours (pushDegraded côté Dart)
+        try {
+            if (message.originalPriority == RemoteMessage.PRIORITY_HIGH && message.priority != RemoteMessage.PRIORITY_HIGH) {
+                getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).edit()
+                    .putLong("flutter.pushDowngradeAt", System.currentTimeMillis()).apply()
+            }
+        } catch (_: Throwable) {}
         val unread = message.data["unread"]?.toIntOrNull()
             ?: message.data["counts"]?.let { runCatching { JSONObject(it).optInt("unread", -1) }.getOrNull() }
         // le service de l'appli fait la synchro et affiche la vraie notification (ou retire celles déjà lues)
@@ -153,6 +161,9 @@ class PushService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         // l'appli renregistre le nouveau jeton auprès du serveur au prochain démarrage
         getSharedPreferences("push", MODE_PRIVATE).edit().putString("newToken", token).apply()
+        // … et la synchro de fond (rattrapage) le réinscrit elle-même, sans attendre qu'on ouvre l'appli
+        getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).edit()
+            .putString("flutter.pushTokenNew", token).apply()
     }
 }
 
@@ -166,9 +177,9 @@ class MessagerieApp : android.app.Application() {
 }
 
 /**
- * E-mails (réglage « E-mails » des notifications) : toutes les 15 min environ, quand le réseau est là,
- * l'appli se réveille sans écran le temps de regarder les nouveaux e-mails (même chemin que le push).
- * Réglage sur « Aucune » : le réveil s'arrête aussitôt, sans rien faire.
+ * Rattrapage : toutes les 15 min environ, quand le réseau est là, l'appli se réveille sans écran le temps
+ * d'une synchro (même chemin que le push). Un message que le push aurait perdu est donc notifié quand même,
+ * et les nouveaux e-mails sont regardés (réglage « E-mails »). Sans compte connecté : rien.
  */
 class MailJob : android.app.job.JobService() {
     companion object {
@@ -189,7 +200,12 @@ class MailJob : android.app.job.JobService() {
     override fun onStartJob(params: android.app.job.JobParameters): Boolean {
         val flutter = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
         val mode = flutter.getString("flutter.mailNotify", "off")
-        if (mode == "off" || flutter.getString("flutter.token", null) == null) return false
+        if (flutter.getString("flutter.token", null) == null) return false
+        // notifications en arrière-plan coupées et pas d'e-mails à regarder : rien à rattraper
+        if (mode == "off" && !flutter.getBoolean("flutter.bgEnabled", false)) return false
+        // appli à l'écran : elle est déjà connectée en direct
+        if (MainActivity.visible) return false
+        flutter.edit().putLong("flutter.catchupAt", System.currentTimeMillis()).apply()
         Thread {
             try { PushWake.run(this) } catch (_: Throwable) {}
             jobFinished(params, false)
