@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.91
+- Le serveur déménage chez toi : l'appli suivra toute seule sa nouvelle adresse, sans rien à faire
+
 ## 2.9.90
 - Version web réparée (elle n'avait pas pu être construite avec la 2.9.89) : vignettes des vidéos, photos et « Médias » aussi sur le web.
 ## 2.9.89

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'local_cache.dart';
 import 'matrix_api.dart';
+import 'server_move.dart';
 import 'models.dart';
 import 'settings.dart';
 
@@ -172,6 +173,10 @@ class AppStore extends ChangeNotifier {
           accessToken: token, userId: p.getString('userId'), deviceId: p.getString('deviceId'));
       await _loadCache();
       _startSync();
+      // le serveur a peut-être déménagé : l'appli suit toute seule (sinon rien ne change)
+      unawaited(ServerMove.checkAndApply(api!).then((n) {
+        if (n != null) notifyListeners();
+      }));
     }
     restoring = false;
     notifyListeners();
@@ -277,6 +282,7 @@ class AppStore extends ChangeNotifier {
     api ??= MatrixApi(p.getString('hs') ?? kDefaultHomeserver,
         accessToken: token, userId: p.getString('userId'), deviceId: p.getString('deviceId'));
     if (rooms.isEmpty) await _loadCache();
+    await ServerMove.checkAndApply(api!);
     if (!settings.localCopy) return;
     final res = await api!.sync(since: _since, timeoutMs: 0);
     _processSync(res, notify: false);
