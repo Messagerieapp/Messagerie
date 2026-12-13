@@ -16,7 +16,6 @@ services:
     volumes:
       - ${MEDIA_STORE}:/media:ro
       - cloud-data:/data
-    mem_limit: 128m
     networks: [default, traefik]
     labels:
       - traefik.enable=true
@@ -25,6 +24,8 @@ services:
       - traefik.http.routers.mu-cloud.entrypoints=${TRAEFIK_ENTRYPOINT}
       - traefik.http.routers.mu-cloud.tls=true
       - traefik.http.routers.mu-cloud.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.mu-cloud.priority=1000
+      - traefik.http.routers.mu-cloud.service=mu-cloud
       - traefik.http.services.mu-cloud.loadbalancer.server.port=8095
 
 volumes:
