@@ -61,15 +61,18 @@ Uint8List? _clean((Uint8List, int) a) {
 }
 
 /// Lecture par le serveur de la maison (modèle libre d'écriture manuscrite sur le Raspberry) : bien meilleure
-/// que le téléphone, mais peut prendre une minute ou deux. Absente, occupée ou en panne : null, le téléphone lit.
+/// que le téléphone, mais prend 3 à 4 minutes sur un Pi 4 (mesuré). Absente, occupée ou en panne : null, le téléphone lit.
 Future<(String, List<String>)?> _readOnServer(XFile f) async {
   try {
     final raw = await f.readAsBytes();
     final bytes = await cleanPhoto(raw) ?? raw;
-    final j = await store.api!.postJson('/_lire_liste', {'image': base64Encode(bytes)}, timeout: const Duration(minutes: 4));
+    final j = await store.api!.postJson('/_lire_liste', {'image': base64Encode(bytes)}, timeout: const Duration(minutes: 5));
     final items = [for (final x in (j['items'] is List ? j['items'] as List : const [])) if (x is String && x.trim().isNotEmpty) x.trim()];
     if (items.isEmpty) return null;
-    return ('${j['title'] ?? ''}'.trim(), items);
+    var title = '${j['title'] ?? ''}'.trim();
+    // le titre écrit en haut (« Courses ») arrive parfois comme premier élément
+    if (title.isEmpty && items.length > 1 && isListTitle(items.first)) title = items.removeAt(0);
+    return (title, items);
   } catch (_) {
     return null;
   }
@@ -90,7 +93,7 @@ Future<T?> _withWaiting<T>(BuildContext context, Future<T?> work) async {
         SizedBox(height: 16),
         Text('Lecture de ta liste…', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         SizedBox(height: 6),
-        Text('Ton serveur lit l\'écriture à la main. Ça peut prendre une minute ou deux.', textAlign: TextAlign.center),
+        Text('Ton serveur lit l\'écriture à la main : environ 3 à 4 minutes. Tu peux poser le téléphone, la liste s\'affichera toute seule.', textAlign: TextAlign.center),
       ]),
       actions: [
         TextButton(
@@ -111,6 +114,10 @@ Future<T?> _withWaiting<T>(BuildContext context, Future<T?> work) async {
   if (open) nav.pop();
   return skipped ? null : r;
 }
+
+bool isListTitle(String s) => RegExp(r'^(liste( de| des)?\s*)?(courses?|à faire|a faire|todo|to do|courses de la semaine|liste)\s*:?$',
+        caseSensitive: false)
+    .hasMatch(s.trim());
 
 /// Prend la photo (ou la choisit dans la galerie) et la lit. Renvoie (titre lu, lignes, photo) ou null.
 Future<(String, List<String>, XFile)?> readListPhoto(BuildContext context, {required bool camera}) async {
