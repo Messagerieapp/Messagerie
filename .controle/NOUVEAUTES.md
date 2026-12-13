@@ -16,6 +16,7 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 - Tes favoris peuvent sonner quand même pendant « Ne pas déranger » (réglable).
 - Notifications plus fiables : tous les messages (groupes, WhatsApp, Messenger…) réveillent le téléphone tout de suite, et une vérification toutes les 15 min rattrape un message manqué.
 - Sur PC, une conversation laissée ouverte ne marque plus tes messages comme lus quand tu n'es pas devant : ton téléphone te prévient.
+- Liste en photo : ton serveur lit l'écriture à la main en 3 à 4 minutes, et le mot « Courses » en haut devient le titre.
 
 ## 2.9.95
 - Snapchat et TikTok sont retirés : ils passaient par les notifications du téléphone et ce n'était pas fiable. Tes anciennes conversations restent lisibles.
