@@ -82,6 +82,8 @@ async def _state() -> dict:
         for ev in r.get("state", {}).get("events", []) + r.get("timeline", {}).get("events", []):
             _apply_state(info, ev)
         info["last"] = [e for e in r.get("timeline", {}).get("events", []) if e.get("type") == "m.room.message"]
+        if info.get("cloud"):
+            continue  # salon du Cloud (fichiers, listes) : pas une conversation
         rooms[rid] = info
     st = {"me": me, "rooms": rooms, "data": contacts_data}
     _cache[tok] = (time.time(), st)
@@ -95,6 +97,8 @@ def _apply_state(info: dict, ev: dict) -> None:
         info["members"].add(ev["state_key"])
         if c.get("displayname"):
             info["names"][ev["state_key"]] = c["displayname"]
+    elif t == "m.room.create" and c.get("type") == "fr.louis.messagerie.cloud":
+        info["cloud"] = True
     elif t == "m.room.name" and c.get("name"):
         info["name"] = c["name"]
     elif t in ("m.bridge", "uk.half-shot.bridge") and isinstance(c.get("protocol"), dict):

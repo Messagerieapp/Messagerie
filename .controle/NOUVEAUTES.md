@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.92
+- Nouveau : onglet « Cloud » pour ranger photos, vidéos et documents chez toi, sur ton serveur. Lien de partage pour qui n'a pas l'appli.
+- Nouveau : onglet « Listes » (courses, choses à faire…) qu'on coche d'un doigt.
+- Réglages → Onglets de l'accueil : choisis les onglets du haut, leur ordre et ce que chacun montre.
+
 ## 2.9.91
 - Le serveur déménage chez toi : l'appli suivra toute seule sa nouvelle adresse, sans rien à faire
 
