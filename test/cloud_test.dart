@@ -50,6 +50,12 @@ void main() {
     expect(p.r, p.g);
   });
 
+  test('titre d\'une liste lue : « Courses » en haut devient le titre', () {
+    expect(isListTitle('Courses'), true);
+    expect(isListTitle('Liste de courses :'), true);
+    expect(isListTitle('Lait'), false);
+  });
+
   test('ordre des listes : choisi à la main, une nouvelle liste arrive en haut', () {
     cloud.applyForTest([
       for (final (id, pos, upd) in const [('a', 1, 10), ('b', 0, 5), ('c', null, 1)])

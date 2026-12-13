@@ -7,7 +7,8 @@ services:
     image: ghcr.io/ggml-org/llama.cpp:server
     restart: unless-stopped
     command: ["-hf", "ggml-org/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M", "--host", "0.0.0.0", "--port", "8080",
-              "-c", "4096", "-t", "4", "--parallel", "1"]
+              "-c", "4096", "-t", "4", "--parallel", "1",
+              "--image-max-tokens", "256"]  # photo réduite : ~3 min 30 par lecture sur un Pi 4 (mesuré)
     environment:
       LLAMA_CACHE: /modeles
     volumes:
