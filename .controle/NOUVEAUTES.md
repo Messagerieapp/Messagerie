@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.94
+- Listes : appui long pour Renommer, Déplacer ou Supprimer.
+- Liste en photo : la photo est nettoyée avant lecture, et ton serveur peut la lire (bien mieux pour l'écriture à la main). Le téléphone reste en secours.
+
 ## 2.9.93
 - Nouveau : une liste écrite à la main (celle du frigo) se prend en photo et devient une liste à cocher. Tu corriges avant de valider.
 - Cloud plus joli : raccourcis Photos, Vidéos, Documents, Musique, place utilisée en couleurs, tri et affichage en liste.
