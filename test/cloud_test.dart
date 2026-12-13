@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:messagerie/core/app.dart';
 import 'package:messagerie/features/cloud/cloud_store.dart';
 import 'package:messagerie/features/cloud/photo_list.dart';
@@ -37,6 +38,16 @@ void main() {
   test('liste lue sur une photo : puces, numéros et bouts illisibles retirés, une ligne par article', () {
     expect(cleanOcrLines(['- lait', '2) pain', '• oeufs, beurre', '.', 'x', 'LAIT', '☐ tomates']),
         ['Lait', 'Pain', 'Oeufs', 'Beurre', 'Tomates']);
+  });
+
+  test('photo nettoyée avant lecture : réduite, en gris, toujours lisible', () async {
+    final photo = img.Image(width: 3000, height: 2000);
+    img.fill(photo, color: img.ColorRgb8(200, 190, 120));
+    final out = await cleanPhoto(img.encodeJpg(photo), maxSide: 1024);
+    final back = img.decodeJpg(out!)!;
+    expect(back.width, 1024);
+    final p = back.getPixel(10, 10);
+    expect(p.r, p.g);
   });
 
   test('ordre des listes : choisi à la main, une nouvelle liste arrive en haut', () {

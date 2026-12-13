@@ -21,7 +21,7 @@ services:
       - traefik.http.routers.mu-mcp.tls=true
       - traefik.http.routers.mu-mcp.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.routers.mu-mcp.service=mu-mcp
-      - traefik.http.routers.mu-suggest.rule=Host(`${DOMAIN}`) && (Path(`/_suggest`) || Path(`/_lire_liste`))
+      - traefik.http.routers.mu-suggest.rule=Host(`${DOMAIN}`) && Path(`/_suggest`)
       - traefik.http.routers.mu-suggest.entrypoints=${TRAEFIK_ENTRYPOINT}
       - traefik.http.routers.mu-suggest.tls=true
       - traefik.http.routers.mu-suggest.tls.certresolver=${TRAEFIK_CERTRESOLVER}

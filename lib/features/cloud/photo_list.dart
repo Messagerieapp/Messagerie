@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
@@ -36,18 +38,78 @@ List<String> cleanOcrLines(List<String> raw) {
   return out;
 }
 
-/// Lecture par le serveur de la maison (Claude, si une clé y est posée) : bien meilleure sur l'écriture
-/// manuscrite. Absente, lente ou en panne : null, et le téléphone lit lui-même.
+/// Photo nettoyée pour la lecture : redressée (sens de la prise de vue), réduite à [maxSide] pixels, en gris,
+/// contraste étiré (stylo plus foncé, papier plus clair). Calcul hors de l'écran (pas de saccade).
+Future<Uint8List?> cleanPhoto(Uint8List bytes, {int maxSide = 1024}) => compute(_clean, (bytes, maxSide));
+
+Uint8List? _clean((Uint8List, int) a) {
+  try {
+    var im = img.decodeImage(a.$1);
+    if (im == null) return null;
+    im = img.bakeOrientation(im);
+    final long = im.width > im.height ? im.width : im.height;
+    if (long > a.$2) {
+      im = im.width >= im.height ? img.copyResize(im, width: a.$2) : img.copyResize(im, height: a.$2);
+    }
+    im = img.grayscale(im);
+    im = img.normalize(im, min: 0, max: 255);
+    im = img.adjustColor(im, contrast: 1.25);
+    return img.encodeJpg(im, quality: 88);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Lecture par le serveur de la maison (modèle libre d'écriture manuscrite sur le Raspberry) : bien meilleure
+/// que le téléphone, mais peut prendre une minute ou deux. Absente, occupée ou en panne : null, le téléphone lit.
 Future<(String, List<String>)?> _readOnServer(XFile f) async {
   try {
-    final bytes = await f.readAsBytes();
-    final j = await store.api!.postJson('/_lire_liste', {'image': base64Encode(bytes)}, timeout: const Duration(seconds: 45));
+    final raw = await f.readAsBytes();
+    final bytes = await cleanPhoto(raw) ?? raw;
+    final j = await store.api!.postJson('/_lire_liste', {'image': base64Encode(bytes)}, timeout: const Duration(minutes: 4));
     final items = [for (final x in (j['items'] is List ? j['items'] as List : const [])) if (x is String && x.trim().isNotEmpty) x.trim()];
     if (items.isEmpty) return null;
     return ('${j['title'] ?? ''}'.trim(), items);
   } catch (_) {
     return null;
   }
+}
+
+/// Fenêtre « Lecture de ta liste… » pendant que la maison lit ; « Lire avec le téléphone » n'attend pas.
+Future<T?> _withWaiting<T>(BuildContext context, Future<T?> work) async {
+  var skipped = false;
+  final nav = Navigator.of(context);
+  var open = true;
+  unawaited(showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      content: const Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(height: 8),
+        CircularProgressIndicator(),
+        SizedBox(height: 16),
+        Text('Lecture de ta liste…', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        SizedBox(height: 6),
+        Text('Ton serveur lit l\'écriture à la main. Ça peut prendre une minute ou deux.', textAlign: TextAlign.center),
+      ]),
+      actions: [
+        TextButton(
+          onPressed: () {
+            skipped = true;
+            open = false;
+            Navigator.pop(ctx);
+          },
+          child: const Text('Lire avec le téléphone'),
+        ),
+      ],
+    ),
+  ).then((_) => open = false));
+  final r = await Future.any([work, Future.doWhile(() async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    return !skipped;
+  }).then((_) => null)]);
+  if (open) nav.pop();
+  return skipped ? null : r;
 }
 
 /// Prend la photo (ou la choisit dans la galerie) et la lit. Renvoie (titre lu, lignes, photo) ou null.
@@ -61,7 +123,8 @@ Future<(String, List<String>, XFile)?> readListPhoto(BuildContext context, {requ
     return null;
   }
   if (f == null) return null;
-  final server = await _readOnServer(f);
+  if (!context.mounted) return null;
+  final server = await _withWaiting(context, _readOnServer(f));
   if (server != null) return (server.$1, server.$2, f);
   final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
   try {
