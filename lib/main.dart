@@ -12,6 +12,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app.dart';
 import 'core/diag.dart';
+import 'core/presence.dart';
 import 'features/assistant/ok_claude.dart';
 import 'features/auth/login_page.dart';
 import 'features/contacts/home_shell.dart';
@@ -38,6 +39,7 @@ Future<void> main() async {
   await Desktop.instance.init();
   ShareIn.init(); // « Partager avec Messagerie » depuis les autres applis
   FloatingPip.instance.init(); // Android : la mini-fenêtre reste à l'écran quand on quitte l'appli
+  Presence.install(); // PC / web : « lu » automatique seulement si quelqu'un est devant
   runApp(const MessagerieApp());
   // une fois l'écran affiché (Android n'autorise le micro en arrière-plan que lancé depuis l'appli visible)
   Future.delayed(const Duration(seconds: 3), OkClaude.resumeIfEnabled);

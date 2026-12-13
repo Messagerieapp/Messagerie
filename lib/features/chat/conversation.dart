@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/app.dart';
+import '../../core/presence.dart';
 import '../notifications/notifications.dart';
 import '../common/widgets.dart';
 import '../contacts/contact_page.dart';
@@ -88,6 +89,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     super.initState();
     ConversationView.openKey = widget.contactKey;
     WidgetsBinding.instance.addObserver(this);
+    Presence.back.addListener(_markReadIfShown);
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadMore();
     });
@@ -103,7 +105,10 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // retour dans l'appli sur cette conversation : ce qui est arrivé entre-temps est lu maintenant
-    if (state == AppLifecycleState.resumed) _markReadIfShown();
+    if (state == AppLifecycleState.resumed) {
+      Presence.touch(); // fenêtre reprise (clic dessus) : l'utilisateur est là
+      _markReadIfShown();
+    }
   }
 
   /// Marque lu seulement si l'appli est vraiment à l'écran : appli réduite (PC) ou en arrière-plan,
@@ -114,6 +119,8 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     if (st == AppLifecycleState.hidden || st == AppLifecycleState.paused || st == AppLifecycleState.detached) return;
     if (Desktop.inTray) return; // PC : fenêtre rangée près de l'horloge
     if (FloatingNote.inPip.value) return; // téléphone : seule la mini-fenêtre est à l'écran
+    // PC / web : fenêtre en arrière-plan ou personne devant depuis 2 min → reste non lu (le téléphone notifie)
+    if (!Presence.userHere) return;
     final c = store.contactByKey(widget.contactKey);
     if (c != null) store.markRead(c);
   }
@@ -122,6 +129,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
   void dispose() {
     if (ConversationView.openKey == widget.contactKey) ConversationView.openKey = null;
     WidgetsBinding.instance.removeObserver(this);
+    Presence.back.removeListener(_markReadIfShown);
     store.visibleRooms.removeAll(_visible);
     _highlightTimer?.cancel();
     _searchDebounce?.cancel();
