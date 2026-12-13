@@ -43,7 +43,7 @@ if ip -4 addr show eth0 2>/dev/null | grep -q inet; then
   grep -q 'disable-wifi' "$CFG" || echo 'dtoverlay=disable-wifi' >> "$CFG"
 fi
 mkdir -p /etc/systemd/system.conf.d
-printf '[Manager]\nRuntimeWatchdogSec=15\nRebootWatchdogSec=2min\n' > /etc/systemd/system.conf.d/watchdog.conf
+printf '[Manager]\nRuntimeWatchdogSec=60\nRebootWatchdogSec=2min\n' > /etc/systemd/system.conf.d/watchdog.conf
 systemctl disable --now bluetooth hciuart avahi-daemon 2>/dev/null || true
 
 echo "== 5. Mises à jour de sécurité automatiques (la nuit)"

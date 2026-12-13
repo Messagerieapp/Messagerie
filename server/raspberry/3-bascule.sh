@@ -68,6 +68,11 @@ bascule() {
   ssh_vps "docker stop \$(docker ps -qf name=postgres)" >/dev/null
   volumes_vps
   copie
+  etape "Messenger/Instagram : plus besoin du relais, le Pi est déjà à la maison"
+  for b in meta instagram; do
+    f=/root/$PROJ/bridges/$b/config.yaml
+    [ -f "$f" ] && sed -i -E '/^proxy:/,/^[^ ]/ s#^( +url:).*#\1 null#' "$f"
+  done
   etape "Démarrage sur le Pi"
   docker network inspect root_default >/dev/null 2>&1 || docker network create root_default
   docker compose -f "$ICI/pi/traefik-pi.yml" -p aiguilleur up -d
