@@ -1,0 +1,36 @@
+# Service « Cloud » (jauge du disque + liens de partage), à côté de la messagerie, derrière Traefik.
+# Indépendant : s'il s'arrête, la messagerie et le Cloud continuent (sans jauge ni liens).
+# Lancer depuis le dossier de la messagerie, par exemple :
+#   CLOUD_SRC=../cloud $(cat .compose-cmd) -f ../cloud/docker-compose.cloud.yml up -d --build cloud
+# .env attendu : DOMAIN (et DOMAIN2 si deux adresses), TRAEFIK_NET, TRAEFIK_ENTRYPOINT, TRAEFIK_CERTRESOLVER,
+# MEDIA_STORE = dossier media_store de Synapse sur le disque, SYNAPSE_UID = propriétaire de ce dossier.
+services:
+  cloud:
+    build: ${CLOUD_SRC:-./cloud}
+    restart: unless-stopped
+    user: "${SYNAPSE_UID:-991}:${SYNAPSE_UID:-991}"
+    read_only: true
+    environment:
+      SYNAPSE_URL: http://synapse:8008
+      LINKS: "1"
+    volumes:
+      - ${MEDIA_STORE}:/media:ro
+      - cloud-data:/data
+    mem_limit: 128m
+    networks: [default, traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NET}
+      - traefik.http.routers.mu-cloud.rule=(Host(`${DOMAIN}`) || Host(`${DOMAIN2:-${DOMAIN}}`)) && PathPrefix(`/_cloud/`)
+      - traefik.http.routers.mu-cloud.entrypoints=${TRAEFIK_ENTRYPOINT}
+      - traefik.http.routers.mu-cloud.tls=true
+      - traefik.http.routers.mu-cloud.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.services.mu-cloud.loadbalancer.server.port=8095
+
+volumes:
+  cloud-data:
+
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NET}

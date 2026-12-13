@@ -37,7 +37,19 @@ class HomePage extends StatefulWidget {
   final VoidCallback? onShowMail; // menu ⋮ → E-mails bascule sur l'onglet au lieu d'ouvrir une page
   final TextEditingController? searchController; // recherche partagée avec l'onglet E-mails
   final FocusNode? searchFocus;
-  const HomePage({super.key, this.selector, this.onShowMail, this.searchController, this.searchFocus});
+  /// Onglet de l'accueil réglé sur une étiquette (ex. famille) ou un réseau (ex. whatsapp), et son nom.
+  final String? presetTag;
+  final String? presetNetwork;
+  final String? tabTitle;
+  const HomePage(
+      {super.key,
+      this.selector,
+      this.onShowMail,
+      this.searchController,
+      this.searchFocus,
+      this.presetTag,
+      this.presetNetwork,
+      this.tabTitle});
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -64,6 +76,12 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _query = widget.searchController?.text ?? '';
+    if (widget.presetTag == 'unread') {
+      _unreadOnly = true;
+    } else if (widget.presetTag != null) {
+      _tag = widget.presetTag;
+    }
+    _filter = Network.values.where((n) => n.name == widget.presetNetwork).firstOrNull;
     PubCardGate.init().then((_) {
       if (mounted && PubCardGate.showThisSession) setState(() {});
     });
@@ -369,7 +387,7 @@ class _HomePageState extends State<HomePage> {
           icon: PlainAvatar(name: me, radius: 17),
         ),
       ),
-      title: const Text('Messages', style: TextStyle(fontWeight: FontWeight.w700)),
+      title: Text(widget.tabTitle ?? 'Messages', style: const TextStyle(fontWeight: FontWeight.w700)),
       bottom: widget.selector,
       actions: [
         if (store.proSplit) const FocusButton(),

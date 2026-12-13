@@ -18,6 +18,11 @@ class FakeMatrix {
   final searchResults = <Map<String, dynamic>>[];
   final requests = <String>[];
   final uploads = <int>[]; // taille de chaque fichier reçu
+  /// Salons créés par l'appli (Cloud…) et leur état : salon -> « type|clé » -> contenu.
+  final created = <String, Map<String, dynamic>>{};
+  final state = <String, Map<String, Map<String, dynamic>>>{};
+  /// Réponse de /_cloud/espace (null = service absent : 404).
+  Map<String, dynamic>? cloudSpace;
 
   /// Connexion d'un réseau (provisioning bridgev2) : étapes renvoyées dans l'ordre, réponses reçues.
   final bridgeSteps = <Map<String, dynamic>>[];
@@ -220,7 +225,37 @@ class FakeMatrix {
     final body = const Utf8Decoder(allowMalformed: true).convert(raw);
     Object? out = {};
     var status = 200;
-    if (path == '/_matrix/media/v3/upload') {
+    if (path == '/_matrix/client/v3/createRoom') {
+      final id = '!cree${created.length + 1}:test.local';
+      created[id] = Map<String, dynamic>.from(jsonDecode(body) as Map);
+      state[id] = {};
+      out = {'room_id': id};
+    } else if (path == '/_cloud/espace') {
+      if (cloudSpace == null) {
+        status = 404;
+      } else {
+        out = cloudSpace;
+      }
+    } else if (path.startsWith('/_matrix/client/v3/rooms/') && path.contains('/state')) {
+      final parts = path.split('/');
+      final id = Uri.decodeComponent(parts[5]);
+      final st = state[id];
+      if (st == null) {
+        status = 404;
+        out = {'errcode': 'M_FORBIDDEN'};
+      } else if (req.method == 'PUT') {
+        st['${Uri.decodeComponent(parts[7])}|${Uri.decodeComponent(parts[8])}'] = Map<String, dynamic>.from(jsonDecode(body) as Map);
+        out = {'event_id': '\$etat${requests.length}'};
+      } else {
+        out = [
+          for (final e in st.entries)
+            {'type': e.key.split('|').first, 'state_key': e.key.split('|').last, 'content': e.value}
+        ];
+      }
+    } else if (path.startsWith('/_synapse/admin/')) {
+      status = 404;
+      out = {'errcode': 'M_UNRECOGNIZED'};
+    } else if (path == '/_matrix/media/v3/upload') {
       uploads.add(raw.length);
       out = {'content_uri': 'mxc://test.local/envoi${requests.length}'};
     } else if (path.startsWith('/_bridge/') && path.contains('/v3/login/')) {
@@ -315,6 +350,17 @@ class FakeMatrix {
     req.response.headers.contentType = ContentType.json;
     req.response.write(jsonEncode(out));
     await req.response.close();
+  }
+
+  /// Le serveur renvoie un salon dans la synchro (ex. le salon du Cloud vu depuis un autre appareil).
+  void pushRoom(String id, Map<String, dynamic> room) {
+    _pending.add({
+      'rooms': {
+        'join': {id: room}
+      }
+    });
+    _wake?.complete();
+    _wake = null;
   }
 
   Future<Map<String, dynamic>> _sync(String? since) async {

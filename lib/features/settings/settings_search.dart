@@ -17,6 +17,7 @@ import '../tidy/tidy_page.dart';
 import '../update/release_notes.dart';
 import 'my_apps_page.dart';
 import 'permissions_page.dart';
+import '../home/home_tabs.dart';
 import 'settings_page.dart';
 
 /// Un réglage trouvable par la recherche : une sous-page, ou une section de la page Réglages.
@@ -48,6 +49,9 @@ final List<SettingsEntry> settingsIndex = [
       page: () => const MailAccountsPage()),
   SettingsEntry('Réponses rapides', 'Réglages › Conversations', Icons.bolt_rounded,
       ['reponse', 'rapide', 'suggestion', 'message', 'tout pret', 'modele', 'raccourci'], page: () => const QuickRepliesPage()),
+  SettingsEntry('Onglets de l\'accueil', 'Réglages › Conversations', Icons.tab_outlined,
+      ['onglet', 'accueil', 'cloud', 'liste', 'courses', 'mail', 'ordre', 'haut', 'fichier', 'photo', 'document'],
+      page: () => const HomeTabsPage()),
   SettingsEntry('Accueil et favoris', 'Réglages › Conversations', Icons.home_outlined,
       ['accueil', 'favori', 'etoile', 'bulles', 'onglet', 'conversation'], section: 'Conversations'),
   SettingsEntry('Conversations bloquées', 'Réglages › Conversations', Icons.block, ['bloquer', 'bloque', 'spam', 'harcelement', 'indesirable'],

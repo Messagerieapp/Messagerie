@@ -41,6 +41,10 @@ class AppSettings {
   String mailNotify;
   List<String> importantSenders;
 
+  /// Onglets en haut de l'accueil (Messages, E-mails, Cloud, Listes…) : lesquels, dans quel ordre, ce que
+  /// chacun montre. Vide = réglage par défaut (déduit de [homeMode]). Voir features/home/home_tabs.dart.
+  List<Map<String, dynamic>> homeTabs;
+
   AppSettings({
     this.favoritesMode = 'bubbles',
     this.homeMode = 'switch',
@@ -61,7 +65,9 @@ class AppSettings {
     this.notifyReactions = true,
     this.mailNotify = 'off',
     List<String>? importantSenders,
-  })  : importantSenders = importantSenders ?? [],
+    List<Map<String, dynamic>>? homeTabs,
+  })  : homeTabs = homeTabs ?? [],
+        importantSenders = importantSenders ?? [],
         networkColors = networkColors ?? {},
         workDays = workDays ?? [1, 2, 3, 4, 5] {
     applyNetworkColors();
@@ -106,6 +112,10 @@ class AppSettings {
       notifyReactions: (j['notifyReactions'] as bool?) ?? true,
       mailNotify: (j['mailNotify'] as String?) ?? 'off',
       importantSenders: (j['importantSenders'] as List?)?.whereType<String>().toList(),
+      homeTabs: [
+        for (final t in (j['homeTabs'] as List?) ?? const [])
+          if (t is Map) Map<String, dynamic>.from(t)
+      ],
     );
   }
 
@@ -129,6 +139,7 @@ class AppSettings {
         'notifyReactions': notifyReactions,
         'mailNotify': mailNotify,
         'importantSenders': importantSenders,
+        if (homeTabs.isNotEmpty) 'homeTabs': homeTabs,
       };
 
   bool isImportantSender(String email) => importantSenders.contains(email.trim().toLowerCase());

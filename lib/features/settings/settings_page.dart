@@ -16,6 +16,7 @@ import '../common/widgets.dart';
 import '../contacts/blocked_page.dart';
 import '../contacts/device_contacts.dart';
 import '../focus/focus.dart';
+import '../home/home_tabs.dart';
 import '../help/guide_page.dart';
 import '../mail/mail_page.dart';
 import '../tidy/regroup_page.dart';
@@ -362,23 +363,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     onTap: () => _push(const QuickRepliesPage()),
                   ),
                   _Row(
-                    leading: const _Icon(Icons.home_outlined, Color(0xFF007AFF)),
-                    title: 'Accueil',
-                    value: switch (s.homeMode) {
-                      'messages' => 'Messages',
-                      'mails' => 'E-mails',
-                      _ => 'Les deux',
-                    },
-                    onTap: () async {
-                      final v = await _choose(context, 'Accueil', s.homeMode, const {
-                        'switch': 'Choix Messages / E-mails en haut',
-                        'messages': 'Messages (e-mails dans le menu ⋮)',
-                        'mails': 'E-mails (messages par le bouton en haut)',
-                      });
-                      if (v == null) return;
-                      s.homeMode = v;
-                      _save();
-                    },
+                    leading: const _Icon(Icons.tab_outlined, Color(0xFF007AFF)),
+                    title: 'Onglets de l\'accueil',
+                    value: homeTabs().where((t) => t.on).map((t) => t.name).join(', '),
+                    onTap: () => _push(const HomeTabsPage()).then((_) => mounted ? setState(() {}) : null),
                   ),
                   _Row(
                     leading: const _Icon(Icons.star_rounded, Color(0xFFFFCC00)),

@@ -128,11 +128,18 @@ Future<void> openFileMsg(BuildContext context, Msg m) async {
     final ext = fileMimes.entries.where((e) => e.value == mime).firstOrNull?.key;
     if (ext != null) name = '$name.$ext';
   }
+  await openMedia(context, mxc, name, mime);
+}
+
+/// Ouvre un fichier du serveur (conversation ou Cloud) : dans l'appli si possible, sinon ailleurs.
+/// [gallery] : autres photos à faire défiler (Cloud), [initial] : place de celle-ci.
+Future<void> openMedia(BuildContext context, String mxc, String name, String mime, {List<String>? gallery, int initial = 0}) async {
   switch (openKind(name, mime)) {
     case 'pdf':
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfPage(mxc: mxc, name: name)));
     case 'image':
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => GalleryPage(mxcs: [mxc])));
+      await Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => GalleryPage(mxcs: gallery ?? [mxc], initial: gallery == null ? 0 : initial)));
     case 'video' when !kIsWeb:
       await Navigator.of(context).push(MaterialPageRoute(
           builder: (ctx) => VideoPage(mxc: mxc, name: name, mime: mime, onMore: () => openElsewhere(ctx, mxc, name, mime))));

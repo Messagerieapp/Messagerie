@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 
 import '../../core/app.dart';
 import '../chat/conversation.dart';
+import '../cloud/cloud_page.dart' show pickFolder;
+import '../cloud/cloud_store.dart';
 import '../common/widgets.dart';
 import '../notifications/notifications.dart';
 
@@ -262,6 +264,22 @@ class _ShareInPageState extends State<ShareInPage> {
     }
   }
 
+  Future<void> _toCloud() async {
+    final folder = cloud.items.values.any((i) => i.isFolder && i.trashed == null) ? await pickFolder(context) : '';
+    if (folder == null || !mounted) return;
+    setState(() => _sending = true);
+    final err = await cloud.addFiles([for (final f in p.files) XFile(f.path, name: f.name, mimeType: f.mime)], folder,
+        mimeOf: (f) => f.mimeType ?? 'application/octet-stream');
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (err != null) {
+      toast(context, err);
+      return;
+    }
+    toast(context, p.files.length == 1 ? 'Rangé dans le Cloud' : '${p.files.length} fichiers rangés dans le Cloud');
+    Navigator.of(context).pop();
+  }
+
   void _toggle(Contact c) => setState(() => _picked.contains(c.key) ? _picked.remove(c.key) : _picked.add(c.key));
 
   @override
@@ -295,6 +313,17 @@ class _ShareInPageState extends State<ShareInPage> {
             ),
           ),
         if (p.files.isNotEmpty) _Preview(files: p.files),
+        // comme « Enregistrer dans Drive » : ranger dans le Cloud de la maison, sans l'envoyer à personne
+        if (p.files.isNotEmpty && widget.forwards.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+              onPressed: _sending ? null : _toCloud,
+              icon: const Icon(Icons.cloud_upload_outlined),
+              label: const Text('Ranger dans le Cloud'),
+            ),
+          ),
         if (p.tooBig > 0 || p.failed > 0)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),

@@ -64,8 +64,13 @@ class MailPage extends StatefulWidget {
   final List<Widget> extraActions;
   final TextEditingController? searchController; // recherche partagée avec l'onglet Messages
   final FocusNode? searchFocus;
+  /// Onglet de l'accueil réglé sur une seule boîte (adresse), et son nom.
+  final String? onlyAccount;
+  final String? tabTitle;
   const MailPage(
       {super.key,
+      this.onlyAccount,
+      this.tabTitle,
       this.withEmail,
       this.name,
       this.selector,
@@ -176,7 +181,10 @@ class _MailPageState extends State<MailPage> {
   }
 
   Future<void> _load() async {
-    final all = _accounts();
+    var all = _accounts();
+    // onglet réglé sur une boîte : seulement elle (boîte retirée depuis = toutes, plutôt qu'un onglet vide)
+    final only = all.where((a) => a.email == widget.onlyAccount).toList();
+    if (only.isNotEmpty) all = only;
     if (all.isEmpty) return;
     setState(() => _error = null);
     final failed = <String>[];
@@ -204,7 +212,7 @@ class _MailPageState extends State<MailPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final title = widget.name != null ? 'E-mails · ${widget.name}' : 'E-mails';
+    final title = widget.name != null ? 'E-mails · ${widget.name}' : (widget.tabTitle ?? 'E-mails');
     Widget body;
     if (!MailService.supported) {
       body = const _Info(

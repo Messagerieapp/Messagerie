@@ -398,6 +398,34 @@ class MatrixApi {
     return res['event_id'] as String;
   }
 
+  /// Tout l'état d'un salon (Cloud : fichiers, dossiers et listes y sont rangés en évènements d'état).
+  Future<List<Map<String, dynamic>>> roomState(String roomId) async {
+    final req = http.Request('GET', _uri('/_matrix/client/v3/rooms/${_enc(roomId)}/state'));
+    req.headers.addAll(authHeaders);
+    final res = await http.Response.fromStream(await _http.send(req).timeout(const Duration(seconds: 30)));
+    if (res.statusCode >= 400) _decode(res);
+    final list = jsonDecode(utf8.decode(res.bodyBytes));
+    return [for (final e in (list is List ? list : const [])) if (e is Map<String, dynamic>) e];
+  }
+
+  Future<void> putState(String roomId, String type, String stateKey, Map<String, dynamic> content) async {
+    await _request('PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/state/${_enc(type)}/${_enc(stateKey)}', body: content);
+  }
+
+  /// Réponse JSON d'un petit service de la maison (ex. /_cloud/espace), avec le jeton du compte.
+  Future<Map<String, dynamic>> getJson(String path, {Map<String, String>? query}) =>
+      _request('GET', path, query: query, timeout: const Duration(seconds: 10));
+  Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body) =>
+      _request('POST', path, body: body, timeout: const Duration(seconds: 20));
+  Future<Map<String, dynamic>> deleteJson(String path) => _request('DELETE', path, timeout: const Duration(seconds: 20));
+
+  /// Supprime un fichier du disque du serveur (administrateur seulement).
+  Future<void> adminDeleteMedia(String mxc) async {
+    final parts = mxc.replaceFirst('mxc://', '').split('/');
+    if (parts.length < 2) return;
+    await _request('DELETE', '/_synapse/admin/v1/media/${_enc(parts[0])}/${_enc(parts[1])}');
+  }
+
   Future<String> createRoom(Map<String, dynamic> body) async {
     final r = await _request('POST', '/_matrix/client/v3/createRoom', body: body);
     return r['room_id'] as String;

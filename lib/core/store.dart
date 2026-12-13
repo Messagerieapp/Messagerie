@@ -214,7 +214,7 @@ class AppStore extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.remove('token');
     // rien du compte ne reste sur le téléphone : brouillons, widget, envois en attente
-    for (final k in const ['drafts', 'widgetData', 'outboxNext', 'outboxFailed', 'bgSince', 'transcripts']) {
+    for (final k in const ['drafts', 'widgetData', 'outboxNext', 'outboxFailed', 'bgSince', 'transcripts', 'cloudCache']) {
       await p.remove(k);
     }
     drafts.clear();
@@ -226,6 +226,7 @@ class AppStore extends ChangeNotifier {
     rooms.clear();
     data = ContactsData();
     mailConfig = null;
+    cloudRoomId = null;
     settings = AppSettings();
     _since = null;
     initialSyncDone = false;
@@ -379,6 +380,12 @@ class AppStore extends ChangeNotifier {
     if (join is Map) {
       join.forEach((id, d) {
         if (id is! String || d is! Map) return;
+        // le salon du Cloud (fichiers, listes) n'est pas une conversation : jamais dans la liste
+        if (id == cloudRoomId || _isCloudRoom(d)) {
+          cloudRoomId ??= id;
+          rooms.remove(id);
+          return;
+        }
         try {
           _processJoinedRoom(id, d, incoming);
         } catch (e, st) {
@@ -387,6 +394,23 @@ class AppStore extends ChangeNotifier {
       });
     }
     _afterRooms(res, incoming, notify: notify);
+  }
+
+  /// Cloud (features/cloud) : salon privé où sont rangés fichiers, dossiers et listes, sur le serveur de la maison.
+  static const cloudType = 'fr.louis.messagerie.cloud';
+  static const cloudRoomType = 'fr.louis.messagerie.cloud';
+  String? cloudRoomId;
+
+  static bool _isCloudRoom(Map d) {
+    for (final part in [d['state']?['events'], d['timeline']?['events']]) {
+      if (part is! List) continue;
+      for (final ev in part) {
+        if (ev is Map && ev['type'] == 'm.room.create' && ev['content'] is Map && ev['content']['type'] == cloudRoomType) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   void _applyAccountData(Map<String, dynamic> ev) {
@@ -401,6 +425,13 @@ class AppStore extends ChangeNotifier {
       if (ev['type'] == Outbox.type) {
         outbox = Outbox.fromJson(ev['content']);
         unawaited(_publishOutboxNext());
+      }
+      if (ev['type'] == cloudType && ev['content'] is Map) {
+        final r = ev['content']['room'];
+        if (r is String && r.isNotEmpty) {
+          cloudRoomId = r;
+          rooms.remove(r);
+        }
       }
       if (ev['type'] == mailType && ev['content'] is Map) {
         mailConfig = _mailNormalize(Map<String, dynamic>.from(ev['content'] as Map));
