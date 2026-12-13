@@ -1,5 +1,7 @@
 FROM python:3.12-alpine
 WORKDIR /app
+# psql : vérifier dans la base de Synapse (lecture) qui a envoyé un fichier avant d'en faire un lien public
+RUN apk add --no-cache postgresql-client
 COPY cloud.py .
 # dossier des liens, inscriptible par l'utilisateur non root choisi dans le compose
 RUN mkdir -p /data && chmod 777 /data

@@ -22,6 +22,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import threading
 import time
 import urllib.error
@@ -38,6 +39,10 @@ CLOUD_ROOM_TYPE = "fr.louis.messagerie.cloud"
 ITEM_TYPE = "fr.louis.messagerie.cloud.item"
 ALLOWED_DAYS = {1, 7, 30}
 MAX_LINKS_PER_USER = 200
+
+# Base de Synapse (lecture seule) : vérifier qui a envoyé un fichier avant d'en faire un lien public.
+# Absente = vérification sautée (le service marche quand même, comme avant).
+PG = {k: os.environ.get("PG" + k, "") for k in ("HOST", "PORT", "USER", "PASSWORD", "DATABASE")}
 
 _lock = threading.Lock()
 _links_file = os.path.join(DATA_DIR, "liens.json")
@@ -95,6 +100,21 @@ def _user_of(token: str):
 
 
 _MEDIA_ID = re.compile(r"^[A-Za-z0-9_-]{8,}$")
+
+
+def _uploader(media_id: str):
+    """Compte qui a envoyé ce fichier (table local_media_repository), "" si inconnu, None si base injoignable."""
+    if not PG["HOST"] or not _MEDIA_ID.match(media_id):
+        return None
+    env = dict(os.environ, PGPASSWORD=PG["PASSWORD"])
+    try:
+        out = subprocess.run(
+            ["psql", "-h", PG["HOST"], "-p", PG["PORT"] or "5432", "-U", PG["USER"], "-d", PG["DATABASE"], "-At", "-c",
+             f"SELECT user_id FROM local_media_repository WHERE media_id = '{media_id}'"],
+            env=env, capture_output=True, text=True, timeout=10)
+        return out.stdout.strip() if out.returncode == 0 else None
+    except Exception:
+        return None
 
 
 def _media_path(mxc: str):
@@ -238,11 +258,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"errcode": "M_FORBIDDEN", "error": "Fichier introuvable dans ton Cloud"})
         except Exception:
             return self._json(502, {"errcode": "M_UNKNOWN", "error": "Serveur occupé, réessaie"})
-        if create.get("type") != CLOUD_ROOM_TYPE or create.get("creator", user) != user:
+        try:
+            members = _synapse(f"/_matrix/client/v3/rooms/{q(room, safe='')}/joined_members", token).get("joined", {})
+        except Exception:
+            members = {}
+        # mon Cloud = salon du Cloud dont je suis le SEUL membre
+        if create.get("type") != CLOUD_ROOM_TYPE or list(members) != [user]:
             return self._json(403, {"errcode": "M_FORBIDDEN", "error": "Ce n'est pas ton Cloud"})
         mxc = fiche.get("mxc")
         if fiche.get("kind") != "file" or fiche.get("trashed") or not _media_path(mxc):
             return self._json(404, {"errcode": "M_NOT_FOUND", "error": "Fichier introuvable"})
+        # le fichier doit avoir été envoyé par moi (une fiche est écrite par l'appli, donc modifiable : on vérifie)
+        owner = _uploader(mxc.rsplit("/", 1)[-1])
+        if owner is not None and owner != user:
+            return self._json(403, {"errcode": "M_FORBIDDEN", "error": "Ce fichier n'est pas à toi"})
         new = secrets.token_urlsafe(24)
         expires = int((time.time() + days * 86400) * 1000)
         with _lock:

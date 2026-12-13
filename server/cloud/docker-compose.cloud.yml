@@ -13,6 +13,12 @@ services:
     environment:
       SYNAPSE_URL: http://synapse:8008
       LINKS: "1"
+      # base de Synapse, pour vérifier le propriétaire d'un fichier avant un lien public (facultatif)
+      PGHOST: ${CLOUD_PGHOST:-}
+      PGPORT: ${CLOUD_PGPORT:-5432}
+      PGUSER: ${CLOUD_PGUSER:-}
+      PGPASSWORD: ${CLOUD_PGPASSWORD:-}
+      PGDATABASE: ${CLOUD_PGDATABASE:-}
     volumes:
       - ${MEDIA_STORE}:/media:ro
       - cloud-data:/data
