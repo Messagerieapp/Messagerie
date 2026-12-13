@@ -10,6 +10,7 @@ import '../contacts/tags.dart';
 import '../help/guide_page.dart';
 import '../mail/mail_page.dart';
 import '../networks/networks_page.dart';
+import '../notifications/dnd.dart';
 import '../notifications/duplicates_page.dart';
 import '../notifications/watch.dart';
 import '../tidy/regroup_page.dart';
@@ -65,6 +66,9 @@ final List<SettingsEntry> settingsIndex = [
   SettingsEntry('Notifications', 'Réglages', Icons.notifications_outlined,
       ['notification', 'notif', 'son', 'silence', 'ne pas deranger', 'nuit', 'sonnerie', 'vibreur', 'alerte', 'connectee'],
       section: 'Notifications'),
+  SettingsEntry('Ne pas déranger', 'Réglages › Notifications', Icons.bedtime_outlined,
+      ['ne pas deranger', 'deranger', 'nuit', 'dormir', 'sommeil', 'silence', 'planifier', 'horaire', 'plage', 'pause'],
+      page: () => const DndPage()),
   SettingsEntry('Une seule notification', 'Réglages › Notifications', Icons.notifications_paused_outlined,
       ['doublon', 'double', 'notification', 'deux fois'], page: () => const DuplicatesPage()),
   SettingsEntry('Montre connectée', 'Réglages › Notifications', Icons.watch_outlined, ['montre', 'watch', 'wear', 'galaxy', 'garmin', 'notification', 'notif'],

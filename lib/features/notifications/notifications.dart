@@ -411,7 +411,7 @@ class Notifications with WidgetsBindingObserver {
     if (isAndroid && !_foreground && await backgroundEnabled()) return; // l'arrière-plan s'en charge
     if (_foreground && !Desktop.inTray && store.visibleRooms.contains(room.id)) return;
     final c = store.contactByKey(store.contactKeyOf(room));
-    if (c == null || store.isRoomMuted(room, contactKey: c.key) || store.tagMuted(c) || await Dnd.active()) return;
+    if (c == null || store.isRoomMuted(room, contactKey: c.key) || store.tagMuted(c) || await Dnd.blocks(favorite: store.isFavorite(c.key))) return;
     final net = store.networkOf(room) ?? Network.matrix;
     final who = store.isGroup(room) ? store.senderName(room, sender) : c.name;
     await showMessageNotification(
@@ -435,7 +435,7 @@ class Notifications with WidgetsBindingObserver {
     if (_foreground && !Desktop.inTray && store.visibleRooms.contains(room.id)) return;
     if (store.isRoomMuted(room, contactKey: c.key)) return; // pro coupé (mode Off travail)
     if (store.tagMuted(c)) return; // étiquette « Pas de notifications » (ex. Pub)
-    if (await Dnd.active()) return; // « Ne pas déranger »
+    if (await Dnd.blocks(favorite: store.isFavorite(c.key))) return; // « Ne pas déranger » (favoris autorisés)
     final net = store.networkOf(room) ?? Network.matrix;
     final group = store.isGroup(room);
     final who = group ? store.senderName(room, m.sender) : c.name;
@@ -1060,7 +1060,23 @@ class _BackgroundSync extends TaskHandler {
     _loadAppNames(p, hs, token);
     final accepted = await _acceptInvites(data, hs, token);
     if (since != null) await _clearRead(data);
-    if (since != null && !_appInForeground && !await Dnd.active()) {
+    // « Ne pas déranger » : rien, ou seulement les favoris s'ils sont autorisés
+    var dndAll = false;
+    try {
+      final dnd = await Dnd.load();
+      if (dnd.activeAt(DateTime.now())) {
+        if (!dnd.allowFavorites) {
+          dndAll = true;
+        } else {
+          final fav = (p.getStringList('favRooms') ?? const <String>[]).toSet();
+          final join = data['rooms']?['join'];
+          if (join is Map) blockedRooms.addAll(join.keys.map((k) => '$k').where((id) => !fav.contains(id)));
+        }
+      }
+    } catch (e, st) {
+      Diag.error('dnd_fond', e, st);
+    }
+    if (since != null && !_appInForeground && !dndAll) {
       await _notify(data, me);
       try {
         await _notifyReactions(data, me, hs, token, p);

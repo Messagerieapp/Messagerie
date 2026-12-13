@@ -1644,9 +1644,15 @@ class AppStore extends ChangeNotifier {
         for (final r in contactByKey(e.key)?.rooms ?? const <RoomInfo>[]) r.id: e.value,
     };
     final muted = jsonEncode(mutedRooms);
+    // favoris : ils peuvent sonner pendant « Ne pas déranger » (si l'option est gardée)
+    final favRooms = <String>{
+      for (final k in data.favorites)
+        for (final r in contactByKey(k)?.rooms ?? const <RoomInfo>[]) r.id,
+    }.toList()
+      ..sort();
     final names = notifNamesJson();
     final notif = '${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}|${names.hashCode}';
-    final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule|$notif|$muted';
+    final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule|$notif|$muted|${favRooms.join(',')}';
     if (stamp == _mutedStamp) return;
     _mutedStamp = stamp;
     final p = await SharedPreferences.getInstance();
@@ -1654,6 +1660,7 @@ class AppStore extends ChangeNotifier {
     await p.setStringList('proMuteRooms', pro);
     await p.setString('proRule', rule);
     await p.setString('mutedUntil', muted);
+    await p.setStringList('favRooms', favRooms);
     // lus par l'arrière-plan (appli fermée) : réactions, e-mails
     await p.setBool('notifyReactions', settings.notifyReactions);
     await p.setString('mailNotify', settings.mailNotify);

@@ -99,6 +99,8 @@ class PushService : FirebaseMessagingService() {
             if (ok) return
         }
         if (unread == 0) return
+        // « Ne pas déranger » : cette alerte de secours ne sait pas qui écrit, elle se tait pendant la plage
+        if (dndActive(flutter)) return
         // réveil impossible : notification simple, un appui ouvre Messagerie
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
@@ -115,6 +117,37 @@ class PushService : FirebaseMessagingService() {
             .setAutoCancel(true)
             .build()
         nm.notify(7400, n)
+    }
+
+    /** Même règle que lib/features/notifications/dnd.dart (réglage JSON « dndConfig »). En cas de doute : on notifie. */
+    private fun dndActive(p: android.content.SharedPreferences): Boolean = try {
+        val raw = p.getString("flutter.dndConfig", null)
+        val now = java.util.Calendar.getInstance()
+        val m = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
+        val wd = (now.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 + 1 // 1 = lundi … 7 = dimanche
+        if (raw == null) {
+            val parts = (p.getString("flutter.dnd", null) ?: "0|1320|420").split("|")
+            val s = parts.getOrNull(1)?.toIntOrNull() ?: 1320
+            val e = parts.getOrNull(2)?.toIntOrNull() ?: 420
+            parts.getOrNull(0) == "1" && s != e && (if (s < e) m in s until e else m >= s || m < e)
+        } else {
+            val j = JSONObject(raw)
+            val until = j.optLong("manualUntil", 0)
+            val manual = until == -1L || until > System.currentTimeMillis()
+            val s = j.optInt("start", 1320)
+            val e = j.optInt("end", 420)
+            val arr = j.optJSONArray("days")
+            val days = if (arr == null) (1..7).toSet() else (0 until arr.length()).map { arr.optInt(it) }.toSet()
+            val sched = j.optBoolean("scheduled", false) && s != e && when {
+                s < e -> m >= s && m < e && wd in days
+                m >= s -> wd in days
+                m < e -> (if (wd == 1) 7 else wd - 1) in days
+                else -> false
+            }
+            manual || sched
+        }
+    } catch (_: Exception) {
+        false
     }
 
     override fun onNewToken(token: String) {
