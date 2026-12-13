@@ -99,8 +99,10 @@ class CloudList {
   int updated;
   int? trashed;
   String? photo; // photo d'origine (liste lue sur une photo)
+  int? pos; // place choisie à la main (appui long → Déplacer) ; sans place : les plus récentes en haut
 
-  CloudList({required this.id, this.title = '', this.emoji = '', List<ListEntry>? items, int? updated, this.trashed, this.photo})
+  CloudList(
+      {required this.id, this.title = '', this.emoji = '', List<ListEntry>? items, int? updated, this.trashed, this.photo, this.pos})
       : items = items ?? [],
         updated = updated ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -119,12 +121,14 @@ class CloudList {
       updated: j['updated'] is num ? (j['updated'] as num).toInt() : null,
       trashed: j['trashed'] is num ? (j['trashed'] as num).toInt() : null,
       photo: j['photo'] is String ? j['photo'] as String : null,
+      pos: j['pos'] is num ? (j['pos'] as num).toInt() : null,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'title': title,
         if (photo != null) 'photo': photo,
+        if (pos != null) 'pos': pos,
         if (emoji.isNotEmpty) 'emoji': emoji,
         'items': [
           for (final e in items) {'t': e.text, if (e.done) 'd': true}
@@ -265,8 +269,28 @@ class CloudStore extends ChangeNotifier {
   }
 
   List<CloudItem> get trash => items.values.where((i) => i.trashed != null).toList()..sort((a, b) => b.trashed!.compareTo(a.trashed!));
-  List<CloudList> get activeLists =>
-      lists.values.where((l) => l.trashed == null).toList()..sort((a, b) => b.updated.compareTo(a.updated));
+  /// Listes dans l'ordre choisi ; une liste nouvelle (sans place) arrive en haut.
+  List<CloudList> get activeLists => lists.values.where((l) => l.trashed == null).toList()
+    ..sort((a, b) {
+      if (a.pos != null && b.pos != null) return a.pos!.compareTo(b.pos!);
+      if (a.pos == null && b.pos == null) return b.updated.compareTo(a.updated);
+      return a.pos == null ? -1 : 1;
+    });
+
+  /// Nouvel ordre des listes (appui long → Déplacer).
+  Future<void> reorderLists(List<CloudList> ordered) async {
+    final changed = <CloudList>[];
+    for (var i = 0; i < ordered.length; i++) {
+      if (ordered[i].pos != i) {
+        ordered[i].pos = i;
+        changed.add(ordered[i]);
+      }
+    }
+    notifyListeners();
+    for (final l in changed) {
+      await _putList(l);
+    }
+  }
   List<CloudList> get trashedLists => lists.values.where((l) => l.trashed != null).toList();
 
   /// Ni à la corbeille, ni dans un dossier à la corbeille.

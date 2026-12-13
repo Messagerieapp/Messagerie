@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/app.dart';
 import '../common/widgets.dart';
 
 /// Liste lue sur une photo (la liste de courses écrite sur le frigo…).
@@ -33,16 +36,33 @@ List<String> cleanOcrLines(List<String> raw) {
   return out;
 }
 
-/// Prend la photo (ou la choisit dans la galerie) et la lit. Renvoie (lignes, chemin de la photo) ou null.
-Future<(List<String>, XFile)?> readListPhoto(BuildContext context, {required bool camera}) async {
+/// Lecture par le serveur de la maison (Claude, si une clé y est posée) : bien meilleure sur l'écriture
+/// manuscrite. Absente, lente ou en panne : null, et le téléphone lit lui-même.
+Future<(String, List<String>)?> _readOnServer(XFile f) async {
+  try {
+    final bytes = await f.readAsBytes();
+    final j = await store.api!.postJson('/_lire_liste', {'image': base64Encode(bytes)}, timeout: const Duration(seconds: 45));
+    final items = [for (final x in (j['items'] is List ? j['items'] as List : const [])) if (x is String && x.trim().isNotEmpty) x.trim()];
+    if (items.isEmpty) return null;
+    return ('${j['title'] ?? ''}'.trim(), items);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Prend la photo (ou la choisit dans la galerie) et la lit. Renvoie (titre lu, lignes, photo) ou null.
+Future<(String, List<String>, XFile)?> readListPhoto(BuildContext context, {required bool camera}) async {
   XFile? f;
   try {
-    f = await ImagePicker().pickImage(source: camera ? ImageSource.camera : ImageSource.gallery, imageQuality: 92);
+    f = await ImagePicker()
+        .pickImage(source: camera ? ImageSource.camera : ImageSource.gallery, maxWidth: 2000, maxHeight: 2000, imageQuality: 88);
   } catch (_) {
     if (context.mounted) toast(context, 'Impossible d\'ouvrir ${camera ? 'l\'appareil photo' : 'la galerie'}');
     return null;
   }
   if (f == null) return null;
+  final server = await _readOnServer(f);
+  if (server != null) return (server.$1, server.$2, f);
   final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
   try {
     final r = await recognizer.processImage(InputImage.fromFilePath(f.path));
@@ -53,10 +73,10 @@ Future<(List<String>, XFile)?> readListPhoto(BuildContext context, {required boo
         if (dy.abs() > a.boundingBox.height / 2) return dy.sign.toInt();
         return (a.boundingBox.left - b.boundingBox.left).sign.toInt();
       });
-    return (cleanOcrLines([for (final l in lines) l.text]), f);
+    return ('', cleanOcrLines([for (final l in lines) l.text]), f);
   } catch (_) {
     if (context.mounted) toast(context, 'Lecture de la photo impossible : écris la liste à la main');
-    return (<String>[], f);
+    return ('', <String>[], f);
   } finally {
     await recognizer.close();
   }

@@ -39,6 +39,18 @@ void main() {
         ['Lait', 'Pain', 'Oeufs', 'Beurre', 'Tomates']);
   });
 
+  test('ordre des listes : choisi à la main, une nouvelle liste arrive en haut', () {
+    cloud.applyForTest([
+      for (final (id, pos, upd) in const [('a', 1, 10), ('b', 0, 5), ('c', null, 1)])
+        {
+          'type': 'fr.louis.messagerie.cloud.list',
+          'state_key': id,
+          'content': {'title': id, 'items': [], 'updated': upd, if (pos != null) 'pos': pos}
+        }
+    ]);
+    expect(cloud.activeLists.map((l) => l.id), ['c', 'b', 'a']);
+  });
+
   test('catégories du Cloud (raccourcis et jauge)', () {
     CloudItem f(String n, [String? m]) => CloudItem(id: n, kind: 'file', name: n, mime: m);
     expect(CloudStore.categoryOf(f('a.heic')), 'photo');

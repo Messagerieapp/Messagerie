@@ -26,6 +26,62 @@ class ListsPage extends StatefulWidget {
 const _emojis = ['🛒', '✅', '🧳', '🎁', '🏠', '💼', '🍽️', '📚', '💊', '🔧', '🎉', '⭐'];
 
 class _ListsPageState extends State<ListsPage> {
+  bool _reorder = false; // appui long → Déplacer : on glisse les listes
+
+  /// Appui long sur une liste : renommer, déplacer, supprimer.
+  Future<void> _actions(CloudList l) async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        final red = Theme.of(ctx).colorScheme.error;
+        return SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(l.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+            ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Renommer'), onTap: () => Navigator.pop(ctx, 'rename')),
+            ListTile(
+                leading: const Icon(Icons.swap_vert_rounded),
+                title: const Text('Déplacer'),
+                subtitle: const Text('Changer l\'ordre des listes'),
+                onTap: () => Navigator.pop(ctx, 'move')),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: red),
+              title: Text('Supprimer', style: TextStyle(color: red)),
+              onTap: () => Navigator.pop(ctx, 'delete'),
+            ),
+          ]),
+        );
+      },
+    );
+    if (v == null || !mounted) return;
+    try {
+      switch (v) {
+        case 'rename':
+          final t = await askName(context, 'Nom de la liste', l.title, ok: 'Renommer');
+          if (t != null) {
+            l.title = t;
+            cloud.listChanged(l);
+          }
+        case 'move':
+          setState(() => _reorder = true);
+        case 'delete':
+          await cloud.trashList(l);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text('« ${l.title} » supprimée'),
+              action: SnackBarAction(label: 'Annuler', onPressed: () => cloud.restoreList(l)),
+            ));
+          }
+      }
+    } catch (_) {
+      if (mounted) toast(context, 'Pas fait (connexion ?). Réessaie.');
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -80,9 +136,11 @@ class _ListsPageState extends State<ListsPage> {
     final read = await readListPhoto(context, camera: how == 'camera');
     if (read == null || !mounted) return;
     final res = await Navigator.of(context).push<(String, List<String>)>(
-        MaterialPageRoute(fullscreenDialog: true, builder: (_) => OcrReviewPage(lines: read.$1, photo: read.$2)));
+        MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => OcrReviewPage(lines: read.$2, photo: read.$3, title: read.$1.isEmpty ? 'Courses' : read.$1)));
     if (res == null || !mounted) return;
-    await _create(res.$1, items: res.$2, photo: read.$2);
+    await _create(res.$1, items: res.$2, photo: read.$3);
   }
 
   Future<void> _create(String title, {List<String> items = const [], XFile? photo}) async {
@@ -107,7 +165,12 @@ class _ListsPageState extends State<ListsPage> {
             title: Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w700)),
             bottom: widget.selector,
             actions: [
-              if (cloud.trashedLists.isNotEmpty)
+              if (_reorder)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilledButton(onPressed: () => setState(() => _reorder = false), child: const Text('OK')),
+                ),
+              if (!_reorder && cloud.trashedLists.isNotEmpty)
                 IconButton(
                   tooltip: 'Corbeille',
                   icon: const Icon(Icons.delete_outline),
@@ -115,7 +178,7 @@ class _ListsPageState extends State<ListsPage> {
                 ),
             ],
           ),
-          floatingActionButton: FloatingActionButton.extended(
+          floatingActionButton: _reorder ? null : FloatingActionButton.extended(
             heroTag: 'lists-add',
             onPressed: _new,
             icon: const Icon(Icons.add),
@@ -135,13 +198,31 @@ class _ListsPageState extends State<ListsPage> {
                         Text('Courses, choses à faire, valise…\nTout reste chez toi, sur ton serveur.',
                             textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant)),
                       ])
-                    : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: [
+                    : _reorder
+                        ? ReorderableListView(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+                            onReorderItem: (from, to) {
+                              final l = [...lists];
+                              l.insert(to, l.removeAt(from));
+                              final messenger = ScaffoldMessenger.of(context);
+                              cloud.reorderLists(l).catchError((_) {
+                                messenger.showSnackBar(const SnackBar(content: Text('Ordre pas encore enregistré (connexion ?)')));
+                              });
+                            },
+                            header: Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                              child: Text('Glisse les listes pour changer leur ordre, puis OK.',
+                                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+                            ),
+                            children: [for (final l in lists) _ListCard(key: ValueKey(l.id), list: l, moving: true)],
+                          )
+                        : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: [
                         if (cloud.error != null)
                           Padding(
                             padding: const EdgeInsets.all(8),
                             child: Text(cloud.error!, style: TextStyle(color: scheme.error, fontSize: 13)),
                           ),
-                        for (final l in lists) _ListCard(list: l),
+                        for (final l in lists) _ListCard(list: l, onLongPress: () => _actions(l)),
                       ]),
           ),
         );
@@ -152,7 +233,9 @@ class _ListsPageState extends State<ListsPage> {
 
 class _ListCard extends StatelessWidget {
   final CloudList list;
-  const _ListCard({required this.list});
+  final VoidCallback? onLongPress;
+  final bool moving;
+  const _ListCard({super.key, required this.list, this.onLongPress, this.moving = false});
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -181,10 +264,13 @@ class _ListCard extends StatelessWidget {
               child: LinearProgressIndicator(value: done / n, minHeight: 4, borderRadius: BorderRadius.circular(2)),
             ),
         ]),
-        trailing: n == 0
-            ? null
-            : Text('$done / $n', style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ListPage(list: list))),
+        trailing: moving
+            ? const Icon(Icons.drag_handle_rounded)
+            : n == 0
+                ? null
+                : Text('$done / $n', style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
+        onTap: moving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ListPage(list: list))),
+        onLongPress: moving ? null : onLongPress,
       ),
     );
   }

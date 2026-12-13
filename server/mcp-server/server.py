@@ -514,6 +514,59 @@ async def _suggest(body: dict) -> list[str]:
     return [str(x).strip() for x in replies if str(x).strip()][:3]
 
 
+# POST /_lire_liste  (même accès que /_suggest)  corps : {"image": "<jpeg en base64>"}
+#   ->  {"title": "Courses", "items": ["Lait", "Pain", ...]}
+# Lit une liste écrite à la main (photo du frigo). La photo n'est gardée nulle part sur le serveur.
+LIST_MODEL = os.environ.get("LIST_MODEL", "claude-sonnet-5-5")
+LIST_SYSTEM = (
+    "Tu lis la photo d'une liste écrite à la main (liste de courses, choses à faire…), souvent en français, "
+    "parfois mal écrite. Recopie chaque élément de la liste, dans l'ordre, un élément par ligne, en corrigeant "
+    "l'orthographe évidente (« tomate » et non « tornate ») sans rien inventer. Ignore les éléments barrés, "
+    "les dessins et le décor. Mets une majuscule au début. Si un titre est écrit en haut, donne-le, sinon titre vide."
+)
+
+
+async def _read_list(body: dict) -> dict:
+    global _claude
+    from anthropic import AsyncAnthropic
+
+    if _claude is None:
+        _claude = AsyncAnthropic()
+    img = str(body.get("image") or "")
+    if not img:
+        return {"title": "", "items": []}
+    kw: dict[str, Any] = {}
+    if not LIST_MODEL.startswith("claude-haiku"):
+        kw = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+    r = await _claude.beta.messages.create(
+        model=LIST_MODEL,
+        max_tokens=2000,
+        system=LIST_SYSTEM,
+        output_config={
+            "effort": "low",
+            "format": {
+                "type": "json_schema",
+                "schema": {
+                    "type": "object",
+                    "properties": {"title": {"type": "string"}, "items": {"type": "array", "items": {"type": "string"}}},
+                    "required": ["title", "items"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        messages=[{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}},
+            {"type": "text", "text": "Recopie cette liste."},
+        ]}],
+        **kw,
+    )
+    if r.stop_reason == "refusal":
+        return {"title": "", "items": []}
+    data = json.loads(next((b.text for b in r.content if b.type == "text"), "{}"))
+    items = [str(x).strip() for x in data.get("items") or [] if str(x).strip()][:200]
+    return {"title": str(data.get("title") or "").strip()[:80], "items": items}
+
+
 async def _suggest_http(scope, receive, send) -> None:
     async def reply(status: int, data: dict) -> None:
         await send({"type": "http.response.start", "status": status,
@@ -541,15 +594,23 @@ async def _suggest_http(scope, receive, send) -> None:
         await reply(429, {"error": "quota"})
         return
     _quota[user] = recent + [now]
+    reading = scope["path"].rstrip("/") == "/_lire_liste"
     raw = b""
     while True:
         ev = await receive()
         raw += ev.get("body", b"")
-        if len(raw) > 200_000:
+        if len(raw) > (8_000_000 if reading else 200_000):
             await reply(413, {"error": "too_large"})
             return
         if not ev.get("more_body"):
             break
+    if reading:
+        try:
+            await reply(200, await _read_list(json.loads(raw or b"{}")))
+        except Exception as e:  # noqa: BLE001 - l'appli lit alors la photo elle-même
+            print("lire_liste:", type(e).__name__, str(e)[:200], flush=True)
+            await reply(502, {"error": "upstream"})
+        return
     try:
         replies = await _suggest(json.loads(raw or b"{}"))
     except Exception as e:  # noqa: BLE001 - l'appli garde ses réponses rapides
@@ -563,7 +624,7 @@ def build_app():
     inner = mcp.streamable_http_app()
 
     async def app(scope, receive, send):
-        if scope["type"] == "http" and scope["path"].rstrip("/") == "/_suggest":
+        if scope["type"] == "http" and scope["path"].rstrip("/") in ("/_suggest", "/_lire_liste"):
             await _suggest_http(scope, receive, send)
             return
         # /mcp/<jeton>[/...]  ->  /mcp, le jeton est gardé pour les appels au serveur Matrix

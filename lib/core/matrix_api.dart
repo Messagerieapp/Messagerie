@@ -415,8 +415,8 @@ class MatrixApi {
   /// Réponse JSON d'un petit service de la maison (ex. /_cloud/espace), avec le jeton du compte.
   Future<Map<String, dynamic>> getJson(String path, {Map<String, String>? query}) =>
       _request('GET', path, query: query, timeout: const Duration(seconds: 10));
-  Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body) =>
-      _request('POST', path, body: body, timeout: const Duration(seconds: 20));
+  Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body, {Duration timeout = const Duration(seconds: 20)}) =>
+      _request('POST', path, body: body, timeout: timeout);
   Future<Map<String, dynamic>> deleteJson(String path) => _request('DELETE', path, timeout: const Duration(seconds: 20));
 
   /// Supprime un fichier du disque du serveur (administrateur seulement).
