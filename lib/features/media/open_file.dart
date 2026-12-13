@@ -107,6 +107,8 @@ String openKind(String name, String? mime) {
   if (m == 'application/pdf') return 'pdf';
   // vidéos courantes : lues dans l'appli (les formats rares partent vers une autre appli)
   if (const {'video/mp4', 'video/quicktime', 'video/x-m4v', 'video/webm', 'video/3gpp'}.contains(m)) return 'video';
+  // musique, mémos : lus dans l'appli (même lecteur que les vidéos)
+  if (const {'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/ogg', 'audio/opus', 'audio/flac'}.contains(m)) return 'audio';
   if (const {'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp'}.contains(m)) return 'image';
   if (m.startsWith('text/') || const {'application/json', 'application/xml'}.contains(m)) {
     return m == 'text/vcard' || m == 'text/calendar' || m == 'text/html' ? 'other' : 'text';
@@ -140,7 +142,7 @@ Future<void> openMedia(BuildContext context, String mxc, String name, String mim
     case 'image':
       await Navigator.of(context)
           .push(MaterialPageRoute(builder: (_) => GalleryPage(mxcs: gallery ?? [mxc], initial: gallery == null ? 0 : initial)));
-    case 'video' when !kIsWeb:
+    case 'video' || 'audio' when !kIsWeb:
       await Navigator.of(context).push(MaterialPageRoute(
           builder: (ctx) => VideoPage(mxc: mxc, name: name, mime: mime, onMore: () => openElsewhere(ctx, mxc, name, mime))));
     case 'text':

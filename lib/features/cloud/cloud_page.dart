@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
@@ -30,11 +31,26 @@ class CloudPage extends StatefulWidget {
 class _CloudPageState extends State<CloudPage> {
   final _search = TextEditingController();
   bool get _root => widget.folder.isEmpty;
+  String _kind = 'all'; // raccourci : all, photo, video, doc, audio
 
   @override
   void initState() {
     super.initState();
     if (!cloud.loaded || _root) unawaited(cloud.refresh());
+    unawaited(CloudView.load().then((_) => mounted ? setState(() {}) : null));
+  }
+
+  List<CloudItem> _sorted(List<CloudItem> l) {
+    int by(CloudItem a, CloudItem b) => switch (CloudView.sort) {
+          'name' => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          'size' => (b.isFolder ? cloud.folderSize(b.id) : b.size).compareTo(a.isFolder ? cloud.folderSize(a.id) : a.size),
+          _ => b.added.compareTo(a.added),
+        };
+    return l
+      ..sort((a, b) {
+        if (a.isFolder != b.isFolder) return a.isFolder ? -1 : 1;
+        return by(a, b);
+      });
   }
 
   @override
@@ -52,11 +68,16 @@ class _CloudPageState extends State<CloudPage> {
       builder: (context, _) {
         final scheme = Theme.of(context).colorScheme;
         final q = AppStore.normalize(_search.text);
-        final shown = q.isEmpty
-            ? cloud.childrenOf(widget.folder)
-            : (cloud.items.values.where((i) => cloud.isAlive(i) && AppStore.normalize(i.name).contains(q)).toList()
-              ..sort((a, b) => b.added.compareTo(a.added)));
-        final folders = shown.where((i) => i.isFolder).toList();
+        // recherche ou raccourci (Photos, Vidéos…) : dans tout le Cloud ; sinon le dossier ouvert
+        final global = q.isNotEmpty || _kind != 'all';
+        final shown = _sorted(global
+            ? cloud.items.values
+                .where((i) =>
+                    cloud.isAlive(i) &&
+                    (q.isEmpty || AppStore.normalize(i.name).contains(q)) &&
+                    (_kind == 'all' || (!i.isFolder && CloudStore.categoryOf(i) == _kind)))
+                .toList()
+            : cloud.childrenOf(widget.folder));
         final files = shown.where((i) => !i.isFolder).toList();
         return Scaffold(
           appBar: AppBar(
@@ -67,11 +88,33 @@ class _CloudPageState extends State<CloudPage> {
               PopupMenuButton<String>(
                 tooltip: 'Plus',
                 onSelected: (v) {
+                  if (v.startsWith('sort:')) {
+                    CloudView.set(sort: v.substring(5));
+                    setState(() {});
+                  }
+                  if (v == 'view') {
+                    CloudView.set(grid: !CloudView.grid);
+                    setState(() {});
+                  }
                   if (v == 'trash') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CloudTrashPage()));
                   if (v == 'refresh') cloud.refresh();
                   if (v == 'folder') _newFolder();
                 },
                 itemBuilder: (_) => [
+                  PopupMenuItem(
+                      value: 'view',
+                      child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(CloudView.grid ? Icons.view_list_rounded : Icons.grid_view_rounded),
+                          title: Text(CloudView.grid ? 'Afficher en liste' : 'Afficher en grille'))),
+                  for (final (k, label) in const [('date', 'Trier par date'), ('name', 'Trier par nom'), ('size', 'Trier par taille')])
+                    PopupMenuItem(
+                        value: 'sort:$k',
+                        child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(CloudView.sort == k ? Icons.check_rounded : Icons.sort_rounded),
+                            title: Text(label))),
+                  const PopupMenuDivider(),
                   const PopupMenuItem(
                       value: 'folder',
                       child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.create_new_folder_outlined), title: Text('Nouveau dossier'))),
@@ -115,7 +158,34 @@ class _CloudPageState extends State<CloudPage> {
                     ),
                   ),
                 ),
-                if (_root) SliverToBoxAdapter(child: _SpaceBar(space: cloud.space)),
+                if (_root) SliverToBoxAdapter(child: _SpaceBar(space: cloud.space, byCategory: cloud.usedByCategory())),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 46,
+                    child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+                      for (final (k, label, icon) in const [
+                        ('all', 'Tout', Icons.apps_rounded),
+                        ('photo', 'Photos', Icons.photo_outlined),
+                        ('video', 'Vidéos', Icons.movie_outlined),
+                        ('doc', 'Documents', Icons.description_outlined),
+                        ('audio', 'Musique', Icons.music_note_outlined),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                          child: ChoiceChip(
+                            avatar: Icon(icon, size: 18, color: _kind == k ? scheme.onPrimary : kindColor(k)),
+                            label: Text(label),
+                            selected: _kind == k,
+                            showCheckmark: false,
+                            selectedColor: scheme.primary,
+                            labelStyle: TextStyle(color: _kind == k ? scheme.onPrimary : null, fontWeight: FontWeight.w500),
+                            shape: const StadiumBorder(),
+                            onSelected: (_) => setState(() => _kind = k),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ),
                 if (cloud.error != null)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -137,36 +207,44 @@ class _CloudPageState extends State<CloudPage> {
                 if (cloud.loading && !cloud.loaded)
                   const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
                 else if (shown.isEmpty && cloud.uploads.isEmpty)
-                  SliverFillRemaining(hasScrollBody: false, child: _Empty(searching: q.isNotEmpty, onAdd: _add))
-                else ...[
-                  if (folders.isNotEmpty)
-                    SliverList.list(children: [
-                      for (final f in folders)
-                        ListTile(
-                          leading: Icon(Icons.folder_rounded, color: scheme.primary, size: 32),
-                          title: Text(f.name),
-                          subtitle: q.isNotEmpty && f.parent.isNotEmpty ? Text(cloud.pathOf(f.parent)) : _folderInfo(f),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => _openFolder(f),
-                          onLongPress: () => _actions(f),
-                        ),
-                    ]),
+                  SliverFillRemaining(hasScrollBody: false, child: _Empty(searching: global, onAdd: _add))
+                else if (CloudView.grid)
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
                     sliver: SliverGrid(
                       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 140, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.78),
+                          maxCrossAxisExtent: 150, mainAxisSpacing: 14, crossAxisSpacing: 12, childAspectRatio: 0.76),
                       delegate: SliverChildBuilderDelegate(
                         (context, i) => _FileTile(
-                          item: files[i],
-                          onTap: () => _open(files[i], files),
-                          onLongPress: () => _actions(files[i]),
+                          item: shown[i],
+                          info: shown[i].isFolder ? _folderInfoText(shown[i]) : null,
+                          onTap: () => shown[i].isFolder ? _openFolder(shown[i]) : _open(shown[i], files),
+                          onLongPress: () => _actions(shown[i]),
                         ),
-                        childCount: files.length,
+                        childCount: shown.length,
                       ),
                     ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.only(bottom: 96),
+                    sliver: SliverList.builder(
+                      itemCount: shown.length,
+                      itemBuilder: (context, i) {
+                        final it = shown[i];
+                        return ListTile(
+                          leading: SizedBox(width: 48, height: 48, child: ClipRRect(borderRadius: BorderRadius.circular(10), child: _Preview(item: it, small: true))),
+                          title: Text(it.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(it.isFolder
+                              ? _folderInfoText(it)
+                              : [formatSize(it.size), _day(it.added), if (global && it.parent.isNotEmpty) cloud.pathOf(it.parent)].join(' · ')),
+                          trailing: it.isFolder ? const Icon(Icons.chevron_right) : null,
+                          onTap: () => it.isFolder ? _openFolder(it) : _open(it, files),
+                          onLongPress: () => _actions(it),
+                        );
+                      },
+                    ),
                   ),
-                ],
               ],
             ),
           ),
@@ -175,10 +253,10 @@ class _CloudPageState extends State<CloudPage> {
     );
   }
 
-  Widget? _folderInfo(CloudItem f) {
+  String _folderInfoText(CloudItem f) {
     final n = cloud.childrenOf(f.id).length;
-    if (n == 0) return const Text('Vide');
-    return Text('$n élément${n > 1 ? 's' : ''} · ${formatSize(cloud.folderSize(f.id))}');
+    if (n == 0) return 'Vide';
+    return '$n élément${n > 1 ? 's' : ''} · ${formatSize(cloud.folderSize(f.id))}';
   }
 
   void _openFolder(CloudItem f) =>
@@ -187,7 +265,7 @@ class _CloudPageState extends State<CloudPage> {
   Future<void> _open(CloudItem it, List<CloudItem> siblings) async {
     if (it.mxc == null) return;
     final mime = mimeForName(it.name, it.mime);
-    final photos = siblings.where((x) => x.isImage && x.mxc != null).toList();
+    final photos = siblings.where((x) => x.mxc != null && openKind(x.name, x.mime) == 'image').toList();
     final i = photos.indexOf(it);
     await openMedia(context, it.mxc!, it.name, mime,
         gallery: i >= 0 ? [for (final p in photos) p.mxc!] : null, initial: i < 0 ? 0 : i);
@@ -356,41 +434,122 @@ class _CloudPageState extends State<CloudPage> {
       );
 }
 
-/// Place utilisée, plafond du compte et état du disque de la maison, en une ligne.
+/// Place utilisée, en couleurs par type (comme le stockage de l'iPhone), plafond du compte et disque de la maison.
 class _SpaceBar extends StatelessWidget {
   final CloudSpace space;
-  const _SpaceBar({required this.space});
+  final Map<String, int> byCategory;
+  const _SpaceBar({required this.space, required this.byCategory});
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final ratio = space.quota == 0 ? 0.0 : (space.used / space.quota).clamp(0.0, 1.0);
     final warn = space.diskLow;
+    final parts = [
+      for (final k in const ['photo', 'video', 'doc', 'audio', 'other'])
+        if ((byCategory[k] ?? 0) > 0) (k, byCategory[k]!)
+    ];
+    final total = space.quota == 0 ? 1 : space.quota;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Text('${formatSize(space.used)} utilisés sur ${formatSize(space.quota)}',
-                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
-          ),
-          if (space.diskFree != null)
-            Text('Maison : ${formatSize(space.diskFree!)} libres',
-                style: TextStyle(fontSize: 12, color: warn ? Colors.orange.shade800 : scheme.onSurfaceVariant)),
-        ]),
-        const SizedBox(height: 6),
-        LinearProgressIndicator(value: ratio, minHeight: 6, borderRadius: BorderRadius.circular(4)),
-        if (warn)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              space.diskFull
-                  ? 'Le disque de la maison a atteint sa marge de sécurité : les ajouts sont en pause. Vide la corbeille ou retire des fichiers.'
-                  : 'Le disque de la maison se remplit. Les ajouts s\'arrêteront d\'eux-mêmes avant qu\'il soit plein.',
-              style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(color: scheme.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            Text(formatSize(space.used), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text('  sur ${formatSize(space.quota)}', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+            const Spacer(),
+            if (space.diskFree != null)
+              Text('Maison : ${formatSize(space.diskFree!)} libres',
+                  style: TextStyle(fontSize: 12, color: warn ? Colors.orange.shade800 : scheme.onSurfaceVariant)),
+          ]),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: SizedBox(
+              height: 10,
+              child: LayoutBuilder(
+                builder: (context, c) => Stack(children: [
+                  Container(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+                  Row(children: [
+                    for (final (k, n) in parts) Container(width: (c.maxWidth * n / total).clamp(2.0, c.maxWidth), color: kindColor(k)),
+                  ]),
+                ]),
+              ),
             ),
           ),
-      ]),
+          if (parts.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(spacing: 12, runSpacing: 4, children: [
+                for (final (k, n) in parts)
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    CircleAvatar(radius: 4, backgroundColor: kindColor(k)),
+                    const SizedBox(width: 5),
+                    Text('${kindLabel(k)} ${formatSize(n)}', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                  ]),
+              ]),
+            ),
+          if (warn)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                space.diskFull
+                    ? 'Le disque de la maison a atteint sa marge de sécurité : les ajouts sont en pause. Vide la corbeille ou retire des fichiers.'
+                    : 'Le disque de la maison se remplit. Les ajouts s\'arrêteront d\'eux-mêmes avant qu\'il soit plein.',
+                style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
+              ),
+            ),
+        ]),
+      ),
     );
+  }
+}
+
+Color kindColor(String k) => switch (k) {
+      'photo' => const Color(0xFF0A84FF),
+      'video' => const Color(0xFFAF52DE),
+      'doc' => const Color(0xFFFF9500),
+      'audio' => const Color(0xFFFF2D55),
+      'all' => const Color(0xFF34C759),
+      _ => const Color(0xFF8E8E93),
+    };
+
+String kindLabel(String k) => switch (k) {
+      'photo' => 'Photos',
+      'video' => 'Vidéos',
+      'doc' => 'Documents',
+      'audio' => 'Musique',
+      _ => 'Autres',
+    };
+
+String _day(int ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  final now = DateTime.now();
+  if (d.year == now.year && d.month == now.month && d.day == now.day) return 'Aujourd\'hui';
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(d.day)}/${two(d.month)}/${d.year}';
+}
+
+/// Affichage choisi (grille ou liste, tri), gardé sur l'appareil.
+class CloudView {
+  static bool grid = true;
+  static String sort = 'date';
+  static bool _loaded = false;
+  static Future<void> load() async {
+    if (_loaded) return;
+    _loaded = true;
+    final p = await SharedPreferences.getInstance();
+    grid = p.getBool('cloudGrid') ?? true;
+    sort = p.getString('cloudSort') ?? 'date';
+  }
+
+  static void set({bool? grid, String? sort}) {
+    if (grid != null) CloudView.grid = grid;
+    if (sort != null) CloudView.sort = sort;
+    SharedPreferences.getInstance().then((p) {
+      p.setBool('cloudGrid', CloudView.grid);
+      p.setString('cloudSort', CloudView.sort);
+    });
   }
 }
 
@@ -407,7 +566,7 @@ class _Empty extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(searching ? Icons.search_off : Icons.cloud_outlined, size: 64, color: scheme.outline),
           const SizedBox(height: 12),
-          Text(searching ? 'Rien trouvé' : 'Ton Cloud est vide', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          Text(searching ? 'Rien ici pour l\'instant' : 'Ton Cloud est vide', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
           if (!searching) ...[
             const SizedBox(height: 6),
             Text('Photos, vidéos et documents, rangés chez toi, sur ton serveur.',
@@ -421,58 +580,100 @@ class _Empty extends StatelessWidget {
   }
 }
 
-/// Une case de la grille : aperçu (photo, image de la vidéo, icône du document), nom, taille.
-class _FileTile extends StatelessWidget {
+/// Aperçu d'un élément : photo, image de la vidéo, dossier, ou pastille colorée du type de fichier (PDF, DOCX…).
+class _Preview extends StatelessWidget {
   final CloudItem item;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-  const _FileTile({required this.item, required this.onTap, required this.onLongPress});
+  final bool small;
+  const _Preview({required this.item, this.small = false});
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final icon = Container(
-      color: scheme.surfaceContainerHighest,
-      alignment: Alignment.center,
-      child: Icon(_iconFor(item), size: 40, color: scheme.primary),
-    );
-    Widget preview;
-    if (item.isImage && item.mxc != null) {
-      preview = MxcImage(item.mxc!, thumbSize: 320, fallback: icon);
-    } else if (item.isVideo && item.mxc != null) {
-      preview = Stack(fit: StackFit.expand, children: [
-        item.thumb != null
-            ? MxcImage(item.thumb!, thumbSize: 320, fallback: icon)
-            : VideoThumbImage(mxc: item.mxc!, mime: item.mime, fallback: icon),
-        const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white70, size: 36)),
-      ]);
-    } else {
-      preview = icon;
+    final it = item;
+    if (it.isFolder) {
+      return Container(
+        color: const Color(0xFF0A84FF).withValues(alpha: 0.12),
+        alignment: Alignment.center,
+        child: Icon(Icons.folder_rounded, size: small ? 30 : 64, color: const Color(0xFF0A84FF)),
+      );
     }
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      onLongPress: onLongPress,
-      onSecondaryTap: onLongPress, // clic droit sur PC
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(12), child: preview)),
-        const SizedBox(height: 4),
-        Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-        Text(formatSize(item.size), style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+    final kind = CloudStore.categoryOf(it);
+    final color = kindColor(kind);
+    final ext = it.name.contains('.') ? it.name.split('.').last.toUpperCase() : '';
+    final badge = Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+            begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [color.withValues(alpha: 0.85), color]),
+      ),
+      alignment: Alignment.center,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(_iconFor(it), size: small ? 22 : 40, color: Colors.white),
+        if (!small && ext.isNotEmpty && ext.length <= 5)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(ext, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12, letterSpacing: 0.5)),
+          ),
       ]),
     );
+    if (kind == 'photo' && it.mxc != null) return MxcImage(it.mxc!, thumbSize: small ? 96 : 320, fallback: badge);
+    if (kind == 'video' && it.mxc != null) {
+      return Stack(fit: StackFit.expand, children: [
+        it.thumb != null
+            ? MxcImage(it.thumb!, thumbSize: small ? 96 : 320, fallback: badge)
+            : VideoThumbImage(mxc: it.mxc!, mime: it.mime, fallback: badge),
+        Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white.withValues(alpha: 0.85), size: small ? 20 : 36)),
+      ]);
+    }
+    return badge;
   }
 
   static IconData _iconFor(CloudItem it) {
     final m = mimeForName(it.name, it.mime);
-    if (m == 'application/pdf') return Icons.picture_as_pdf_outlined;
-    if (m.startsWith('image/')) return Icons.image_outlined;
-    if (m.startsWith('video/')) return Icons.movie_outlined;
-    if (m.startsWith('audio/')) return Icons.music_note_outlined;
-    if (m.contains('sheet') || m.contains('excel') || m.contains('csv')) return Icons.table_chart_outlined;
-    if (m.contains('word') || m.contains('document') || m.startsWith('text/')) return Icons.description_outlined;
-    if (m.contains('zip') || m.contains('compressed') || m.contains('archive')) return Icons.folder_zip_outlined;
-    return Icons.insert_drive_file_outlined;
+    if (m == 'application/pdf') return Icons.picture_as_pdf_rounded;
+    if (m.startsWith('image/')) return Icons.image_rounded;
+    if (m.startsWith('video/')) return Icons.movie_rounded;
+    if (m.startsWith('audio/')) return Icons.music_note_rounded;
+    if (m.contains('sheet') || m.contains('excel') || m.contains('csv') || m.contains('numbers')) return Icons.table_chart_rounded;
+    if (m.contains('presentation') || m.contains('powerpoint') || m.contains('keynote')) return Icons.slideshow_rounded;
+    if (m.contains('word') || m.contains('document') || m.startsWith('text/') || m.contains('pages')) return Icons.description_rounded;
+    if (m.contains('zip') || m.contains('compressed') || m.contains('rar') || m.contains('tar') || m.contains('gzip')) {
+      return Icons.folder_zip_rounded;
+    }
+    if (m.contains('android.package')) return Icons.android_rounded;
+    return Icons.insert_drive_file_rounded;
+  }
+}
+
+/// Une case de la grille : grand aperçu arrondi, nom, taille (ou contenu d'un dossier).
+class _FileTile extends StatelessWidget {
+  final CloudItem item;
+  final String? info;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  const _FileTile({required this.item, this.info, required this.onTap, required this.onLongPress});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      onLongPress: onLongPress,
+      onSecondaryTap: onLongPress, // clic droit sur PC
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))],
+            ),
+            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: _Preview(item: item)),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+        Text(info ?? formatSize(item.size), maxLines: 1, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+      ]),
+    );
   }
 }
 

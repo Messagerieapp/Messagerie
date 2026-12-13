@@ -96,8 +96,11 @@ class _VideoPageState extends State<VideoPage> {
     if (mounted) setState(() => _failed = true);
   }
 
+  bool get _audio => widget.mime.startsWith('audio/');
+
   void _autoHide() {
     _hide?.cancel();
+    if (_audio) return; // musique : les commandes restent visibles
     _hide = Timer(const Duration(seconds: 3), () {
       if (mounted && (_v?.value.isPlaying ?? false)) setState(() => _controls = false);
     });
@@ -192,7 +195,17 @@ class _VideoPageState extends State<VideoPage> {
               child: Stack(fit: StackFit.expand, children: [
                 Center(
                   child: ready
-                      ? AspectRatio(aspectRatio: v.value.aspectRatio, child: VideoPlayer(v))
+                      ? (_audio
+                          ? Column(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.music_note_rounded, color: Colors.white70, size: 96),
+                              const SizedBox(height: 12),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 24),
+                                child: Text(widget.name,
+                                    textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17)),
+                              ),
+                            ])
+                          : AspectRatio(aspectRatio: v.value.aspectRatio, child: VideoPlayer(v)))
                       : const CircularProgressIndicator(color: Colors.white),
                 ),
                 if (ready && v.value.isBuffering)

@@ -856,6 +856,7 @@ void main() {
     expect(openKind('tableur.xlsx', null), 'other', reason: 'Excel : ouvert avec une autre appli');
     expect(openKind('fiche.vcf', null), 'other');
     expect(openKind('film.mkv', null), 'other');
+    expect(openKind('chanson.mp3', null), 'audio', reason: 'musique lue dans l\'appli');
   });
 
   test('position et sondage : vrais sur WhatsApp, lien / texte numéroté ailleurs ; reçus touchables', () async {

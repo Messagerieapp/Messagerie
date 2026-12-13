@@ -8,6 +8,9 @@ import '../chat/checklist.dart' show checklistText;
 import '../share/share_in.dart';
 import 'cloud_page.dart' show askName, CloudTrashPage;
 import 'cloud_store.dart';
+import 'photo_list.dart';
+import '../media/images.dart' show GalleryPage;
+import 'package:image_picker/image_picker.dart' show XFile;
 
 /// Onglet « Listes » : courses, choses à faire, valise… rangées sur le serveur de la maison,
 /// les mêmes sur le téléphone et le PC. Une liste s'envoie aussi en message (cases à cocher).
@@ -29,13 +32,62 @@ class _ListsPageState extends State<ListsPage> {
     unawaited(cloud.refresh());
   }
 
-  Future<void> _new() async {
-    final title = await askName(context, 'Nouvelle liste', '', ok: 'Créer');
-    if (title == null || !mounted) return;
+  static String _emojiFor(String title) {
     final lower = title.toLowerCase();
-    final emoji = lower.contains('course') ? '🛒' : lower.contains('valise') ? '🧳' : lower.contains('cadeau') ? '🎁' : '';
+    return lower.contains('course') ? '🛒' : lower.contains('valise') ? '🧳' : lower.contains('cadeau') ? '🎁' : '';
+  }
+
+  /// Nouvelle liste : à la main, ou lue sur une photo (la liste du frigo), toujours vérifiée avant.
+  Future<void> _new() async {
+    var how = 'hand';
+    if (photoListSupported) {
+      final v = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('Nouvelle liste', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_note_rounded),
+              title: const Text('Écrire la liste'),
+              onTap: () => Navigator.pop(ctx, 'hand'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.document_scanner_outlined),
+              title: const Text('Prendre en photo une liste écrite'),
+              subtitle: const Text('Celle du frigo : elle devient une liste à cocher'),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('À partir d\'une photo de la galerie'),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+          ]),
+        ),
+      );
+      if (v == null || !mounted) return;
+      how = v;
+    }
+    if (how == 'hand') {
+      final title = await askName(context, 'Nouvelle liste', '', ok: 'Créer');
+      if (title == null || !mounted) return;
+      return _create(title);
+    }
+    final read = await readListPhoto(context, camera: how == 'camera');
+    if (read == null || !mounted) return;
+    final res = await Navigator.of(context).push<(String, List<String>)>(
+        MaterialPageRoute(fullscreenDialog: true, builder: (_) => OcrReviewPage(lines: read.$1, photo: read.$2)));
+    if (res == null || !mounted) return;
+    await _create(res.$1, items: res.$2, photo: read.$2);
+  }
+
+  Future<void> _create(String title, {List<String> items = const [], XFile? photo}) async {
     try {
-      final l = await cloud.newList(title, emoji: emoji);
+      final l = await cloud.newList(title, emoji: _emojiFor(title), items: items, photo: photo);
       if (mounted) await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ListPage(list: l)));
     } catch (_) {
       if (mounted) toast(context, 'Liste non créée (connexion ?). Réessaie.');
@@ -121,7 +173,14 @@ class _ListCard extends StatelessWidget {
               : Icon(Icons.checklist_rounded, color: scheme.onPrimaryContainer),
         ),
         title: Text(list.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(n == 0 ? 'Vide' : (left.isEmpty ? 'Tout est coché 🎉' : left), maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(n == 0 ? 'Vide' : (left.isEmpty ? 'Tout est coché 🎉' : left), maxLines: 1, overflow: TextOverflow.ellipsis),
+          if (n > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, right: 8),
+              child: LinearProgressIndicator(value: done / n, minHeight: 4, borderRadius: BorderRadius.circular(2)),
+            ),
+        ]),
         trailing: n == 0
             ? null
             : Text('$done / $n', style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
@@ -289,6 +348,12 @@ class _ListPageState extends State<ListPage> {
       appBar: AppBar(
         title: Text(l.emoji.isEmpty ? l.title : '${l.emoji}  ${l.title}'),
         actions: [
+          if (l.photo != null)
+            IconButton(
+              tooltip: 'Voir la photo d\'origine',
+              icon: const Icon(Icons.image_outlined),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => GalleryPage(mxcs: [l.photo!]))),
+            ),
           IconButton(tooltip: 'Envoyer dans une conversation', icon: const Icon(Icons.send_outlined), onPressed: () => _menu('send')),
           PopupMenuButton<String>(
             tooltip: 'Plus',

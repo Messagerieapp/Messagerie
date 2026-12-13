@@ -11,6 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/app.dart';
 import 'package:messagerie/features/chat/conversation.dart';
+import 'package:messagerie/features/cloud/cloud_page.dart';
+import 'package:messagerie/features/cloud/cloud_store.dart';
+import 'package:messagerie/features/cloud/lists_page.dart';
 import 'package:messagerie/features/notifications/notifications.dart';
 import 'package:messagerie/features/ai/ai_access_page.dart';
 import 'package:messagerie/features/chat/quick_replies.dart';
@@ -118,6 +121,45 @@ void main() {
         await tester.pumpWidget(RepaintBoundary(key: key, child: const MessagerieApp()));
         await tester.pump(const Duration(seconds: 1));
         await shot(tester, '${label}_accueil');
+
+        // Cloud et Listes, avec de faux fichiers
+        await tester.runAsync(cloud.refresh);
+        cloud.applyForTest([
+          {'type': 'fr.louis.messagerie.cloud.item', 'state_key': 'd1', 'content': {'kind': 'folder', 'name': 'Papiers', 'parent': ''}},
+          {'type': 'fr.louis.messagerie.cloud.item', 'state_key': 'd2', 'content': {'kind': 'folder', 'name': 'Vacances 2026', 'parent': ''}},
+          for (final (id, n, m, size) in const [
+            ('f1', 'Facture électricité.pdf', 'application/pdf', 240000),
+            ('f2', 'Budget maison.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 52000),
+            ('f3', 'Anniversaire.mp4', 'video/mp4', 820000000),
+            ('f4', 'Plage.heic', 'image/heic', 3200000),
+            ('f5', 'Chanson.mp3', 'audio/mpeg', 7000000),
+            ('f6', 'Contrat.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 88000),
+          ])
+            {'type': 'fr.louis.messagerie.cloud.item', 'state_key': id, 'content': {'kind': 'file', 'name': n, 'mime': m, 'size': size, 'parent': ''}},
+          {'type': 'fr.louis.messagerie.cloud.item', 'state_key': 'f7', 'content': {'kind': 'file', 'name': 'Passeport.pdf', 'mime': 'application/pdf', 'size': 900000, 'parent': 'd1'}},
+          {
+            'type': 'fr.louis.messagerie.cloud.list',
+            'state_key': 'l1',
+            'content': {
+              'title': 'Courses',
+              'emoji': '🛒',
+              'items': [
+                {'t': 'Lait'},
+                {'t': 'Pain', 'd': true},
+                {'t': 'Tomates'},
+              ]
+            }
+          },
+        ]);
+        appNavigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const CloudPage()));
+        await tester.pump(const Duration(seconds: 1));
+        await shot(tester, '${label}_cloud');
+        appNavigatorKey.currentState!.pop();
+        appNavigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const ListsPage()));
+        await tester.pump(const Duration(seconds: 1));
+        await shot(tester, '${label}_listes');
+        appNavigatorKey.currentState!.pop();
+        await tester.pump(const Duration(milliseconds: 500));
 
         final loicKey = store.contacts().firstWhere((c) => c.name.startsWith('Loïc')).key;
         appNavigatorKey.currentState!.push(MaterialPageRoute(

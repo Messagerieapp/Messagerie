@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.93
+- Nouveau : une liste écrite à la main (celle du frigo) se prend en photo et devient une liste à cocher. Tu corriges avant de valider.
+- Cloud plus joli : raccourcis Photos, Vidéos, Documents, Musique, place utilisée en couleurs, tri et affichage en liste.
+- La musique (MP3, M4A, WAV…) se lit directement dans l'appli.
+
 ## 2.9.92
 - Nouveau : onglet « Cloud » pour ranger photos, vidéos et documents chez toi, sur ton serveur. Lien de partage pour qui n'a pas l'appli.
 - Nouveau : onglet « Listes » (courses, choses à faire…) qu'on coche d'un doigt.

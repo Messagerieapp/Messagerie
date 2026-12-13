@@ -98,8 +98,9 @@ class CloudList {
   List<ListEntry> items;
   int updated;
   int? trashed;
+  String? photo; // photo d'origine (liste lue sur une photo)
 
-  CloudList({required this.id, this.title = '', this.emoji = '', List<ListEntry>? items, int? updated, this.trashed})
+  CloudList({required this.id, this.title = '', this.emoji = '', List<ListEntry>? items, int? updated, this.trashed, this.photo})
       : items = items ?? [],
         updated = updated ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -117,11 +118,13 @@ class CloudList {
       ],
       updated: j['updated'] is num ? (j['updated'] as num).toInt() : null,
       trashed: j['trashed'] is num ? (j['trashed'] as num).toInt() : null,
+      photo: j['photo'] is String ? j['photo'] as String : null,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'title': title,
+        if (photo != null) 'photo': photo,
         if (emoji.isNotEmpty) 'emoji': emoji,
         'items': [
           for (final e in items) {'t': e.text, if (e.done) 'd': true}
@@ -186,7 +189,7 @@ const kGo = 1000 * 1000 * 1000;
 String formatSize(int bytes) {
   if (bytes < 1000) return '$bytes o';
   if (bytes < 1000 * 1000) return '${(bytes / 1000).toStringAsFixed(0)} Ko';
-  if (bytes < kGo) return '${(bytes / 1000 / 1000).toStringAsFixed(bytes < 10 * 1000 * 1000 ? 1 : 0)} Mo';
+  if (bytes < kGo) return '${(bytes / 1000 / 1000).toStringAsFixed(bytes < 10 * 1000 * 1000 ? 1 : 0).replaceAll('.', ',')} Mo';
   final g = bytes / kGo;
   return '${g.toStringAsFixed(g < 10 ? 1 : 0).replaceAll('.', ',')} Go';
 }
@@ -214,6 +217,38 @@ class CloudStore extends ChangeNotifier {
   static String newId() {
     final r = Random();
     return '${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}${r.nextInt(1 << 30).toRadixString(36)}';
+  }
+
+  /// Catégorie d'un fichier (raccourcis et jauge en couleurs) : photo, video, audio, doc, autre.
+  static String categoryOf(CloudItem it) {
+    final m = it.mime ?? '';
+    final ext = it.name.contains('.') ? it.name.split('.').last.toLowerCase() : '';
+    if (m.startsWith('image/') || const {'heic', 'heif', 'jpg', 'jpeg', 'png', 'webp', 'gif'}.contains(ext)) return 'photo';
+    if (m.startsWith('video/') || const {'mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', '3gp'}.contains(ext)) return 'video';
+    if (m.startsWith('audio/') || const {'mp3', 'm4a', 'wav', 'ogg', 'flac', 'aac', 'opus'}.contains(ext)) return 'audio';
+    if (m.startsWith('text/') ||
+        m.contains('pdf') ||
+        m.contains('document') ||
+        m.contains('sheet') ||
+        m.contains('presentation') ||
+        m.contains('msword') ||
+        m.contains('excel') ||
+        m.contains('powerpoint') ||
+        const {'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'txt', 'csv', 'rtf', 'pages', 'numbers', 'key', 'epub', 'md'}
+            .contains(ext)) {
+      return 'doc';
+    }
+    return 'other';
+  }
+
+  /// Place prise par catégorie (jauge en couleurs).
+  Map<String, int> usedByCategory() {
+    final out = <String, int>{};
+    for (final it in items.values.where((i) => !i.isFolder)) {
+      final c = categoryOf(it);
+      out[c] = (out[c] ?? 0) + it.size;
+    }
+    return out;
   }
 
   int get used => items.values.where((i) => !i.isFolder).fold(0, (a, i) => a + i.size);
@@ -585,8 +620,18 @@ class CloudStore extends ChangeNotifier {
 
   // ---------- Listes ----------
 
-  Future<CloudList> newList(String title, {String emoji = ''}) async {
-    final l = CloudList(id: newId(), title: title.trim().isEmpty ? 'Nouvelle liste' : title.trim(), emoji: emoji);
+  Future<CloudList> newList(String title, {String emoji = '', List<String> items = const [], XFile? photo}) async {
+    final l = CloudList(
+        id: newId(),
+        title: title.trim().isEmpty ? 'Nouvelle liste' : title.trim(),
+        emoji: emoji,
+        items: [for (final t in items) ListEntry(t)]);
+    if (photo != null) {
+      // la photo d'origine reste à côté de la liste (pour comparer) ; si elle ne part pas, la liste est créée quand même
+      try {
+        l.photo = await store.api!.uploadStream(photo.openRead(), await photo.length(), 'image/jpeg', 'liste.jpg');
+      } catch (_) {}
+    }
     await _putList(l);
     return l;
   }
@@ -636,6 +681,7 @@ class CloudStore extends ChangeNotifier {
 
   Future<void> deleteListForever(CloudList l) async {
     lists.remove(l.id);
+    if (admin == true && l.photo != null) unawaited(store.api!.adminDeleteMedia(l.photo!).catchError((_) {}));
     notifyListeners();
     final room = await _room();
     await store.api!.putState(room, _listType, l.id, {});

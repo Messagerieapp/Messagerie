@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messagerie/core/app.dart';
 import 'package:messagerie/features/cloud/cloud_store.dart';
+import 'package:messagerie/features/cloud/photo_list.dart';
 import 'package:messagerie/features/home/home_tabs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -31,6 +32,20 @@ void main() {
       expect(CloudStore.userQuota, 100 * kGo);
       expect(formatSize(1500 * 1000 * 1000), '1,5 Go');
     });
+  });
+
+  test('liste lue sur une photo : puces, numéros et bouts illisibles retirés, une ligne par article', () {
+    expect(cleanOcrLines(['- lait', '2) pain', '• oeufs, beurre', '.', 'x', 'LAIT', '☐ tomates']),
+        ['Lait', 'Pain', 'Oeufs', 'Beurre', 'Tomates']);
+  });
+
+  test('catégories du Cloud (raccourcis et jauge)', () {
+    CloudItem f(String n, [String? m]) => CloudItem(id: n, kind: 'file', name: n, mime: m);
+    expect(CloudStore.categoryOf(f('a.heic')), 'photo');
+    expect(CloudStore.categoryOf(f('b.mkv', 'video/x-matroska')), 'video');
+    expect(CloudStore.categoryOf(f('c.docx')), 'doc');
+    expect(CloudStore.categoryOf(f('d.mp3', 'audio/mpeg')), 'audio');
+    expect(CloudStore.categoryOf(f('e.zip')), 'other');
   });
 
   group('onglets de l\'accueil', () {
