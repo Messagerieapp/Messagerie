@@ -15,6 +15,7 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 - Ne pas déranger : planifie tes heures et tes jours (même une plage qui passe minuit), ou active-le tout de suite pour 1 heure ou jusqu'à demain matin.
 - Tes favoris peuvent sonner quand même pendant « Ne pas déranger » (réglable).
 - Notifications plus fiables : tous les messages (groupes, WhatsApp, Messenger…) réveillent le téléphone tout de suite, et une vérification toutes les 15 min rattrape un message manqué.
+- Sur PC, une conversation laissée ouverte ne marque plus tes messages comme lus quand tu n'es pas devant : ton téléphone te prévient.
 
 ## 2.9.95
 - Snapchat et TikTok sont retirés : ils passaient par les notifications du téléphone et ce n'était pas fiable. Tes anciennes conversations restent lisibles.
