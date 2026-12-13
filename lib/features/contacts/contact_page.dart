@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
+import '../chat/conversation_media.dart';
+import 'mute.dart';
+import 'share_contact.dart';
 import '../common/widgets.dart';
 import '../../core/models.dart';
 import '../../core/settings.dart';
@@ -48,7 +51,7 @@ class _ContactPageState extends State<ContactPage> {
       _card[e.key] = e.value.text.trim();
     }
     await store.saveCard(contactKey, _card);
-    setState(() => _editing = false);
+    if (mounted) setState(() => _editing = false);
   }
 
   /// E-mails échangés avec ce contact (Gmail relié), sinon l'appli e-mail du téléphone.
@@ -100,7 +103,7 @@ class _ContactPageState extends State<ContactPage> {
       other[field] = store.cardList(owner.key, field).where((x) => ContactsData.cardValueKey(field, x['v']) != k).toList();
       await store.saveCard(owner.key, other);
     }
-    setState(() => _card[field] = [...list, {'v': v.trim()}]);
+    if (mounted) setState(() => _card[field] = [...list, {'v': v.trim()}]);
   }
 
   @override
@@ -167,8 +170,18 @@ class _ContactPageState extends State<ContactPage> {
                   label: 'Favori',
                   onTap: () => store.toggleFavorite(c.key),
                 ),
+                _Action(
+                  icon: store.mutedUntil(c.key) != null ? Icons.notifications_off_rounded : Icons.notifications_rounded,
+                  label: store.mutedUntil(c.key) != null ? 'Coupé' : 'Silence',
+                  onTap: () async {
+                    await muteMenu(context, c);
+                    if (mounted) setState(() {});
+                  },
+                ),
                 if (emails.isNotEmpty)
                   _Action(icon: Icons.mail_rounded, label: 'E-mail', onTap: () => _mails(c.name, '${emails.first['v']}')),
+                if (!c.rooms.any(store.isGroup))
+                  _Action(icon: Icons.ios_share_rounded, label: 'Partager', onTap: () => shareContact(context, c)),
               ]),
 
             // ---------- Téléphones ----------
@@ -185,7 +198,7 @@ class _ContactPageState extends State<ContactPage> {
                     onPro: !store.proSplit ? null : (v) {
                       phones[i]['pro'] = v;
                       if (_editing) {
-                        setState(() => _card['phones'] = phones);
+                        if (mounted) setState(() => _card['phones'] = phones);
                       } else {
                         store.saveCard(c.key, {...store.cardOf(c.key), 'phones': phones});
                       }
@@ -213,7 +226,7 @@ class _ContactPageState extends State<ContactPage> {
                     onPro: !store.proSplit ? null : (v) {
                       emails[i]['pro'] = v;
                       if (_editing) {
-                        setState(() => _card['emails'] = emails);
+                        if (mounted) setState(() => _card['emails'] = emails);
                       } else {
                         store.saveCard(c.key, {...store.cardOf(c.key), 'emails': emails});
                       }
@@ -235,6 +248,20 @@ class _ContactPageState extends State<ContactPage> {
                   leading: const Icon(Icons.edit_outlined),
                   title: const Text('Renommer le groupe'),
                   onTap: () => _rename(context, c),
+                ),
+              ]),
+            ],
+
+            // ---------- Photos, liens et fichiers de la conversation ----------
+            if (!_editing && c.rooms.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              _Group(children: [
+                ListTile(
+                  leading: Icon(Icons.perm_media_outlined, color: Theme.of(context).colorScheme.primary),
+                  title: const Text('Photos, liens et fichiers'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => ConversationMediaPage(contactKey: c.key))),
                 ),
               ]),
             ],
@@ -522,8 +549,10 @@ class _Action extends StatelessWidget {
   const _Action({required this.icon, required this.label, required this.onTap, this.color});
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 110,
+    // jusqu'à 5 actions : elles se partagent la largeur (jamais de débordement sur un petit écran)
+    return Flexible(
+      child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 110),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
@@ -532,9 +561,14 @@ class _Action extends StatelessWidget {
           child: Column(children: [
             Icon(icon, color: color ?? Theme.of(context).colorScheme.primary),
             const SizedBox(height: 4),
-            Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelMedium),
+            Text(label,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium),
           ]),
         ),
+      ),
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:cross_file/cross_file.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'local_cache.dart';
@@ -30,6 +31,95 @@ typedef IncomingListener = void Function(Contact contact, RoomInfo room, Msg msg
 /// Au-delà, un message rapatrié est de l'historique : il reste non lu dans l'appli, sans notification.
 const kNotifMaxAge = Duration(hours: 12);
 
+/// Règles de notification ajoutées au compte (voir AppStore._ensurePushRules). Par défaut le serveur ne notifie
+/// que les messages « texte » : les avis des passerelles (photo MMS « Waiting for attachment », appel manqué…),
+/// les autocollants et les sondages arrivaient sans notification. Ordre : la première règle qui correspond gagne.
+const _notifyAction = <dynamic>[
+  'notify',
+  {'set_tweak': 'sound', 'value': 'default'},
+];
+/// Réactions des autres (option « Réactions » des notifications) : réveillent le téléphone. L'appli retire
+/// ensuite le « non lu » qu'elles laisseraient (accusé privé), seuls les vrais messages comptent.
+const kReactionRule = (
+  'fr.louis.reactions',
+  <String, dynamic>{
+    'conditions': [
+      {'kind': 'event_match', 'key': 'type', 'pattern': 'm.reaction'},
+    ],
+    'actions': _notifyAction,
+  }
+);
+
+/// Réactions arrivées dans une synchro de salon : la conversation n'est « non lue » qu'à cause d'elles ?
+/// Alors on remet son compteur à zéro (accusé privé sur la dernière réaction). Partagé avec l'arrière-plan.
+String? reactionOnlyUnread(Map roomSync, String? me) {
+  final events = ((roomSync['timeline']?['events'] as List?) ?? const []).whereType<Map>().toList();
+  final n = roomSync['unread_notifications']?['notification_count'];
+  if (n is! int || n == 0) return null;
+  final reacts = events.where((e) => e['type'] == 'm.reaction' && e['sender'] != me).toList();
+  if (reacts.isEmpty || n > reacts.length) return null;
+  final others = events.any((e) =>
+      e['sender'] != me &&
+      (e['type'] == 'm.room.message' || e['type'] == 'm.sticker' || e['type'] == 'org.matrix.msc3381.poll.start' || e['type'] == 'm.poll.start'));
+  if (others) return null;
+  final id = reacts.last['event_id'];
+  return id is String ? id : null;
+}
+
+final kPushRules = <(String, Map<String, dynamic>)>[
+  // une modification (photo MMS qui remplace son avis, texte corrigé) ne notifie jamais une 2e fois
+  (
+    'fr.louis.edits',
+    {
+      'conditions': [
+        {'kind': 'event_property_is', 'key': r'content.m\.relates_to.rel_type', 'value': 'm.replace'},
+      ],
+      'actions': <dynamic>[],
+    }
+  ),
+  // avis envoyé par une personne d'un réseau (@whatsapp_…, @gmessages_…) : photo MMS en route, appel manqué…
+  // (pas les robots des passerelles, @whatsappbot…, qui n'ont pas de « _ »)
+  (
+    'fr.louis.notices',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': 'type', 'pattern': 'm.room.message'},
+        {'kind': 'event_match', 'key': 'content.msgtype', 'pattern': 'm.notice'},
+        {'kind': 'event_match', 'key': 'sender', 'pattern': '@*_*'},
+      ],
+      'actions': _notifyAction,
+    }
+  ),
+  (
+    'fr.louis.stickers',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': 'type', 'pattern': 'm.sticker'},
+      ],
+      'actions': _notifyAction,
+    }
+  ),
+  (
+    'fr.louis.polls',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': 'type', 'pattern': 'org.matrix.msc3381.poll.start'},
+      ],
+      'actions': _notifyAction,
+    }
+  ),
+  (
+    'fr.louis.polls2',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': 'type', 'pattern': 'm.poll.start'},
+      ],
+      'actions': _notifyAction,
+    }
+  ),
+];
+
+
 /// Une synchro qui apporte des messages dans plus de conversations que ça (reconnexion d'un réseau)
 /// ne notifie que les plus récentes.
 const kMaxNotifRooms = 5;
@@ -37,6 +127,9 @@ const kMaxNotifRooms = 5;
 class AppStore extends ChangeNotifier {
   /// Prévenu quand l'heure du prochain message programmé change (le service de fond s'allume au besoin).
   void Function()? onOutboxNextChanged;
+
+  /// Image d'une vidéo sur l'appareil (JPEG, largeur, hauteur), jointe à l'envoi comme vignette. Branchée par l'appli.
+  Future<(Uint8List, int, int)?> Function(String path)? videoThumbnailer;
 
   MatrixApi? api;
   bool restoring = true;
@@ -121,6 +214,8 @@ class AppStore extends ChangeNotifier {
     }
     drafts.clear();
     pendingReceipts.clear();
+    _invites.clear();
+    _dirtyAccount.clear();
     await LocalCache.clear();
     api = null;
     rooms.clear();
@@ -205,6 +300,18 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  /// Tirer vers le bas sur l'accueil : relance tout de suite une synchronisation (sans attendre la fin
+  /// de l'attente en cours) et rend la main quand elle est arrivée, au plus 10 s.
+  Future<void> refresh() async {
+    if (api == null) return;
+    final before = syncCount;
+    if (_syncPaused) setSyncPaused(false);
+    _startSync(); // nouvelle génération : l'attente en cours est abandonnée
+    for (var i = 0; i < 100 && syncCount == before; i++) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
   void _startSync() {
     _running = true;
     final gen = ++_generation;
@@ -252,8 +359,39 @@ class AppStore extends ChangeNotifier {
 
   void _processSync(Map<String, dynamic> res, {required bool notify}) {
     for (final ev in _list(res['account_data']?['events'])) {
-      if (ev['type'] == ContactsData.type) data = ContactsData.fromJson(ev['content']);
-      if (ev['type'] == AppSettings.type) settings = AppSettings.fromJson(ev['content']);
+      try {
+        _applyAccountData(ev);
+      } catch (e, st) {
+        Diag.error('synchro_compte', e, st);
+      }
+    }
+    // Un évènement bizarre (envoyé par une passerelle…) ne doit jamais bloquer tous les autres messages :
+    // chaque salon et chaque évènement est traité à part ; une erreur est notée et on continue.
+    final incoming = <Msg>[];
+    _notifySync = notify;
+    final join = res['rooms']?['join'];
+    if (join is Map) {
+      join.forEach((id, d) {
+        if (id is! String || d is! Map) return;
+        try {
+          _processJoinedRoom(id, d, incoming);
+        } catch (e, st) {
+          Diag.error('synchro_salon', e, st);
+        }
+      });
+    }
+    _afterRooms(res, incoming, notify: notify);
+  }
+
+  void _applyAccountData(Map<String, dynamic> ev) {
+    {
+      // une modification faite ici et pas encore arrivée au serveur n'est pas écrasée par l'ancienne version
+      if (ev['type'] == ContactsData.type && !_dirtyAccount.containsKey(ContactsData.type) && !_writingAccount.contains(ContactsData.type)) {
+        data = ContactsData.fromJson(ev['content']);
+      }
+      if (ev['type'] == AppSettings.type && !_dirtyAccount.containsKey(AppSettings.type) && !_writingAccount.contains(AppSettings.type)) {
+        settings = AppSettings.fromJson(ev['content']);
+      }
       if (ev['type'] == Outbox.type) {
         outbox = Outbox.fromJson(ev['content']);
         unawaited(_publishOutboxNext());
@@ -262,65 +400,153 @@ class AppStore extends ChangeNotifier {
         mailConfig = _mailNormalize(Map<String, dynamic>.from(ev['content'] as Map));
       }
     }
-    final incoming = <Msg>[];
-    final join = res['rooms']?['join'];
-    if (join is Map) {
-      join.forEach((id, d) {
-        final room = rooms.putIfAbsent(id as String, () => RoomInfo(id));
+  }
+
+  /// Nouvelle réaction d'un autre sur un de mes messages : annoncée (si l'option est active), sans laisser
+  /// la conversation en non lu.
+  final List<void Function(RoomInfo room, String sender, String key, Msg target)> reactionListeners = [];
+  bool _notifySync = false;
+
+  void _handleReactions(RoomInfo room, Map d) {
+    final only = reactionOnlyUnread(d, myUserId);
+    if (only != null) {
+      room.unread = 0;
+      unawaited(api?.sendPrivateReceipt(room.id, only));
+    }
+    if (!_notifySync || !settings.notifyReactions) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final ev in _list(d['timeline']?['events'])) {
+      if (ev['type'] != 'm.reaction' || ev['sender'] == myUserId) continue;
+      final rel = ev['content']?['m.relates_to'];
+      if (rel is! Map) continue;
+      final target = room.findMsg('${rel['event_id']}');
+      final ts = ev['origin_server_ts'] is int ? ev['origin_server_ts'] as int : now;
+      if (target == null || !target.mine || now - ts > kNotifMaxAge.inMilliseconds) continue;
+      for (final l in reactionListeners) {
+        try {
+          l(room, '${ev['sender']}', '${rel['key'] ?? ''}', target);
+        } catch (_) {}
+      }
+    }
+  }
+
+  void _processJoinedRoom(String id, Map d, List<Msg> incoming) {
+    {
+      {
+        final room = rooms.putIfAbsent(id, () => RoomInfo(id));
         final summary = d['summary'];
         if (summary is Map) {
           if (summary['m.heroes'] is List) room.heroes = List<String>.from(summary['m.heroes']);
           if (summary['m.joined_member_count'] is int) room.joinedCount = summary['m.joined_member_count'];
         }
         for (final ev in _list(d['state']?['events'])) {
-          _applyState(room, ev);
+          try {
+            _applyState(room, ev);
+          } catch (e, st) {
+            Diag.error('synchro_etat', e, st);
+          }
         }
         final timeline = d['timeline'];
         if (timeline is Map) {
+          final pb = timeline['prev_batch'] is String ? timeline['prev_batch'] as String : null;
           if (timeline['limited'] == true) {
             room.timeline = room.timeline.where((m) => m.pending).toList();
-            room.prevBatch = timeline['prev_batch'];
+            room.prevBatch = pb;
             room.hasMoreHistory = true;
           } else if (room.prevBatch == null && room.timeline.isEmpty) {
-            room.prevBatch = timeline['prev_batch'];
+            room.prevBatch = pb;
           }
           for (final ev in _list(timeline['events'])) {
-            if (ev['state_key'] != null) _applyState(room, ev);
-            final m = _addTimelineEvent(room, ev, append: true);
-            if (m != null && !m.mine) incoming.add(m);
+            final eid = ev['event_id'];
+            if (eid is String && eid.startsWith('\$')) room.lastEventId = eid;
+            try {
+              if (ev['state_key'] != null) _applyState(room, ev);
+              final m = _addTimelineEvent(room, ev, append: true);
+              if (m != null && !m.mine) incoming.add(m);
+            } catch (e, st) {
+              Diag.error('synchro_message', e, st);
+            }
           }
         }
         // accusés de lecture des autres (relayés par les passerelles : coches bleues WhatsApp, « Vu » Messenger…)
         for (final ev in _list(d['ephemeral']?['events'])) {
+          if (ev['type'] == 'm.typing' && ev['content'] is Map) {
+            final ids = ev['content']['user_ids'];
+            room.typing = [
+              if (ids is List)
+                for (final u in ids)
+                  if (u is String && u != myUserId && !_isBot(u.split(':').first)) u
+            ];
+            room.typingAt = DateTime.now().millisecondsSinceEpoch;
+            continue;
+          }
           if (ev['type'] != 'm.receipt' || ev['content'] is! Map) continue;
-          (ev['content'] as Map).forEach((eventId, kinds) {
-            if (kinds is! Map) return;
-            final read = kinds['m.read'];
-            if (read is! Map) return;
-            read.forEach((user, info) {
-              if (user == myUserId) {
-                final mine = room.findMsg('$eventId');
-                if (mine != null && mine.ts > room.myReadMsgTs) room.myReadMsgTs = mine.ts;
-                return;
-              }
-              final msg = room.findMsg('$eventId');
-              if (msg == null) return;
-              final at = info is Map && info['ts'] is int ? info['ts'] as int : msg.ts;
-              if (msg.ts >= room.othersReadMsgTs) {
-                room.othersReadMsgTs = msg.ts;
-                room.othersReadAt = at;
-              }
-            });
-          });
+          try {
+            _applyReceipts(room, ev);
+          } catch (e, st) {
+            Diag.error('synchro_accuse', e, st);
+          }
         }
         final un = d['unread_notifications'];
         if (un is Map && un['notification_count'] is int) room.unread = un['notification_count'];
+        if (_readElsewhere.remove(room.id) && room.unread > 0) {
+          final tail = room.lastEventId;
+          final lastShown = room.timeline.where((m) => !m.pending && !m.eventId.startsWith('local-')).lastOrNull;
+          if (tail != null && tail != lastShown?.eventId) {
+            room.unread = 0;
+            unawaited(_sendReceipt(room.id, tail, private: true));
+          }
+        }
+        _handleReactions(room, d);
         for (final ev in _list(d['account_data']?['events'])) {
           if (ev['type'] == 'm.marked_unread' || ev['type'] == 'com.famedly.marked_unread') {
             room.markedUnread = ev['content']?['unread'] == true;
           }
         }
+      }
+    }
+  }
+
+  /// Conversations lues ailleurs jusqu'à leur dernier message pendant cette synchro.
+  final Set<String> _readElsewhere = {};
+
+  void _applyReceipts(RoomInfo room, Map<String, dynamic> ev) {
+    (ev['content'] as Map).forEach((eventId, kinds) {
+      if (kinds is! Map) return;
+      final read = kinds['m.read'];
+      if (read is! Map) return;
+      read.forEach((user, info) {
+        if (user == myUserId) {
+          final mine = room.findMsg('$eventId');
+          if (mine != null && mine.ts > room.myReadMsgTs) room.myReadMsgTs = mine.ts;
+          // lu ailleurs (WhatsApp sur le téléphone…) jusqu'au dernier message : ce qui reste compté après
+          // (réaction, vote, modification) ne doit pas laisser la conversation « non lue »
+          final lastShown = room.timeline.where((m) => !m.pending && !m.eventId.startsWith('local-')).lastOrNull;
+          if (lastShown != null && lastShown.eventId == '$eventId') _readElsewhere.add(room.id);
+          return;
+        }
+        final msg = room.findMsg('$eventId');
+        if (msg == null) return;
+        final at = info is Map && info['ts'] is int ? info['ts'] as int : msg.ts;
+        // qui a lu jusqu'où (pour « Lu par » dans les groupes) ; pas les robots des passerelles
+        if (user is String && !_isBot(user.split(':').first)) {
+          final prev = room.readBy[user];
+          if (prev == null || msg.ts >= prev[0]) room.readBy[user] = [msg.ts, at];
+        }
+        if (msg.ts >= room.othersReadMsgTs) {
+          room.othersReadMsgTs = msg.ts;
+          room.othersReadAt = at;
+        }
       });
+    });
+  }
+
+  void _afterRooms(Map<String, dynamic> res, List<Msg> incoming, {required bool notify}) {
+    final invite = res['rooms']?['invite'];
+    if (invite is Map) {
+      for (final id in invite.keys) {
+        if (id is String) _invites.add(id);
+      }
     }
     final leave = res['rooms']?['leave'];
     if (leave is Map) {
@@ -367,6 +593,9 @@ class AppStore extends ChangeNotifier {
   static bool notifyWorthy(RoomInfo room, Msg m, int now) =>
       room.unread > 0 && m.ts > room.myReadMsgTs && now - m.ts < kNotifMaxAge.inMilliseconds;
 
+  static String? _str(dynamic v) => v is String ? v : null;
+  static int? _int(dynamic v) => v is num ? v.toInt() : null;
+
   List<Map<String, dynamic>> _list(dynamic v) =>
       v is List ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : const [];
 
@@ -379,15 +608,26 @@ class AppStore extends ChangeNotifier {
         final n = content['name'];
         room.explicitName = (n is String && n.trim().isNotEmpty) ? n : null;
       case 'm.room.canonical_alias':
-        room.canonicalAlias = content['alias'] as String?;
+        room.canonicalAlias = _str(content['alias']);
       case 'm.room.avatar':
-        room.avatarMxc = content['url'] as String?;
+        room.avatarMxc = _str(content['url']);
       case 'm.room.member':
-        final uid = ev['state_key'] as String?;
+        final uid = _str(ev['state_key']);
         if (uid == null) return;
         room.knownMembers.add(uid);
         final dn = content['displayname'];
-        if (dn is String && dn.isNotEmpty) room.displayNames[uid] = dn;
+        // « Marketplace », « Utilisateur de Facebook »… : nom de remplacement de la passerelle, jamais
+        // celui de la personne. On garde le vrai nom déjà connu (ici ou dans une autre conversation).
+        if (dn is String && dn.isNotEmpty) {
+          if (!isPlaceholderName(dn)) {
+            room.displayNames[uid] = dn;
+            _goodNames[uid] = dn;
+          } else if (_goodNames[uid] != null) {
+            room.displayNames[uid] = _goodNames[uid]!;
+          } else {
+            room.displayNames.remove(uid);
+          }
+        }
         final av = content['avatar_url'];
         if (av is String && av.startsWith('mxc://')) room.memberAvatars[uid] = av;
       case 'm.bridge':
@@ -441,11 +681,11 @@ class AppStore extends ChangeNotifier {
     final type = ev['type'];
     final content = ev['content'];
     if (content is! Map) return null;
-    var sender = ev['sender'] as String? ?? '';
-    var ts = ev['origin_server_ts'] as int? ?? 0;
+    var sender = _str(ev['sender']) ?? '';
+    var ts = (ev['origin_server_ts'] is int ? ev['origin_server_ts'] as int : 0);
     var mine = sender == myUserId;
     // SMS du téléphone : heure réelle du SMS (l'import peut arriver plus tard)
-    final smsTime = content['fr.louis.sms.time'];
+    final smsTime = content['fr.louis.sms.time'] ?? content['fr.louis.snap.time'];
     if (smsTime is int && smsTime > 0) ts = smsTime;
     // Snapchat : message reçu, recopié depuis une notification du téléphone
     final snapFrom = content['fr.louis.snap.from'];
@@ -460,8 +700,8 @@ class AppStore extends ChangeNotifier {
       sender = '@sms:${smsFrom.hashCode}';
       room.displayNames[sender] = smsFrom;
     }
-    final txn = ev['unsigned'] is Map ? ev['unsigned']['transaction_id'] as String? : null;
-    final id = ev['event_id'] as String? ?? '';
+    final txn = ev['unsigned'] is Map ? _str(ev['unsigned']['transaction_id']) : null;
+    final id = _str(ev['event_id']) ?? '';
     if (type == 'm.room.encrypted') {
       return Msg(
           eventId: id,
@@ -481,10 +721,56 @@ class AppStore extends ChangeNotifier {
           ts: ts,
           body: content['body']?.toString() ?? 'Autocollant',
           msgtype: 'm.image',
-          mxc: content['url'] as String?,
+          mxc: _str(content['url']),
           mimetype: content['info'] is Map ? content['info']['mimetype'] : null,
           mine: mine,
           txnId: txn);
+    }
+    // sondage (WhatsApp, Messenger…) : la question et les choix, au lieu de rien du tout
+    if (type == 'org.matrix.msc3381.poll.start' || type == 'm.poll.start') {
+      final poll = content['org.matrix.msc3381.poll.start'] ?? content['m.poll.start'] ?? content['m.poll'];
+      String textOf(dynamic v) {
+        if (v is String) return v;
+        if (v is Map) {
+          final t = v['org.matrix.msc1767.text'] ?? v['m.text'] ?? v['body'];
+          if (t is String) return t;
+          if (t is List && t.isNotEmpty && t.first is Map) return '${t.first['body'] ?? ''}';
+        }
+        return '';
+      }
+
+      final q = poll is Map ? textOf(poll['question']) : '';
+      final answers = poll is Map && poll['answers'] is List
+          ? [for (final a in poll['answers'] as List) textOf(a)].where((a) => a.isNotEmpty).toList()
+          : <String>[];
+      final fallback = textOf(content['org.matrix.msc1767.text'] ?? content['body']);
+      final body = q.isEmpty && fallback.isNotEmpty
+          ? fallback
+          : '📊 Sondage : ${q.isEmpty ? '(sans titre)' : q}${answers.isEmpty ? '' : '\n${answers.map((a) => '• $a').join('\n')}'}';
+      // choix touchables (vote) : identifiant et texte de chaque réponse
+      final choices = poll is Map && poll['answers'] is List
+          ? [
+              for (final a in poll['answers'] as List)
+                if (a is Map && a['id'] != null && textOf(a).isNotEmpty) [a['id'].toString(), textOf(a)]
+            ]
+          : <List<String>>[];
+      return Msg(
+          eventId: id,
+          roomId: room.id,
+          sender: sender,
+          ts: ts,
+          body: body,
+          msgtype: 'm.text',
+          mine: mine,
+          txnId: txn,
+          preview: choices.isEmpty
+              ? null
+              : {
+                  'pollQ': q,
+                  'pollA': jsonEncode(choices),
+                  if (poll is Map && poll['max_selections'] is int && (poll['max_selections'] as int) > 1)
+                    'pollMax': '${poll['max_selections']}',
+                });
     }
     if (type != 'm.room.message') return null;
     final rel = content['m.relates_to'];
@@ -493,11 +779,33 @@ class AppStore extends ChangeNotifier {
     var body = content['body']?.toString() ?? '';
     String? replyTo;
     if (rel is Map && rel['m.in_reply_to'] is Map) {
-      replyTo = rel['m.in_reply_to']['event_id'] as String?;
+      replyTo = _str(rel['m.in_reply_to']['event_id']);
       body = _stripReplyFallback(body);
     }
     final info = content['info'] is Map ? content['info'] as Map : const {};
     final voice = content['org.matrix.msc3245.voice'] != null;
+    // légende d'une photo, vidéo ou fichier (MSC2530) : le corps n'est pas le nom du fichier
+    final fname = _str(content['filename']);
+    final caption = (msgtype == 'm.video' || msgtype == 'm.image' || msgtype == 'm.file') &&
+            fname != null && body.trim().isNotEmpty && body != fname
+        ? body.trim()
+        : null;
+    final thumbInfo = info['thumbnail_url'];
+    Map<String, String>? preview;
+    final lp = content['com.beeper.linkpreviews'];
+    if (lp is List && lp.isNotEmpty && lp.first is Map) {
+      final m = lp.first as Map;
+      final url = _str(m['matched_url']) ?? _str(m['og:url']);
+      if (url != null) {
+        preview = {
+          'url': url,
+          if (_str(m['og:title']) != null) 'title': _str(m['og:title'])!,
+          if (_str(m['og:image']) != null) 'image': _str(m['og:image'])!,
+          if (_str(m['og:site_name']) != null) 'site': _str(m['og:site_name'])!,
+          if (_str(m['og:description']) != null) 'desc': _str(m['og:description'])!,
+        };
+      }
+    }
     switch (msgtype) {
       case 'm.image':
         body = (info['mimetype'] == 'image/gif') ? 'GIF' : '📷 Photo';
@@ -506,9 +814,12 @@ class AppStore extends ChangeNotifier {
       case 'm.audio':
         body = voice ? '🎤 Message vocal' : '🎵 Audio';
       case 'm.file':
-        body = '📎 ${body.isEmpty ? 'Fichier' : body}';
+        final n = caption != null ? fname! : body;
+        body = '📎 ${n.isEmpty ? 'Fichier' : n}';
       case 'm.location':
         body = '📍 Position';
+        final g = geoOf(content);
+        if (g != null) preview = {'geo': g};
     }
     final hasMedia = msgtype == 'm.image' || msgtype == 'm.audio' || msgtype == 'm.video' || msgtype == 'm.file';
     return Msg(
@@ -518,17 +829,160 @@ class AppStore extends ChangeNotifier {
         ts: ts,
         body: body,
         msgtype: msgtype,
-        mxc: hasMedia ? content['url'] as String? : null,
-        mimetype: info['mimetype'] as String?,
-        durationMs: (info['duration'] as num?)?.toInt(),
+        mxc: hasMedia ? _str(content['url']) : null,
+        mimetype: _str(info['mimetype']),
+        durationMs: _int(info['duration']),
         voice: voice,
         replyTo: replyTo,
         mine: mine,
         txnId: txn,
         smsToSend: content['fr.louis.sms.pending'] == true,
         relayPending: content['fr.louis.relay.pending'] == true,
-        width: (info['w'] as num?)?.toInt(),
-        height: (info['h'] as num?)?.toInt());
+        width: _int(info['w']),
+        height: _int(info['h']),
+        thumb: _str(thumbInfo),
+        caption: caption,
+        preview: preview);
+  }
+
+  /// « 48.85,2.35 » depuis geo:48.85,2.35;u=20 (m.location ou MSC3488), sinon null.
+  static String? geoOf(Map content) {
+    var uri = content['geo_uri'];
+    final loc = content['org.matrix.msc3488.location'] ?? content['m.location'];
+    if (uri is! String && loc is Map) uri = loc['uri'];
+    if (uri is! String || !uri.startsWith('geo:')) return null;
+    final parts = uri.substring(4).split(';').first.split(',');
+    if (parts.length < 2) return null;
+    final lat = double.tryParse(parts[0].trim()), lon = double.tryParse(parts[1].trim());
+    if (lat == null || lon == null || lat.abs() > 90 || lon.abs() > 180) return null;
+    return '$lat,$lon';
+  }
+
+  static String mapsUrl(String geo) => 'https://maps.google.com/?q=$geo';
+
+  /// Réseaux qui reçoivent une vraie position (carte) ; ailleurs, un lien vers la carte.
+  static bool nativeLocation(Network? n) =>
+      n == null || n == Network.whatsapp || n == Network.telegram || n == Network.signal || n == Network.matrix;
+
+  /// Réseaux où le sondage est un vrai sondage (WhatsApp, Matrix) ; ailleurs, un texte numéroté.
+  static bool nativePoll(Network? n) => n == null || n == Network.whatsapp || n == Network.matrix;
+
+  /// Envoyer ma position (lat, lon) : carte sur WhatsApp, Telegram, Signal ; lien Google Maps ailleurs.
+  Future<void> sendLocation(RoomInfo room, double lat, double lon, {String? replyTo}) async {
+    final geo = '${lat.toStringAsFixed(6)},${lon.toStringAsFixed(6)}';
+    final url = mapsUrl(geo);
+    if (!nativeLocation(networkOf(room))) {
+      await sendText(room, '📍 Ma position : $url', replyTo: replyTo);
+      return;
+    }
+    final txn = MatrixApi.txnId();
+    final local = _localEcho(room, '📍 Position', 'm.location', txn, replyTo: replyTo);
+    local.preview = {'geo': geo};
+    await _sendWithEcho(
+        room,
+        local,
+        () async => _withReply({
+              'msgtype': 'm.location',
+              'body': '📍 Ma position : $url',
+              'geo_uri': 'geo:$geo',
+              'org.matrix.msc3488.location': {'uri': 'geo:$geo'},
+              'org.matrix.msc3488.asset': {'type': 'm.self'},
+              'org.matrix.msc3488.ts': DateTime.now().millisecondsSinceEpoch,
+            }, replyTo));
+  }
+
+  /// Créer un sondage : vrai sondage sur WhatsApp / Matrix, texte numéroté ailleurs (réponse par le numéro).
+  Future<void> sendPoll(RoomInfo room, String question, List<String> answers, {bool multiple = false}) async {
+    final q = question.trim();
+    final a = answers.map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+    if (q.isEmpty || a.length < 2) throw ArgumentError('sondage incomplet');
+    final text = '📊 Sondage : $q\n${[for (var i = 0; i < a.length; i++) '${i + 1}. ${a[i]}'].join('\n')}';
+    if (!nativePoll(networkOf(room))) {
+      // pas de sondage sur ce réseau : on vote en réagissant 1️⃣ 2️⃣… (cocher, sans écrire de réponse)
+      if (a.length > keycaps.length) throw ArgumentError('10 choix au plus');
+      await sendText(room, '$text\n$textPollHint');
+      return;
+    }
+    await api!.sendEvent(room.id, 'org.matrix.msc3381.poll.start', {
+      'org.matrix.msc3381.poll.start': {
+        'kind': 'org.matrix.msc3381.poll.disclosed',
+        'max_selections': multiple ? a.length : 1,
+        'question': {'org.matrix.msc1767.text': q, 'body': q},
+        'answers': [
+          for (var i = 0; i < a.length; i++) {'id': 'r$i', 'org.matrix.msc1767.text': a[i]}
+        ],
+      },
+      'org.matrix.msc1767.text': text,
+      'body': text,
+    });
+  }
+
+  static const keycaps = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+  static const textPollHint = '(vote en réagissant avec le numéro : 1️⃣, 2️⃣…)';
+
+  /// Sondage en texte (réseau sans sondages) : question et choix numérotés, sinon null.
+  static (String, List<String>)? textPoll(String body) {
+    if (!body.startsWith('📊 Sondage : ')) return null;
+    final lines = body.split('\n');
+    final q = lines.first.substring('📊 Sondage : '.length).trim();
+    final answers = <String>[];
+    for (final l in lines.skip(1)) {
+      final m = RegExp(r'^(\d+)\. (.+)$').firstMatch(l.trim());
+      if (m == null) continue;
+      if (int.parse(m.group(1)!) != answers.length + 1) return null;
+      answers.add(m.group(2)!);
+    }
+    if (answers.length < 2 || answers.length > keycaps.length) return null;
+    return (q, answers);
+  }
+
+  /// Mes choix cochés sur un sondage (vrai sondage ou sondage en texte).
+  Set<String> myPollChoices(Msg poll) {
+    final room = rooms[poll.roomId];
+    if (room == null) return {};
+    if (poll.preview?['pollA'] != null) {
+      return {for (final e in room.pollVotes(poll.eventId).entries) if (e.value.contains(myUserId)) e.key};
+    }
+    final r = room.reactionsFor(poll.eventId);
+    return {for (var i = 0; i < keycaps.length; i++) if (r[keycaps[i]]?.containsKey(myUserId) ?? false) '${i + 1}'};
+  }
+
+  /// Cocher / décocher un choix. Vrai sondage : vote WhatsApp / Matrix ; sondage en texte : réaction 1️⃣ 2️⃣…
+  /// Choix unique : cocher un autre choix remplace le précédent ; recocher le même le retire.
+  Future<bool> votePoll(Msg poll, String answerId, {bool multiple = false}) async {
+    final room = rooms[poll.roomId];
+    if (room == null || poll.eventId.startsWith('local-')) return false;
+    final mine = myPollChoices(poll);
+    final next = multiple
+        ? (mine.contains(answerId) ? (Set.of(mine)..remove(answerId)) : (Set.of(mine)..add(answerId)))
+        : (mine.contains(answerId) ? <String>{} : {answerId});
+    if (poll.preview?['pollA'] == null) {
+      // sondage en texte : une réaction par choix coché
+      for (final a in {...mine, ...next}) {
+        if (mine.contains(a) != next.contains(a)) {
+          final i = int.tryParse(a);
+          if (i != null && i >= 1 && i <= keycaps.length) await toggleReaction(poll, keycaps[i - 1]);
+        }
+      }
+      return true;
+    }
+    final before = [for (final a in mine) a];
+    final localId = 'local-${MatrixApi.txnId()}';
+    room.setPollVote(poll.eventId, myUserId!, next.toList(), localId);
+    notifyListeners();
+    try {
+      final id = await api!.sendEvent(poll.roomId, 'org.matrix.msc3381.poll.response', {
+        'm.relates_to': {'rel_type': 'm.reference', 'event_id': poll.eventId},
+        'org.matrix.msc3381.poll.response': {'answers': next.toList()},
+      });
+      room.setPollVote(poll.eventId, myUserId!, next.toList(), id);
+      notifyListeners();
+      return true;
+    } catch (_) {
+      room.setPollVote(poll.eventId, myUserId!, before, 'local-${MatrixApi.txnId()}');
+      notifyListeners();
+      return false;
+    }
   }
 
   String _stripReplyFallback(String body) {
@@ -561,7 +1015,7 @@ class AppStore extends ChangeNotifier {
     // la passerelle dit si mon message est vraiment parti (ex. SMS déconnecté → échec)
     if (type == 'com.beeper.message_send_status' && content is Map) {
       final rel = content['m.relates_to'] ?? content['relates_to'];
-      final target = rel is Map ? rel['event_id'] as String? : null;
+      final target = rel is Map ? _str(rel['event_id']) : null;
       if (target != null) {
         final st = '${content['status'] ?? ''}';
         if (st.startsWith('FAIL')) {
@@ -574,12 +1028,26 @@ class AppStore extends ChangeNotifier {
       }
       return null;
     }
+    // vote à un sondage (WhatsApp, Matrix) : coché par quelqu'un, remplace son vote précédent
+    if ((type == 'org.matrix.msc3381.poll.response' || type == 'm.poll.response') && content is Map) {
+      final rel = content['m.relates_to'];
+      final resp = content['org.matrix.msc3381.poll.response'] ?? content['m.selections'] ?? content['m.poll.response'];
+      final raw = resp is Map ? resp['answers'] : resp;
+      if (rel is Map && raw is List && ev['unsigned']?['redacted_because'] == null) {
+        final target = _str(rel['event_id']) ?? '';
+        final sender = _str(ev['sender']) ?? '';
+        if (target.isNotEmpty && sender.isNotEmpty) {
+          room.setPollVote(target, sender, [for (final a in raw) '$a'], _str(ev['event_id']) ?? 'poll-${MatrixApi.txnId()}');
+        }
+      }
+      return null;
+    }
     if (type == 'm.reaction' && content is Map) {
       final rel = content['m.relates_to'];
       if (rel is Map && rel['rel_type'] == 'm.annotation' && ev['unsigned']?['redacted_because'] == null) {
-        final sender = ev['sender'] as String? ?? '';
-        final target = rel['event_id'] as String? ?? '';
-        final key = rel['key'] as String? ?? '';
+        final sender = _str(ev['sender']) ?? '';
+        final target = _str(rel['event_id']) ?? '';
+        final key = _str(rel['key']) ?? '';
         // une réaction locale en attente est remplacée par la vraie
         room.reactions.removeWhere((k, r) => k.startsWith('local-') && r.targetId == target && r.key == key && r.sender == sender);
         room.reactions[ev['event_id']] = Reaction(target, key, sender);
@@ -752,24 +1220,118 @@ class AppStore extends ChangeNotifier {
   bool isGroup(RoomInfo room) => _otherPeople(room).length > 1 || room.joinedCount > 3;
 
   String roomName(RoomInfo room) {
-    var n = room.explicitName;
+    var n = isPlaceholderName(room.explicitName) ? null : room.explicitName;
     if (n == null) {
       final others = _otherPeople(room);
       if (others.isNotEmpty) {
-        n = others.map((u) => room.displayNames[u] ?? u.split(':').first.substring(1)).join(', ');
+        n = others.map((u) => _plainName(room, u)).join(', ');
       }
     }
     n ??= room.canonicalAlias ?? 'Conversation';
     return cleanName(n);
   }
 
+  /// « @jason:serveur » → « jason » (jamais d'erreur sur un identifiant vide ou bizarre).
+  static String _localName(String userId) => friendlyId(userId);
+
+  /// Nom de secours, jamais un identifiant technique : « @whatsapp_33612345678:x » → « +33612345678 »,
+  /// « @meta_1500336220:x » → « Contact Messenger », « @jason:x » → « jason ».
+  static String friendlyId(String userId) {
+    final l0 = userId.split(':').first;
+    final l = l0.startsWith('@') ? l0.substring(1) : l0;
+    if (l.isEmpty) return 'Quelqu\'un';
+    final m = RegExp(r'^(whatsapp|meta|facebook|messenger|instagram|gmessages|signal|telegram|discord|slack|twitter|bluesky|linkedin)_(.+)$')
+        .firstMatch(l.toLowerCase());
+    if (m == null) return l;
+    final rest = m.group(2)!;
+    final phone = RegExp(r'^\+?(\d{8,15})$').firstMatch(rest);
+    if (phone != null && m.group(1) != 'meta' && m.group(1) != 'instagram') return '+${phone.group(1)}';
+    final label = switch (m.group(1)) {
+      'whatsapp' => 'WhatsApp',
+      'meta' || 'facebook' || 'messenger' => 'Messenger',
+      'instagram' => 'Instagram',
+      'gmessages' => 'SMS',
+      final x => '${x![0].toUpperCase()}${x.substring(1)}',
+    };
+    return 'Contact $label';
+  }
+
+  /// Noms tels que l'appli les affiche, pour les notifications faites appli fermée :
+  /// {r: {salon: [titre, groupe 0/1, réseau]}, s: {personne: nom}}.
+  String notifNamesJson() {
+    final rr = <String, List<Object>>{};
+    final ss = <String, String>{};
+    final aa = <String, String>{};
+    final dmNamed = <String>{};
+    for (final c in contacts(includeTrash: true, focus: false)) {
+      final face = avatarOf(c);
+      for (final r in c.rooms) {
+        final group = isGroup(r);
+        rr[r.id] = [group ? roomName(r) : c.name, group ? 1 : 0, networkOf(r)?.label ?? ''];
+        for (final e in r.displayNames.entries) {
+          if (ss.length > 5000) break;
+          // le nom de la conversation seul à seul (plus bas) l'emporte toujours sur celui vu dans un groupe
+          if (e.key != myUserId && !dmNamed.contains(e.key) && !isPlaceholderName(e.value)) ss[e.key] = cleanName(e.value);
+        }
+        // conversation à deux : la personne porte le nom du contact (fusionné, renommé)
+        if (!group) {
+          for (final u in _otherPeople(r)) {
+            ss[u] = c.name;
+            dmNamed.add(u);
+            if (face != null) aa[u] = face;
+          }
+        } else {
+          for (final e in r.memberAvatars.entries) {
+            if (aa.length < 3000) aa.putIfAbsent(e.key, () => e.value);
+          }
+        }
+      }
+    }
+    return jsonEncode({'r': rr, 's': ss, 'a': aa});
+  }
+
+  /// Vrais noms vus pour chaque personne (toutes conversations) : remplacent un nom de remplacement.
+  final Map<String, String> _goodNames = {};
+
+  /// Nom que la passerelle donne faute de mieux (Messenger : « Marketplace » pour une personne
+  /// rencontrée via Marketplace, « Utilisateur de Facebook »…) : jamais affiché comme nom de personne.
+  static bool isPlaceholderName(String? n) {
+    if (n == null) return false;
+    final k = normalize(n);
+    return const {
+      'marketplace',
+      'facebook marketplace',
+      'utilisateur de facebook',
+      'utilisateur facebook',
+      'facebook user',
+      'utilisateur de messenger',
+      'messenger user',
+      'instagram user',
+      'utilisateur d instagram',
+      'utilisateur instagram',
+    }.contains(k);
+  }
+
   static String cleanName(String n) => n
       .replaceAll(RegExp(r'\s*\((WA|WhatsApp|SMS|Messenger|Facebook|Instagram)\)\s*$', caseSensitive: false), '')
       .trim();
 
+  /// Nom d'une personne d'après les conversations seulement (sans passer par les contacts).
+  String _plainName(RoomInfo room, String userId) {
+    final n = room.displayNames[userId] ?? _goodNames[userId];
+    return n != null && !isPlaceholderName(n) ? n : _localName(userId);
+  }
+
   String senderName(RoomInfo room, String userId) {
     if (userId == myUserId) return 'Toi';
-    return cleanName(room.displayNames[userId] ?? userId.split(':').first.substring(1));
+    final n = room.displayNames[userId] ?? _goodNames[userId];
+    if (n != null && !isPlaceholderName(n)) return cleanName(n);
+    // pas de vrai nom dans ce groupe : celui de sa conversation seul à seul (contact fusionné, renommé)
+    if (_contactsCache != null && isGroup(room)) {
+      final own = contactOfUser(userId)?.name;
+      if (own != null && own.isNotEmpty && !isPlaceholderName(own)) return own;
+    }
+    return _localName(userId);
   }
 
   static String normalize(String s) {
@@ -836,7 +1398,8 @@ class AppStore extends ChangeNotifier {
     // mode pro/perso : on retire les identités pro coupées (le contact disparaît s'il ne reste rien)
     final out = <Contact>[];
     for (final c in list) {
-      final keep = c.rooms.where((r) => !isRoomMuted(r, contactKey: c.key)).toList();
+      // seulement la règle pro (une conversation coupée par l'utilisateur reste visible)
+      final keep = c.rooms.where((r) => !wouldMuteWhenProOff(r, contactKey: c.key)).toList();
       if (keep.length == c.rooms.length) {
         out.add(c);
       } else if (keep.isNotEmpty) {
@@ -931,8 +1494,42 @@ class AppStore extends ChangeNotifier {
   Future<void> _saveContactsData() async {
     notifyListeners();
     _scheduleSave();
-    await _syncMutedRooms();
-    await api!.setAccountData(ContactsData.type, data.toJson());
+    try {
+      await _syncMutedRooms();
+    } catch (_) {}
+    await _putAccount(ContactsData.type, () => data.toJson());
+  }
+
+  /// Écritures des données de compte, une à la fois et toujours avec la dernière version : deux
+  /// changements rapides (favori ajouté puis retiré) ne peuvent pas arriver dans le désordre au serveur.
+  /// Hors ligne, rien n'est perdu : la dernière version repart après la synchro suivante.
+  final Map<String, Map<String, dynamic> Function()> _dirtyAccount = {};
+  final Set<String> _writingAccount = {};
+
+  Future<void> _putAccount(String type, Map<String, dynamic> Function() content) async {
+    _dirtyAccount[type] = content;
+    if (_writingAccount.contains(type)) return; // l'écriture en cours renverra la dernière version
+    _writingAccount.add(type);
+    try {
+      while (_dirtyAccount.containsKey(type) && api != null) {
+        final next = _dirtyAccount.remove(type)!;
+        try {
+          await api!.setAccountData(type, next());
+        } catch (_) {
+          _dirtyAccount.putIfAbsent(type, () => next); // réessayé après la prochaine synchro
+          Diag.count('reglages_reessai');
+          break;
+        }
+      }
+    } finally {
+      _writingAccount.remove(type);
+    }
+  }
+
+  Future<void> _retryAccountWrites() async {
+    for (final e in _dirtyAccount.entries.toList()) {
+      await _putAccount(e.key, e.value);
+    }
   }
 
   // ---------- E-mail (Gmail) ----------
@@ -969,10 +1566,14 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> saveSettings() async {
+    _pushRulesDone = false;
+    unawaited(_ensurePushRules());
     notifyListeners();
     _scheduleSave();
-    await _syncMutedRooms();
-    await api!.setAccountData(AppSettings.type, settings.toJson());
+    try {
+      await _syncMutedRooms();
+    } catch (_) {}
+    await _putAccount(AppSettings.type, () => settings.toJson());
   }
 
   /// Salons à ne jamais notifier, lus par le service d'arrière-plan : les bloqués (« blockedRooms ») et
@@ -999,13 +1600,27 @@ class AppStore extends ChangeNotifier {
         ..sort();
     }
     final rule = jsonEncode(settings.proRule);
-    final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule';
+    // conversations coupées (1 h, 8 h… ou toujours) : l'arrière-plan regarde l'heure lui-même
+    final mutedRooms = <String, int>{
+      for (final e in data.muted.entries)
+        for (final r in contactByKey(e.key)?.rooms ?? const <RoomInfo>[]) r.id: e.value,
+    };
+    final muted = jsonEncode(mutedRooms);
+    final names = notifNamesJson();
+    final notif = '${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}|${names.hashCode}';
+    final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule|$notif|$muted';
     if (stamp == _mutedStamp) return;
     _mutedStamp = stamp;
     final p = await SharedPreferences.getInstance();
     await p.setStringList('blockedRooms', blocked);
     await p.setStringList('proMuteRooms', pro);
     await p.setString('proRule', rule);
+    await p.setString('mutedUntil', muted);
+    // lus par l'arrière-plan (appli fermée) : réactions, e-mails
+    await p.setBool('notifyReactions', settings.notifyReactions);
+    await p.setString('mailNotify', settings.mailNotify);
+    await p.setStringList('importantSenders', settings.importantSenders);
+    await p.setString('notifNames', names);
   }
 
   Future<void> linkRoom(String contactKey, String roomId) async {
@@ -1063,6 +1678,30 @@ class AppStore extends ChangeNotifier {
   Future<void> togglePin(String key) async {
     if (!data.pinned.remove(key)) data.pinned.insert(0, key);
     await _saveContactsData();
+  }
+
+  /// Notifications coupées pour cette conversation ? (jusqu'à une heure, ou toujours)
+  bool convMuted(String key, [DateTime? now]) {
+    final until = data.muted[key];
+    return until != null && (until == 0 || until > (now ?? DateTime.now()).millisecondsSinceEpoch);
+  }
+
+  /// Jusqu'à quand (null = pas coupée, 0 = toujours).
+  int? mutedUntil(String key) => convMuted(key) ? data.muted[key] : null;
+
+  /// Coupe les notifications d'une conversation pendant [d] (null = toujours), ou les réactive ([on] faux).
+  Future<void> setConvMuted(String key, {bool on = true, Duration? d}) async {
+    if (on) {
+      data.muted[key] = d == null ? 0 : DateTime.now().add(d).millisecondsSinceEpoch;
+    } else {
+      data.muted.remove(key);
+    }
+    // les échéances passées ne restent pas dans le compte
+    final now = DateTime.now().millisecondsSinceEpoch;
+    data.muted.removeWhere((_, v) => v != 0 && v <= now);
+    notifyListeners();
+    await _saveContactsData();
+    await _syncMutedRooms();
   }
 
   int? reminderOf(String key) => data.reminders[key];
@@ -1161,30 +1800,49 @@ class AppStore extends ChangeNotifier {
 
   // ---------- Suggestions de regroupement ----------
 
+  List<MergeSuggestion>? _suggestionsCache;
+  int _suggestionsStamp = -1;
+
+  /// Calculé une fois par changement (et pas à chaque affichage) : avec des centaines de contacts,
+  /// comparer toutes les paires à chaque message reçu ralentissait l'accueil.
   List<MergeSuggestion> get suggestions {
     if (!settings.suggestions) return const [];
-    final list = contacts().where((c) => !c.key.startsWith('room:') || !isGroup(c.rooms.first)).toList();
+    if (_suggestionsCache != null && _suggestionsStamp == _stamp) return _suggestionsCache!;
+    final list = contacts().where((c) => !c.rooms.any(isGroup)).toList();
+    // regroupés par prénom : on ne compare que les contacts qui ont le même
+    final byFirst = <String, List<(Contact, List<String>, Set<Network>)>>{};
+    for (final c in list) {
+      final words = normalize(c.name).split(' ');
+      if (words.first.length < 3) continue;
+      (byFirst[words.first] ??= []).add((c, words, networksOf(c)));
+    }
     final out = <MergeSuggestion>[];
-    for (var i = 0; i < list.length; i++) {
-      for (var j = i + 1; j < list.length; j++) {
-        final a = list[i], b = list[j];
-        if (a.rooms.any(isGroup) || b.rooms.any(isGroup)) continue;
-        if (!_samePerson(a, b)) continue;
-        final s = MergeSuggestion(a, b);
-        if (!data.dismissed.contains(s.id)) out.add(s);
-        if (out.length >= 5) return out;
+    for (final group in byFirst.values) {
+      for (var i = 0; i < group.length; i++) {
+        for (var j = i + 1; j < group.length; j++) {
+          final (a, na, sa) = group[i];
+          final (b, nb, sb) = group[j];
+          if (!_samePerson(na, nb, sa, sb)) continue;
+          final s = MergeSuggestion(a, b);
+          if (!data.dismissed.contains(s.id)) out.add(s);
+        }
       }
     }
+    // même ordre qu'avant : les conversations les plus récentes d'abord
+    final rank = {for (final (i, c) in list.indexed) c.key: i};
+    int pos(MergeSuggestion s) => (rank[s.a.key] ?? 0) < (rank[s.b.key] ?? 0) ? rank[s.a.key] ?? 0 : rank[s.b.key] ?? 0;
+    out.sort((x, y) => pos(x).compareTo(pos(y)));
+    _suggestionsCache = out.take(5).toList();
+    _suggestionsStamp = _stamp;
     return out;
   }
 
-  bool _samePerson(Contact a, Contact b) {
-    final na = normalize(a.name).split(' '), nb = normalize(b.name).split(' ');
+  static bool _samePerson(List<String> na, List<String> nb, Set<Network> sa, Set<Network> sb) {
     if (na.first.length < 3 || na.first != nb.first) return false;
     // même prénom ; si les deux ont un nom de famille, l'initiale doit correspondre
     if (na.length > 1 && nb.length > 1 && na[1].isNotEmpty && nb[1].isNotEmpty && na[1][0] != nb[1][0]) return false;
     // réseaux différents (sinon ce sont sans doute deux personnes)
-    return networksOf(a).intersection(networksOf(b)).isEmpty;
+    return sa.intersection(sb).isEmpty;
   }
 
   Future<void> dismissSuggestion(MergeSuggestion s) async {
@@ -1219,7 +1877,7 @@ class AppStore extends ChangeNotifier {
       for (final ev in chunk) {
         _addTimelineEvent(room, ev, append: false);
       }
-      room.prevBatch = res['end'] as String?;
+      room.prevBatch = _str(res['end']);
       if (chunk.isEmpty || room.prevBatch == null) room.hasMoreHistory = false;
     } catch (_) {
     } finally {
@@ -1282,8 +1940,8 @@ class AppStore extends ChangeNotifier {
 
   /// [mentions] : « @Jason » -> identifiant. Envoyées comme de vraies mentions (lien matrix.to +
   /// m.mentions) : WhatsApp et Messenger les reçoivent comme des tags, les SMS comme du texte « @Jason ».
-  Future<void> sendText(RoomInfo room, String text, {String? replyTo, Map<String, String>? mentions}) async {
-    final txn = MatrixApi.txnId();
+  Future<void> sendText(RoomInfo room, String text, {String? replyTo, Map<String, String>? mentions, String? txnId}) async {
+    final txn = txnId ?? MatrixApi.txnId();
     final local = _localEcho(room, text, 'm.text', txn, replyTo: replyTo);
     final used = {
       for (final e in (mentions ?? const <String, String>{}).entries)
@@ -1312,9 +1970,11 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> sendImage(RoomInfo room, Uint8List bytes, String mime, String filename,
-      {int? width, int? height, String? replyTo}) async {
+      {int? width, int? height, String? replyTo, String? caption}) async {
     final txn = MatrixApi.txnId();
+    final cap = caption?.trim() ?? '';
     final local = _localEcho(room, mime == 'image/gif' ? 'GIF' : '📷 Photo', 'm.image', txn, replyTo: replyTo);
+    if (cap.isNotEmpty) local.caption = cap;
     await _sendWithEcho(room, local, () async {
       final mxc = await api!.upload(bytes, mime, filename);
       if (width == null || height == null) {
@@ -1329,7 +1989,9 @@ class AppStore extends ChangeNotifier {
       }
       return _withReply({
         'msgtype': 'm.image',
-        'body': filename,
+        // légende (MSC2530) : le texte dans body, le nom du fichier à part ; les passerelles l'envoient avec la photo
+        'body': cap.isNotEmpty ? cap : filename,
+        if (cap.isNotEmpty) 'filename': filename,
         'url': mxc,
         'info': {
           'mimetype': mime,
@@ -1342,20 +2004,114 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Envoie un fichier quelconque (PDF, document, fichier Drive…).
-  Future<void> sendFile(RoomInfo room, Uint8List bytes, String mime, String filename, {String? replyTo}) async {
+  /// Une vidéo part en vraie vidéo (lisible dans la conversation), le reste en fichier.
+  Future<void> sendFile(RoomInfo room, Uint8List bytes, String mime, String filename, {String? replyTo, String? caption}) async {
     final txn = MatrixApi.txnId();
-    final local = _localEcho(room, '📎 $filename', 'm.file', txn, replyTo: replyTo);
+    final video = mime.startsWith('video/');
+    final type = video ? 'm.video' : 'm.file';
+    final cap = caption?.trim() ?? '';
+    final local = _localEcho(room, video ? '🎬 Vidéo' : '📎 $filename', type, txn, replyTo: replyTo);
+    if (cap.isNotEmpty) local.caption = cap;
     await _sendWithEcho(room, local, () async {
       final mxc = await api!.upload(bytes, mime, filename);
       return _withReply({
-        'msgtype': 'm.file',
-        'body': filename,
+        'msgtype': type,
+        'body': cap.isNotEmpty ? cap : filename,
         'filename': filename,
         'url': mxc,
         'info': {'mimetype': mime, 'size': bytes.length},
       }, replyTo);
     });
   }
+
+  /// Envoi d'une photo, vidéo ou d'un fichier de n'importe quelle taille, lu par morceaux (jamais en entier
+  /// en mémoire), avec l'avancement affiché dans la bulle. En cas d'échec, « Réessayer » reprend le même fichier.
+  Future<void> sendMedia(RoomInfo room, XFile file,
+      {required String mime, String? name, int? width, int? height, int? durationMs, String? replyTo, String? caption}) async {
+    final filename = (name != null && name.isNotEmpty) ? name : (file.name.isNotEmpty ? file.name : 'fichier');
+    final kind = mime.startsWith('image/') && mime != 'image/heic'
+        ? 'm.image'
+        : mime.startsWith('video/')
+            ? 'm.video'
+            : 'm.file';
+    final txn = MatrixApi.txnId();
+    final cap = caption?.trim() ?? '';
+    final local = _localEcho(
+        room,
+        switch (kind) { 'm.image' => '📷 Photo', 'm.video' => '🎬 Vidéo', _ => '📎 $filename' },
+        kind,
+        txn,
+        replyTo: replyTo);
+    if (cap.isNotEmpty) local.caption = cap;
+    local.progress = 0;
+    _pendingMedia[local.eventId] = (target) =>
+        sendMedia(target, file, mime: mime, name: name, width: width, height: height, durationMs: durationMs, caption: caption);
+    await _sendWithEcho(room, local, () async {
+      final size = await file.length();
+      // vidéo : une image de la vidéo part avec elle (vignette visible par tous, sur tous les appareils).
+      // Si on n'y arrive pas, la vidéo part quand même, sans vignette.
+      Map<String, dynamic>? thumbInfo;
+      if (kind == 'm.video' && videoThumbnailer != null && file.path.isNotEmpty) {
+        try {
+          final t = await videoThumbnailer!(file.path);
+          if (t != null) {
+            final (bytes, tw, th) = t;
+            final tmxc = await api!.upload(bytes, 'image/jpeg', 'vignette.jpg');
+            thumbInfo = {
+              'thumbnail_url': tmxc,
+              'thumbnail_info': {'mimetype': 'image/jpeg', 'size': bytes.length, 'w': tw, 'h': th},
+            };
+            local.thumb = tmxc;
+            // proportions de la vidéo (PC : vignette toujours carrée, donc rien à en tirer)
+            if (tw != th && width == null && height == null) {
+              width = tw;
+              height = th;
+              local.width = tw;
+              local.height = th;
+            }
+            notifyListeners();
+          }
+        } catch (_) {}
+      }
+      var shown = 0.0;
+      final mxc = await api!.uploadStream(file.openRead(), size, mime, filename, onProgress: (p) {
+        // pas plus d'un rafraîchissement par pour cent
+        if (p - shown >= 0.01 || p >= 1) {
+          shown = p;
+          local.progress = p;
+          notifyListeners();
+        }
+      });
+      if (kind == 'm.image' && (width == null || height == null) && size < 40 * 1024 * 1024) {
+        try {
+          final codec = await ui.instantiateImageCodec(await file.readAsBytes());
+          final f = await codec.getNextFrame();
+          width = f.image.width;
+          height = f.image.height;
+          f.image.dispose();
+        } catch (_) {}
+      }
+      return _withReply({
+        'msgtype': kind,
+        'body': cap.isNotEmpty ? cap : filename,
+        'filename': filename,
+        'url': mxc,
+        'info': {
+          'mimetype': mime,
+          'size': size,
+          if (width != null) 'w': width,
+          if (height != null) 'h': height,
+          if (durationMs != null) 'duration': durationMs,
+          ...?thumbInfo,
+        },
+      }, replyTo);
+    });
+    local.progress = null;
+    if (!local.failed) _pendingMedia.remove('local-$txn');
+  }
+
+  /// Fichiers dont l'envoi a échoué avant d'arriver sur le serveur : de quoi les renvoyer à l'identique.
+  final Map<String, Future<void> Function(RoomInfo)> _pendingMedia = {};
 
   Future<void> sendVoice(RoomInfo room, Uint8List bytes, String mime, int durationMs, {String? replyTo}) async {
     final txn = MatrixApi.txnId();
@@ -1396,6 +2152,9 @@ class AppStore extends ChangeNotifier {
   /// Envoie à nouveau le contenu d'un message (texte, photo, vocal, fichier) dans [target].
   Future<void> resend(Msg m, RoomInfo target, {bool keepReply = false}) async {
     final reply = keepReply && target.id == m.roomId ? m.replyTo : null;
+    // gros fichier jamais arrivé sur le serveur : on renvoie le même fichier
+    final again = m.mxc == null ? _pendingMedia.remove(m.eventId) : null;
+    if (again != null) return again(target);
     if (m.msgtype == 'm.text' || m.msgtype == 'm.notice' || m.mxc == null) {
       await sendText(target, m.body, replyTo: reply);
       return;
@@ -1451,15 +2210,274 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> deleteMessage(Msg m) async {
+  // ---------- Messages importants, message épinglé, réponse en privé ----------
+
+  bool isStarred(String eventId) => data.starred.containsKey(eventId);
+
+  /// Listes en message : mes coches (suivies sur tous mes appareils). [asSent] = coches écrites dans le
+  /// message lui-même : identiques, on ne garde rien (les corrections de l'auteur s'affichent alors telles quelles).
+  Future<void> setListChecks(String eventId, Set<int> on, {Set<int>? asSent}) async {
+    data.checks.remove(eventId);
+    if (asSent == null || !setEquals(on, asSent)) {
+      data.checks[eventId] = on.toList()..sort();
+      // les plus anciennes s'effacent : jamais plus de 300 listes gardées
+      while (data.checks.length > 300) {
+        data.checks.remove(data.checks.keys.first);
+      }
+    }
+    notifyListeners();
+    await _saveContactsData();
+  }
+
+  /// Étoile sur un message (gardée dans le compte : visible sur tous les appareils).
+  Future<void> toggleStar(Msg m) async {
+    if (data.starred.remove(m.eventId) == null) {
+      data.starred[m.eventId] = {'r': m.roomId, 't': m.ts, 'b': m.caption ?? m.body};
+    }
+    notifyListeners();
+    await _saveContactsData();
+  }
+
+  Future<void> unstar(String eventId) async {
+    if (data.starred.remove(eventId) == null) return;
+    notifyListeners();
+    await _saveContactsData();
+  }
+
+  /// Messages importants d'une conversation (ou de toutes), le plus récent d'abord.
+  List<(String, Map<String, dynamic>)> starredIn([Contact? c]) {
+    final ids = c?.rooms.map((r) => r.id).toSet();
+    final out = [
+      for (final e in data.starred.entries)
+        if (ids == null || ids.contains(e.value['r'])) (e.key, e.value)
+    ]..sort((a, b) => ((b.$2['t'] as num?) ?? 0).compareTo((a.$2['t'] as num?) ?? 0));
+    return out;
+  }
+
+  /// Message épinglé en haut de la conversation (null = aucun, ou plus chargé).
+  Msg? pinnedMsgOf(Contact c) {
+    final id = data.pinnedMsg[c.key];
+    if (id == null) return null;
+    for (final r in c.rooms) {
+      final m = r.findMsg(id);
+      if (m != null) return m.deleted ? null : m;
+    }
+    // trop ancien pour être chargé : sa copie, pour qu'il reste toujours visible en haut
+    final snap = data.pinnedSnap[c.key];
+    if (snap == null || c.rooms.isEmpty) return null;
+    final roomId = '${snap['r'] ?? c.rooms.first.id}';
+    return _pinnedCopies[id] ??= Msg(
+      eventId: id,
+      roomId: rooms.containsKey(roomId) ? roomId : c.rooms.first.id,
+      sender: '${snap['s'] ?? ''}',
+      ts: (snap['t'] as num?)?.toInt() ?? 0,
+      body: '${snap['b'] ?? ''}',
+      msgtype: '${snap['m'] ?? 'm.text'}',
+      mine: snap['s'] == myUserId,
+    );
+  }
+
+  final Map<String, Msg> _pinnedCopies = {};
+
+  bool isPinnedMsg(Contact c, Msg m) => data.pinnedMsg[c.key] == m.eventId;
+
+  Future<void> setPinnedMsg(String contactKey, Msg? m) async {
+    if (m == null) {
+      data.pinnedMsg.remove(contactKey);
+      data.pinnedSnap.remove(contactKey);
+    } else {
+      data.pinnedMsg[contactKey] = m.eventId;
+      data.pinnedSnap[contactKey] = {
+        'r': m.roomId,
+        's': m.sender,
+        't': m.ts,
+        'b': m.caption ?? m.body,
+        'm': m.mxc != null ? 'm.text' : m.msgtype,
+      };
+    }
+    notifyListeners();
+    await _saveContactsData();
+  }
+
+  /// Conversation directe avec quelqu'un d'un groupe (pour lui répondre en privé), s'il y en a une.
+  Contact? directWith(String userId) {
+    for (final c in contacts()) {
+      for (final r in c.rooms) {
+        if (!isGroup(r) && _otherPeople(r).contains(userId)) return c;
+      }
+    }
+    return null;
+  }
+
+  /// Messages non lus d'une liste de conversations (une marquée « non lue » compte pour 1).
+  static int unreadSum(Iterable<Contact> cs) {
+    var n = 0;
+    for (final c in cs) {
+      final u = c.rooms.fold<int>(0, (a, r) => a + r.unread);
+      n += u > 0 ? u : (c.isUnread ? 1 : 0);
+    }
+    return n;
+  }
+
+  /// Non lus par puce de l'accueil : « all » (Tout), une étiquette, ou un réseau.
+  int unreadForChip({String? tag, Network? network}) {
+    var cs = contacts();
+    if (tag == 'all') {
+      cs = cs.where((c) => !hiddenInAll(c)).toList();
+    } else if (tag != null) {
+      cs = cs.where((c) => hasTag(c, tag)).toList();
+    }
+    if (network != null) cs = cs.where((c) => networksOf(c).contains(network)).toList();
+    return unreadSum(cs);
+  }
+
+  /// Qui a lu ce message (nom, heure de lecture), le plus tôt d'abord. Jamais moi ni l'auteur.
+  List<(String, int)> readersOf(Msg m) {
     final room = rooms[m.roomId];
-    if (room == null) return;
+    if (room == null) return const [];
+    final out = <(String, int)>[
+      for (final e in room.readBy.entries)
+        if (e.key != myUserId && e.key != m.sender && e.value[0] >= m.ts) (senderName(room, e.key), e.value[1])
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    return out;
+  }
+
+  /// Membres d'un groupe qui n'ont pas encore lu ce message.
+  List<String> notReadYet(Msg m) {
+    final room = rooms[m.roomId];
+    if (room == null) return const [];
+    return [
+      for (final u in groupMembers(room))
+        if (u != m.sender && (room.readBy[u]?[0] ?? -1) < m.ts) senderName(room, u)
+    ];
+  }
+
+  /// Qui écrit en ce moment dans cette conversation (noms). Oublié après 30 s sans nouvelle.
+  List<String> typingIn(Contact c) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return [
+      for (final r in c.rooms)
+        if (r.typing.isNotEmpty && now - r.typingAt < 30000)
+          for (final u in r.typing) senderName(r, u)
+    ];
+  }
+
+  final Map<String, int> _typingSentAt = {};
+
+  /// Je suis en train d'écrire (au plus un envoi toutes les 4 s), ou j'ai fini.
+  Future<void> sendTyping(RoomInfo room, bool typing) async {
+    final net = networkOf(room);
+    if (api == null || (net != null && net.viaPhone)) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = _typingSentAt[room.id];
+    if (typing && last != null && now - last < 4000) return;
+    if (!typing && last == null) return;
+    if (typing) {
+      _typingSentAt[room.id] = now;
+    } else {
+      _typingSentAt.remove(room.id);
+    }
+    try {
+      await api!.setTyping(room.id, typing);
+    } catch (_) {}
+  }
+
+  /// Peut-on encore modifier ce message ? (délais des réseaux : WhatsApp et Meta 15 min, Signal 24 h, Telegram 48 h)
+  bool canEdit(Msg m, [DateTime? now]) {
+    if (!m.mine || m.pending || m.failed || m.deleted || m.msgtype != 'm.text' || m.eventId.startsWith('local-')) return false;
+    final room = rooms[m.roomId];
+    if (room == null) return false;
+    final age = (now ?? DateTime.now()).millisecondsSinceEpoch - m.ts;
+    return switch (networkOf(room)) {
+      Network.whatsapp || Network.messenger || Network.instagram => age < 15 * 60 * 1000,
+      Network.signal => age < 24 * 3600 * 1000,
+      Network.telegram => age < 48 * 3600 * 1000,
+      null || Network.matrix => true,
+      _ => false,
+    };
+  }
+
+  /// Modifie un de mes messages (m.replace) : la passerelle le corrige chez la personne.
+  Future<bool> editMessage(Msg m, String text) async {
+    final t = text.trim();
+    if (t.isEmpty || t == m.body) return true;
+    final before = m.body;
+    m.body = t;
+    m.edited = true;
+    notifyListeners();
+    try {
+      await api!.sendEvent(m.roomId, 'm.room.message', {
+        'msgtype': 'm.text',
+        'body': '* $t',
+        'm.new_content': {'msgtype': 'm.text', 'body': t},
+        'm.relates_to': {'rel_type': 'm.replace', 'event_id': m.eventId},
+      });
+      return true;
+    } catch (_) {
+      m.body = before;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Transfère un message dans une autre conversation : le texte, ou le même média (photo, vidéo, vocal,
+  /// fichier) sans le re-télécharger. Le contenu d'origine est relu sur le serveur ; à défaut, rebâti.
+  Future<void> forwardMsg(RoomInfo room, Msg m) async {
+    if (m.mxc == null) {
+      await sendText(room, m.body);
+      return;
+    }
+    final txn = MatrixApi.txnId();
+    final local = _localEcho(room, m.body, m.msgtype, txn);
+    local.mxc = m.mxc;
+    local.caption = m.caption;
+    await _sendWithEcho(room, local, () async {
+      Map<String, dynamic>? content;
+      try {
+        final ev = await api!.getEvent(m.roomId, m.eventId);
+        final c = ev['content'];
+        if (c is Map && c['url'] == m.mxc) {
+          content = {
+            for (final e in Map<String, dynamic>.from(c).entries)
+              if (e.key != 'm.relates_to' && e.key != 'm.new_content' && !e.key.startsWith('fi.mau') && !e.key.startsWith('com.beeper'))
+                e.key: e.value,
+          };
+        }
+      } catch (_) {}
+      return content ??
+          {
+            'msgtype': m.msgtype,
+            'body': m.caption ?? m.body.replaceFirst(RegExp(r'^(📎|🎬|📷|🎤|🎵)\s*'), ''),
+            'url': m.mxc,
+            'info': {if (m.mimetype != null) 'mimetype': m.mimetype, if (m.durationMs != null) 'duration': m.durationMs},
+            if (m.voice) 'org.matrix.msc3245.voice': {},
+          };
+    });
+  }
+
+  /// Renvoie faux si le serveur n'a pas pu supprimer (le message réapparaît, rien n'est caché à tort).
+  Future<bool> deleteMessage(Msg m) async {
+    final room = rooms[m.roomId];
+    if (room == null) return false;
+    // pas encore parti : il suffit de le retirer de l'écran
+    if (m.eventId.startsWith('local-')) {
+      room.timeline.remove(m);
+      notifyListeners();
+      return true;
+    }
+    final before = m.body;
     m.deleted = true;
     m.body = 'Message supprimé';
     notifyListeners();
     try {
       await api!.redact(room.id, m.eventId);
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      m.deleted = false;
+      m.body = before;
+      notifyListeners();
+      return false;
+    }
   }
 
   /// Marquer une conversation comme non lue (ou lue), synchronisé avec le PC.
@@ -1486,35 +2504,67 @@ class AppStore extends ChangeNotifier {
         r.markedUnread = false;
         _putMarked(r, false);
       }
+      if (r.unread <= 0) continue;
+      r.unread = 0;
       final last = r.timeline.where((m) => !m.pending && !m.eventId.startsWith('local-')).lastOrNull;
-      if (r.unread > 0 && last != null) {
-        r.unread = 0;
-        unawaited(_sendReceipt(r.id, last.eventId));
-      }
+      // accusé public sur le dernier message affiché : coches bleues / « Vu » sur le réseau
+      if (last != null) unawaited(_sendReceipt(r.id, last.eventId));
+      // Le serveur compte aussi ce qui n'est pas une bulle (réaction, vote, modification, avis de la
+      // passerelle…) : arrivé après le dernier message, la conversation restait « non lue » pour
+      // toujours (WhatsApp surtout). Accusé privé jusqu'au tout dernier évènement : compteur à zéro.
+      final tail = r.lastEventId;
+      if (tail != null && tail != last?.eventId) unawaited(_sendReceipt(r.id, tail, private: true));
+      // dernier évènement inconnu (conversation pas encore chargée, appli mise à jour) : demandé au serveur
+      if (tail == null) unawaited(_readLatest(r.id, shown: last?.eventId));
     }
     notifyListeners();
   }
 
+  /// Accusé jusqu'au dernier évènement de la conversation, demandé au serveur. [shown] = dernier message
+  /// affiché (accusé public déjà parti) : l'accusé est alors privé, seulement pour remettre le compteur à zéro.
+  Future<void> _readLatest(String roomId, {String? shown}) async {
+    try {
+      final res = await api!.messages(roomId, limit: 1);
+      final chunk = res['chunk'];
+      final id = chunk is List && chunk.isNotEmpty && chunk.first is Map ? chunk.first['event_id'] : null;
+      if (id is! String || id == shown) return;
+      rooms[roomId]?.lastEventId ??= id;
+      await _sendReceipt(roomId, id, private: shown != null);
+    } catch (_) {}
+  }
+
   /// Accusés de lecture pas encore acceptés par le serveur (hors ligne…) : renvoyés après la synchro suivante,
   /// sinon la conversation redeviendrait « non lue » ailleurs (téléphone, montre, WhatsApp).
+  /// Clé : salon (accusé public) ou salon + « |p » (accusé privé).
   final pendingReceipts = <String, String>{};
 
-  Future<void> _sendReceipt(String roomId, String eventId) async {
-    pendingReceipts[roomId] = eventId;
-    final ok = await api?.sendReadReceipt(roomId, eventId) ?? false;
-    if (ok && pendingReceipts[roomId] == eventId) pendingReceipts.remove(roomId);
+  Future<void> _sendReceipt(String roomId, String eventId, {bool private = false}) async {
+    final key = private ? '$roomId|p' : roomId;
+    pendingReceipts[key] = eventId;
+    final ok = await (private ? api?.sendPrivateReceipt(roomId, eventId) : api?.sendReadReceipt(roomId, eventId)) ?? false;
+    if (ok && pendingReceipts[key] == eventId) pendingReceipts.remove(key);
     if (!ok) Diag.count('lu_reessai');
   }
 
   Future<void> _retryReceipts() async {
     for (final e in pendingReceipts.entries.toList()) {
-      await _sendReceipt(e.key, e.value);
+      final private = e.key.endsWith('|p');
+      await _sendReceipt(private ? e.key.substring(0, e.key.length - 2) : e.key, e.value, private: private);
     }
   }
 
   // ---------- Recherche ----------
 
   /// Recherche dans tous les messages : sur le serveur, plus la copie locale (utile hors ligne).
+  /// Recherche dans une seule conversation (tous ses réseaux), la plus récente d'abord.
+  Future<List<Msg>> searchIn(Contact c, String term) async {
+    final ids = c.rooms.map((r) => r.id).toSet();
+    return [
+      for (final r in await searchMessages(term))
+        if (ids.contains(r.$2.roomId) && !r.$2.deleted) r.$2
+    ];
+  }
+
   Future<List<(Contact, Msg)>> searchMessages(String term) async {
     final results = <String, (Contact, Msg)>{};
     // corbeille comprise, mais jamais les contacts bloqués
@@ -1531,7 +2581,7 @@ class AppStore extends ChangeNotifier {
     final q = normalize(term);
     for (final room in q.isEmpty ? const <RoomInfo>[] : rooms.values) {
       for (final m in room.timeline) {
-        if (m.msgtype == 'm.text' && normalize(m.body).contains(q)) {
+        if ((m.msgtype == 'm.text' && normalize(m.body).contains(q)) || (m.caption != null && normalize(m.caption!).contains(q))) {
           final c = contactOf(room.id);
           if (c != null) results[m.eventId] = (c, m);
         }
@@ -1633,6 +2683,17 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Qui possède déjà cet identifiant (numéro, e-mail) ? Un identifiant n'appartient qu'à une seule fiche.
+  /// Conversation déjà ouverte avec ce numéro (WhatsApp, SMS…), pour y aller directement.
+  Contact? chatForPhone(String number) {
+    final k = ContactsData.cardValueKey('phones', number);
+    if (k.length < 9) return null;
+    for (final c in contacts(focus: false)) {
+      if (c.rooms.isEmpty || c.rooms.any(isGroup)) continue;
+      if (phonesOf(c).any((p) => ContactsData.cardValueKey('phones', p) == k)) return c;
+    }
+    return null;
+  }
+
   Contact? ownerOf(String field, String value, {String? except}) {
     final k = ContactsData.cardValueKey(field, value);
     if (k.isEmpty) return null;
@@ -1724,7 +2785,8 @@ class AppStore extends ChangeNotifier {
   Future<void> removeTagFrom(String key, String tag) async {
     final c = contactByKey(key);
     final set = {...tagsOf(key, rooms: c?.rooms)}..remove(tag);
-    if (tag == 'perso') set.add('pro');
+    // retiré de Perso sans autre étiquette : il passe en Pro (sinon il resterait Perso par défaut)
+    if (tag == 'perso' && set.isEmpty) set.add('pro');
     if (tag == 'pro') _clearProFlags(key, c);
     _setTagsLocal(key, set, c);
     await _saveContactsData();
@@ -1809,9 +2871,13 @@ class AppStore extends ChangeNotifier {
 
   bool hasTag(Contact c, String tag) {
     if (tag == 'pro') return c.rooms.any((r) => isProRoom(r, contactKey: c.key));
-    // Perso par défaut : tout contact qui n'est pas pro (Famille, Amis… compris), ou marqué Perso à la main
+    // Perso : marqué Perso à la main, ou par défaut tout contact sans aucune autre étiquette.
+    // Un contact rangé ailleurs (Pub, Famille, une étiquette perso…) n'apparaît plus dans Perso.
     if (tag == 'perso') {
-      return tagsOf(c.key, rooms: c.rooms).contains('perso') || !c.rooms.any((r) => isProRoom(r, contactKey: c.key));
+      final t = tagsOf(c.key, rooms: c.rooms);
+      if (t.contains('perso')) return true;
+      if (t.isNotEmpty) return false;
+      return !c.rooms.any((r) => isProRoom(r, contactKey: c.key));
     }
     return tagsOf(c.key, rooms: c.rooms).contains(tag);
   }
@@ -1896,6 +2962,7 @@ class AppStore extends ChangeNotifier {
   }
 
   bool isRoomMuted(RoomInfo room, {String? contactKey}) {
+    if (convMuted(contactKey ?? contactKeyOf(room))) return true;
     if (!settings.proMuted(DateTime.now())) return false;
     return wouldMuteWhenProOff(room, contactKey: contactKey);
   }
@@ -1931,7 +2998,7 @@ class AppStore extends ChangeNotifier {
   Future<void> _saveOutbox() async {
     notifyListeners();
     await _publishOutboxNext();
-    await api!.setAccountData(Outbox.type, outbox.toJson());
+    await _putAccount(Outbox.type, () => outbox.toJson());
   }
 
   /// Heure du prochain message programmé, lue par le service d'arrière-plan : il l'envoie à l'heure
@@ -2071,8 +3138,83 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  /// Invitations reçues et pas encore acceptées. Une passerelle (Messenger, WhatsApp…) qui crée une
+  /// nouvelle conversation invite le compte : si son acceptation automatique côté serveur échoue, la
+  /// conversation n'apparaîtrait jamais. L'appli accepte donc elle-même (serveur privé : seules les
+  /// passerelles et les proches du serveur peuvent inviter).
+  final Set<String> _invites = {};
+  final Map<String, int> _inviteTries = {};
+
+  Future<void> acceptInvites({bool force = false}) async {
+    if (_invites.isEmpty || api == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final id in _invites.toList()) {
+      // un échec (serveur occupé…) : nouvel essai plus tard, de plus en plus espacé
+      final tries = _inviteTries[id] ?? 0;
+      final last = _inviteTries['$id#at'] ?? 0;
+      if (!force && tries > 0 && now - last < 30000 * (1 << tries.clamp(0, 6))) continue;
+      try {
+        await api!.joinRoom(id);
+        _invites.remove(id);
+        _inviteTries.remove(id);
+        _inviteTries.remove('$id#at');
+        Diag.count('invitation_acceptee');
+      } on MatrixException catch (e) {
+        // invitation retirée, salon disparu : rien à faire
+        if (e.status == 403 || e.status == 404) {
+          _invites.remove(id);
+          Diag.count('invitation_perimee');
+        } else {
+          _inviteTries[id] = tries + 1;
+          _inviteTries['$id#at'] = now;
+        }
+      } catch (_) {
+        _inviteTries[id] = tries + 1;
+        _inviteTries['$id#at'] = now;
+      }
+    }
+  }
+
+  bool _pushRulesDone = false;
+
+  /// Tout message de tout réseau notifie, quel que soit son type (règles kPushRules, posées une fois par session).
+  Future<void> _ensurePushRules() async {
+    if (_pushRulesDone || api == null) return;
+    _pushRulesDone = true;
+    try {
+      // de la moins prioritaire à la plus prioritaire : chacune est placée avant la précédente
+      String? before;
+      for (final (id, rule) in kPushRules.reversed) {
+        await api!.setPushRule('override', id, rule, before: before);
+        before = id;
+      }
+      if (settings.notifyReactions) {
+        await api!.setPushRule('override', kReactionRule.$1, kReactionRule.$2);
+      } else {
+        try {
+          await api!.deletePushRule('override', kReactionRule.$1);
+        } catch (_) {}
+      }
+      // ancienne règle (2.9.64), remplacée par fr.louis.notices
+      try {
+        await api!.deletePushRule('override', 'fr.louis.mms');
+      } catch (_) {}
+    } catch (_) {
+      _pushRulesDone = false; // réessayé à la prochaine synchro
+    }
+  }
+
   Future<void> _afterSync() async {
     unawaited(_repairPlaceholders());
+    unawaited(_ensurePushRules());
+    try {
+      await acceptInvites();
+    } catch (_) {}
+    if (_dirtyAccount.isNotEmpty) {
+      try {
+        await _retryAccountWrites();
+      } catch (_) {}
+    }
     try {
       await _syncMutedRooms();
     } catch (_) {}
@@ -2097,8 +3239,9 @@ class AppStore extends ChangeNotifier {
       outbox.items.removeWhere((x) => due.any((d) => d.id == x.id));
       await _saveOutbox();
       for (final d in due) {
-        final room = rooms[d.roomId];
-        if (room != null) await sendText(room, d.text, replyTo: d.replyTo);
+        // même numéro de transaction que le service de fond : jamais envoyé deux fois par ce téléphone
+        final room = rooms[d.roomId] ?? RoomInfo(d.roomId);
+        await sendText(room, d.text, replyTo: d.replyTo, txnId: 'sched-${d.id}');
       }
     } catch (_) {
     } finally {

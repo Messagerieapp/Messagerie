@@ -24,6 +24,7 @@ import '../media/save.dart';
 import '../desktop/desktop.dart';
 import '../networks/networks_page.dart';
 import '../notifications/notifications.dart';
+import '../mail/mail_notify.dart';
 import '../notifications/dnd.dart';
 import '../update/release_notes.dart';
 import '../update/updater.dart';
@@ -188,7 +189,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           if (e.page != null) {
                             _push(e.page!());
                           } else {
-                            setState(() => _search.clear());
+                            if (mounted) setState(() => _search.clear());
                             FocusScope.of(context).unfocus();
                             _goToSection(e.section!);
                           }
@@ -206,7 +207,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       myName.isEmpty ? '' : myName[0].toUpperCase() + myName.substring(1),
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                     ),
-                    subtitle: Text(store.api?.homeserver.replaceFirst('https://', '') ?? ''),
+                    subtitle: Text('Identifiant : ${(store.myUserId ?? '').split(':').first.replaceFirst('@', '')}'),
                   ),
                 ],
               ),
@@ -344,8 +345,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   if (_admin)
                     _Row(
                       leading: const _Icon(Icons.person_add_alt_1, Color(0xFF0A84FF)),
-                      title: 'Inviter quelqu\'un',
-                      value: 'QR code',
+                      title: 'Personnes et comptes',
+                      value: 'Créer, inviter',
                       onTap: () => _push(const MembersPage()),
                     ),
                 ],
@@ -562,6 +563,22 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                     ),
                     if (_bg == true) const QuietNotifTile(leading: _Icon(Icons.visibility_off_outlined, Color(0xFF8E8E93))),
+                    SwitchListTile.adaptive(
+                      secondary: const _Icon(Icons.add_reaction_outlined, Color(0xFFFFCC00)),
+                      title: const Text('Réactions'),
+                      subtitle: const Text('« Marie a réagi 👍 à ton message »'),
+                      value: s.notifyReactions,
+                      onChanged: (v) {
+                        s.notifyReactions = v;
+                        _save();
+                      },
+                    ),
+                    _Row(
+                      leading: const _Icon(Icons.mail_outline, Color(0xFF007AFF)),
+                      title: 'E-mails',
+                      value: switch (s.mailNotify) { 'all' => 'Tous', 'important' => 'Importants', _ => 'Aucune' },
+                      onTap: () => _push(const MailNotifyPage()),
+                    ),
                     _Row(
                       leading: const _Icon(Icons.notifications_off_outlined, Color(0xFFFF9500)),
                       title: 'Une seule notification',
@@ -675,7 +692,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 const Padding(
                   padding: EdgeInsets.fromLTRB(32, 8, 32, 0),
                   child: Text(
-                    'Fermer la fenêtre garde Messagerie dans la barre des tâches pour recevoir tes notifications.',
+                    'Fermer la fenêtre range Messagerie près de l\'horloge (icône en bas à droite) pour recevoir tes notifications. Clic droit sur l\'icône : Quitter.',
                     style: TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                 ),
@@ -871,14 +888,21 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    // valeur longue (ex. « Téléchargements / Messagerie ») : sous le titre, sinon le titre est écrasé lettre par lettre
+    final long = value != null && value!.length > 16;
     return ListTile(
       leading: leading,
       title: Text(title),
+      subtitle: long ? Text(value!, style: TextStyle(color: muted)) : null,
       onTap: onTap,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (value != null) Text(value!, style: TextStyle(color: muted, fontSize: 15)),
+          if (value != null && !long)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.35),
+              child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted, fontSize: 15)),
+            ),
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],
           if (onTap != null) Icon(Icons.chevron_right, color: muted.withValues(alpha: 0.6)),
         ],

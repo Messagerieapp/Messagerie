@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +11,7 @@ import '../common/widgets.dart';
 import '../emoji/emoji_panel.dart';
 import '../focus/focus.dart';
 import '../gifs/gif_panel.dart';
+import '../media/clipboard_paste.dart';
 import '../media/files.dart';
 import '../media/images.dart';
 import '../media/voice.dart';
@@ -61,7 +64,10 @@ class ComposerState extends State<Composer> {
     _text.text = store.draftFor(widget.contact.key);
     _text.addListener(() {
       setState(() {});
+      if (_editing != null) return; // texte du message en cours de modification : pas un brouillon
       if (_text.text != store.draftFor(widget.contact.key)) store.setDraft(widget.contact.key, _text.text);
+      // « écrit… » chez la personne (WhatsApp, Signal, Messenger…), arrêté quand le champ se vide
+      unawaited(store.sendTyping(widget.sendRoom, _text.text.trim().isNotEmpty));
     });
     focus.addListener(() {
       setState(() {});
@@ -70,6 +76,14 @@ class ComposerState extends State<Composer> {
     // sur ordinateur : Entrée envoie, Maj+Entrée va à la ligne
     focus.onKeyEvent = (node, e) {
       if (!_desktop || e is! KeyDownEvent) return KeyEventResult.ignored;
+      // Ctrl+V : une image ou des fichiers copiés (capture, Explorateur) partent comme photo / fichier ;
+      // le texte se colle normalement
+      if (e.logicalKey == LogicalKeyboardKey.keyV && HardwareKeyboard.instance.isControlPressed) {
+        unawaited(pasteFilesInto(context, widget.sendRoom, replyTo: _replyId, to: widget.contact.name).then((sent) {
+          if (sent) widget.onCancelReply();
+        }));
+        return KeyEventResult.ignored;
+      }
       if (e.logicalKey != LogicalKeyboardKey.enter && e.logicalKey != LogicalKeyboardKey.numpadEnter) {
         return KeyEventResult.ignored;
       }
@@ -97,6 +111,7 @@ class ComposerState extends State<Composer> {
 
   @override
   void dispose() {
+    unawaited(store.sendTyping(widget.sendRoom, false)); // on quitte la conversation : plus « écrit… »
     _text.dispose();
     focus.dispose();
     _recorder.dispose();
@@ -104,7 +119,7 @@ class ComposerState extends State<Composer> {
   }
 
   void _toggle(_Panel p) {
-    setState(() => _panel = _panel == p ? _Panel.none : p);
+    if (mounted) setState(() => _panel = _panel == p ? _Panel.none : p);
     if (_panel == _Panel.none) {
       focus.requestFocus();
     } else {
@@ -124,9 +139,37 @@ class ComposerState extends State<Composer> {
     if (mounted) setState(() => _smartLoading = false);
   }
 
+  // ---------- Modifier un message envoyé ----------
+  Msg? _editing;
+  String _draftBeforeEdit = '';
+
+  /// Appui long → Modifier : le texte revient dans le champ, l'envoi remplace le message.
+  void startEdit(Msg m) {
+    setState(() {
+      _draftBeforeEdit = _editing == null ? _text.text : _draftBeforeEdit;
+      _editing = m;
+    });
+    _text.text = m.body;
+    _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    focus.requestFocus();
+  }
+
+  void _endEdit() {
+    setState(() => _editing = null);
+    _text.text = _draftBeforeEdit;
+  }
+
   Future<void> _sendText() async {
     final t = _text.text.trim();
     if (t.isEmpty) return;
+    final editing = _editing;
+    if (editing != null) {
+      _endEdit();
+      final ok = await store.editMessage(editing, t);
+      if (!ok && mounted) toast(context, 'Modification impossible pour l\'instant (connexion ?). Réessaie.');
+      return;
+    }
+    unawaited(store.sendTyping(widget.sendRoom, false));
     final room = widget.sendRoom;
     final reply = _replyId;
     // identité pro, hors horaires : on propose de programmer pour le prochain matin
@@ -303,6 +346,27 @@ class ComposerState extends State<Composer> {
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final o in store.outboxFor(widget.contact)) _OutboxRow(item: o, color: color),
+          if (_editing != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(12),
+                border: Border(left: BorderSide(color: color, width: 3)),
+              ),
+              child: Row(children: [
+                Icon(Icons.edit_outlined, color: color, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Modifier le message', style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 12)),
+                    Text(_editing!.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+                IconButton(tooltip: 'Annuler', icon: const Icon(Icons.close, size: 18), onPressed: _endEdit),
+              ]),
+            ),
           if (reply != null)
             Container(
               margin: const EdgeInsets.only(bottom: 6),
@@ -317,7 +381,7 @@ class ComposerState extends State<Composer> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Réponse à ${store.senderName(store.rooms[reply.roomId]!, reply.sender)}',
+                    Text('Réponse à ${store.senderName(store.rooms[reply.roomId] ?? widget.sendRoom, reply.sender)}',
                         style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 12)),
                     Text(reply.body, maxLines: 1, overflow: TextOverflow.ellipsis),
                   ]),
@@ -480,14 +544,14 @@ class ComposerState extends State<Composer> {
                           else ...[
                             if (hasCamera)
                               IconButton(
-                                tooltip: 'Prendre une photo',
+                                tooltip: 'Photo ou vidéo',
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () => pickAndSendImage(context, widget.sendRoom, replyTo: _replyId, source: ImageSource.camera)
                                     .then((_) => widget.onCancelReply()),
                                 icon: const Icon(Icons.photo_camera_outlined),
                               ),
                             IconButton(
-                              tooltip: 'Envoyer une photo',
+                              tooltip: 'Photos et vidéos',
                               visualDensity: VisualDensity.compact,
                               onPressed: () => pickAndSendImage(context, widget.sendRoom, replyTo: _replyId, source: ImageSource.gallery)
                                   .then((_) => widget.onCancelReply()),

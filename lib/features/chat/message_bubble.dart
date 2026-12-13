@@ -7,9 +7,14 @@ import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import '../contacts/received_contact.dart';
+import '../location/location.dart';
+import '../location/poll.dart';
+import 'checklist.dart';
+import 'collapsible.dart';
 import 'link_preview.dart';
 import '../media/images.dart';
-import '../media/save.dart';
+import '../media/open_file.dart';
+import '../media/pdf_page.dart';
 import '../media/transcribe.dart';
 import '../media/voice.dart';
 
@@ -62,13 +67,57 @@ class MessageBubble extends StatelessWidget {
     final screenW = MediaQuery.of(context).size.width;
     final maxW = (screenW * 0.78).clamp(0.0, 520.0);
     final reactions = room.reactionsFor(msg.eventId);
+    // sondage en texte : les réactions 1️⃣ 2️⃣… sont les votes, comptés dans le sondage
+    if (msg.preview?['pollA'] == null && PollChoices.isPoll(msg)) reactions.removeWhere((k, _) => AppStore.keycaps.contains(k));
     final reply = msg.replyTo == null ? null : room.findMsg(msg.replyTo!);
-    final isMedia = (msg.isImage && msg.mxc != null && !msg.deleted);
+    // message qui n'est qu'un lien vers une vidéo (partage de Reel, YouTube…) : grande vignette, sans bulle
+    final given = LinkPreview.fromMap(msg.preview);
+    final link = msg.deleted || msg.mxc != null ? null : (given?.url ?? firstUrl(msg.body));
+    // le texte n'apporte rien de plus que l'aperçu (juste le lien, ou titre + lien) : on n'affiche que la vignette
+    final rest = link == null ? '' : msg.body.replaceAll(link, '').replaceAll(given?.title ?? '\u0000', '').trim();
+    // vidéo partagée (avec éventuellement une phrase) : tout passe sur la vignette, comme dans Messenger
+    final videoOnly = link != null && rest.length <= 200 && isVideoLink(link);
+    final isVideoFile = msg.msgtype == 'm.video' && msg.mxc != null && !msg.deleted;
+    final isMedia = (msg.isImage && msg.mxc != null && !msg.deleted) || videoOnly || isVideoFile;
 
     Widget content;
-    if (isMedia) {
+    if (videoOnly) {
+      content = LinkPreview(url: link, fg: fg, maxWidth: maxW.toDouble() - 60, alone: true, given: given, caption: rest);
+    } else if (isVideoFile) {
+      // vidéo reçue (Reel, vidéo WhatsApp…) : vignette façon Messenger ; toucher = la regarder dans l'appli
+      content = VideoCard(
+        url: msg.mxc!,
+        info: LinkInfo(msg.mxc!, title: msg.caption, image: msg.thumb, video: true),
+        loading: false,
+        maxWidth: maxW.toDouble() - 60,
+        share: false,
+        mime: msg.mimetype,
+        aspect: (msg.width ?? 0) > 0 && (msg.height ?? 0) > 0 ? msg.width! / msg.height! : null,
+        // toucher : lue dans l'appli (téléphone, PC) ; format rare ou web : « Ouvrir avec… » / téléchargement
+        onTap: () => openFileMsg(context, msg),
+      );
+    } else if (isMedia) {
       final group = photoGroup != null && photoGroup!.length > 1 ? photoGroup! : [msg];
       content = PhotoPile(photos: group, maxWidth: maxW.toDouble(), fallbackColor: fg);
+      final cap = group.length == 1 ? msg.caption : null;
+      if (cap != null && cap.isNotEmpty) {
+        // légende de la photo (WhatsApp, Messenger… ou envoyée d'ici), dans une petite bulle sous l'image
+        content = Column(
+            crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              content,
+              const SizedBox(height: 3),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxW.toDouble()),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
+                  child: Text(cap, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3)),
+                ),
+              ),
+            ]);
+      }
     } else if (msg.isAudio && msg.mxc != null && !msg.deleted) {
       content = Transcripts.available
           ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -82,20 +131,55 @@ class MessageBubble extends StatelessWidget {
       content = VcardChip(mxc: msg.mxc!, fg: fg);
     } else if ((msg.msgtype == 'm.file' || msg.msgtype == 'm.video') && msg.mxc != null && !msg.deleted) {
       final name = msg.body.replaceFirst(RegExp(r'^(📎|🎬)\s*'), '');
+      final pdf = isPdf(msg);
       content = InkWell(
-        onTap: kIsWeb ? null : () => saveMedia(context, msg.mxc!, name.contains('.') ? name : '$name.mp4'),
+        // PDF, images, textes : lus dans l'appli ; le reste : « Ouvrir avec… », partager ou enregistrer
+        onTap: () => openFileMsg(context, msg),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(msg.msgtype == 'm.video' ? Icons.movie_outlined : Icons.insert_drive_file_outlined, color: fg),
+          Icon(
+              pdf
+                  ? Icons.picture_as_pdf_outlined
+                  : msg.msgtype == 'm.video'
+                      ? Icons.movie_outlined
+                      : Icons.insert_drive_file_outlined,
+              color: fg),
           const SizedBox(width: 8),
           Flexible(child: Text(name, style: TextStyle(color: fg, fontSize: 15.5, fontWeight: FontWeight.w500))),
-          if (!kIsWeb) ...[const SizedBox(width: 8), Icon(Icons.download_rounded, size: 18, color: fg.withValues(alpha: 0.8))],
+          if (pdf)
+            ...[const SizedBox(width: 8), Icon(Icons.visibility_outlined, size: 18, color: fg.withValues(alpha: 0.8))]
+          else
+            ...[const SizedBox(width: 8), Icon(Icons.open_in_new_rounded, size: 18, color: fg.withValues(alpha: 0.8))],
         ]),
       );
-    } else if (msg.pending && msg.isImage) {
+      if (msg.caption != null && msg.msgtype == 'm.file') {
+        content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          content,
+          const SizedBox(height: 6),
+          Text(msg.caption!, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3)),
+        ]);
+      }
+    } else if (msg.msgtype == 'm.location' && msg.preview?['geo'] != null && !msg.deleted) {
+      // position (WhatsApp, Telegram, Signal…) : toucher ouvre la carte
+      content = LocationChip(geo: msg.preview!['geo']!, fg: fg);
+    } else if (!msg.deleted && msg.msgtype == 'm.text' && parseChecklist(msg.body) != null) {
+      // liste à cocher (envoyée d'ici ou reçue) : de vraies cases, cochables d'un doigt
+      content = ChecklistCard(msg: msg, data: parseChecklist(msg.body)!, fg: fg);
+      if (_long(msg.body)) content = CollapsibleBox(key: ValueKey('c-${msg.eventId}'), color: fg, inline: true, child: content);
+    } else if (PollChoices.isPoll(msg) && !msg.deleted) {
+      // sondage : la question et les choix, toucher un choix = voter
+      content = PollChoices(msg: msg, fg: fg);
+    } else if (msg.pending && msg.mxc == null && (msg.isImage || msg.msgtype == 'm.video' || msg.msgtype == 'm.file')) {
+      // envoi en cours (gros fichiers : avancement en pour cent)
+      final p = msg.progress;
+      final what = msg.isImage ? 'la photo' : (msg.msgtype == 'm.video' ? 'la vidéo' : 'du fichier');
       content = Row(mainAxisSize: MainAxisSize.min, children: [
-        SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: fg)),
+        SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2.2, color: fg, value: p != null && p > 0 ? p : null)),
         const SizedBox(width: 8),
-        Text('Envoi de la photo…', style: TextStyle(color: fg)),
+        Text(p != null && p > 0 && p < 1 ? 'Envoi de $what… ${(p * 100).round()} %' : 'Envoi de $what…',
+            style: TextStyle(color: fg, fontFeatures: const [FontFeature.tabularFigures()])),
       ]);
     } else {
       // Texte simple (pas de sélection : l'appui long reste pour les réactions), liens touchables + aperçu.
@@ -106,7 +190,7 @@ class MessageBubble extends StatelessWidget {
         height: 1.3,
         fontStyle: msg.deleted || msg.msgtype == 'm.notice' ? FontStyle.italic : null,
       );
-      final url = msg.deleted ? null : firstUrl(msg.body);
+      final url = link;
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Text.rich(TextSpan(style: style, children: [
           for (final (s, link) in parts)
@@ -118,11 +202,15 @@ class MessageBubble extends StatelessWidget {
                   )
                 : (msg.deleted ? TextSpan(text: s) : TextSpan(children: phoneSpans(context, s))),
         ])),
-        if (url != null) LinkPreview(url: url, fg: fg, maxWidth: maxW.toDouble() - 24),
+        if (url != null) LinkPreview(url: url, fg: fg, maxWidth: maxW.toDouble() - 24, given: given),
       ]);
+      // très long message : réduit au tiers de l'écran, « Tout afficher »
+      if (!msg.deleted && _long(msg.body)) content = CollapsibleBox(key: ValueKey('c-${msg.eventId}'), color: fg, inline: true, child: content);
     }
 
     final meta = Row(mainAxisSize: MainAxisSize.min, children: [
+      if (store.isStarred(msg.eventId))
+        Padding(padding: const EdgeInsets.only(right: 3), child: Icon(Icons.star_rounded, size: 12, color: fg.withValues(alpha: 0.8))),
       if (msg.edited) Text('modifié · ', style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.7))),
       Text(formatTime(msg.ts), style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.7))),
       if (mine) ...[
@@ -152,7 +240,7 @@ class MessageBubble extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 2),
             child: GestureDetector(
               onTap: onSenderTap,
-              child: Text(senderName!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: other)),
+              child: Text(senderName!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: mine ? fg : other)),
             ),
           ),
         if (msg.replyTo != null)
@@ -179,11 +267,15 @@ class MessageBubble extends StatelessWidget {
             ),
           SwipeToReply(
             onReply: msg.deleted || msg.pending ? null : onSwipeReply,
-            child: GestureDetector(
-              onLongPress: onLongPress,
-              onDoubleTap: onDoubleTap,
-              onSecondaryTap: onLongPress, // clic droit sur PC
-              child: bubble,
+            child: _HoverReact(
+              mine: mine,
+              onTap: msg.deleted || msg.pending ? null : onLongPress,
+              child: GestureDetector(
+                onLongPress: onLongPress,
+                onDoubleTap: onDoubleTap,
+                onSecondaryTap: onLongPress, // clic droit sur PC
+                child: bubble,
+              ),
             ),
           ),
           if (status != null && !msg.failed)
@@ -260,6 +352,48 @@ class _ReplyQuote extends StatelessWidget {
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: fg.withValues(alpha: 0.9))),
         Text(reply?.body ?? 'Message plus ancien',
             maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: fg.withValues(alpha: 0.8))),
+      ]),
+    );
+  }
+}
+
+/// PC et web : au survol d'un message, un petit bouton 🙂 à côté de la bulle ouvre réactions et actions.
+class _HoverReact extends StatefulWidget {
+  final bool mine;
+  final VoidCallback? onTap;
+  final Widget child;
+  const _HoverReact({required this.mine, required this.onTap, required this.child});
+  @override
+  State<_HoverReact> createState() => _HoverReactState();
+}
+
+class _HoverReactState extends State<_HoverReact> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    // souris : PC, ou navigateur sur grand écran (sur un téléphone, l'appui long suffit et garde toute la largeur)
+    final pointer = const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform) ||
+        (kIsWeb && MediaQuery.sizeOf(context).width >= 600);
+    if (widget.onTap == null || !pointer) return widget.child;
+    final button = AnimatedOpacity(
+      opacity: _hover ? 1 : 0,
+      duration: const Duration(milliseconds: 120),
+      child: IconButton(
+        tooltip: 'Réagir',
+        visualDensity: VisualDensity.compact,
+        iconSize: 20,
+        onPressed: _hover ? widget.onTap : null,
+        icon: Icon(Icons.add_reaction_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
+        if (widget.mine) button,
+        Flexible(child: widget.child),
+        if (!widget.mine) button,
       ]),
     );
   }
@@ -449,3 +583,6 @@ class PhotoPile extends StatelessWidget {
     );
   }
 }
+
+/// Assez long pour risquer de dépasser un tiers de l'écran (mesuré ensuite pour de bon).
+bool _long(String body) => body.length > 350 || '\n'.allMatches(body).length > 9;

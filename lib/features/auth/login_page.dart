@@ -51,7 +51,7 @@ class _LoginPageState extends State<LoginPage> {
       await store.login(_server.text, _user.text, _pass.text);
     } catch (e) {
       final s = e.toString();
-      setState(() => _error = s.contains('M_FORBIDDEN') || s.contains('Invalid')
+      if (mounted) setState(() => _error = s.contains('M_FORBIDDEN') || s.contains('Invalid')
           ? 'Identifiant ou mot de passe incorrect. Oublié ? Demande un nouveau mot de passe à la personne qui t\'a invité(e).'
           : 'Connexion impossible. Vérifie ta connexion Internet.');
     } finally {
@@ -81,6 +81,9 @@ class _LoginPageState extends State<LoginPage> {
                 TextField(
                   controller: _user,
                   autofillHints: const [AutofillHints.username],
+                  textInputAction: TextInputAction.next,
+                  // Entrée (PC) ou « Suivant » (téléphone) : passe au mot de passe
+                  onSubmitted: (_) => FocusScope.of(context).nextFocus(),
                   decoration: const InputDecoration(
                       labelText: 'Identifiant', prefixIcon: Icon(Icons.person_outline), border: OutlineInputBorder()),
                 ),
@@ -98,7 +101,8 @@ class _LoginPageState extends State<LoginPage> {
                       onPressed: () => setState(() => _hide = !_hide),
                     ),
                   ),
-                  onSubmitted: (_) => _login(),
+                  textInputAction: TextInputAction.go,
+                  onSubmitted: (_) => _busy ? null : _login(),
                 ),
                 if (_showServer) ...[
                   const SizedBox(height: 12),
@@ -126,7 +130,7 @@ class _LoginPageState extends State<LoginPage> {
                   onPressed: () {
                     final hs = _server.text.trim();
                     if (hs.isEmpty) {
-                      setState(() => _showServer = true);
+                      if (mounted) setState(() => _showServer = true);
                       return;
                     }
                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ForgotPasswordPage(homeserver: hs)));

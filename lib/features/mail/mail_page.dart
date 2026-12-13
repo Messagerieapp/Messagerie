@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
+import 'mail_notify.dart';
 import 'mail_service.dart';
 
 /// Recherche dans toutes les boîtes reliées (pour la recherche unique de l'accueil).
@@ -131,9 +132,9 @@ class _MailPageState extends State<MailPage> {
     setState(_picked.clear);
     final ok = await mailAct(context, mails, action);
     if (ok && (action == 'trash' || action == 'archive') && mounted) {
-      setState(() => _items?.removeWhere(mails.contains));
+      if (mounted) setState(() => _items?.removeWhere(mails.contains));
     } else if (mounted) {
-      setState(() {});
+      if (mounted) setState(() {});
     }
   }
   bool _ready = false;
@@ -189,7 +190,7 @@ class _MailPageState extends State<MailPage> {
     }));
     if (!mounted) return;
     final items = [for (final r in results) ...r]..sort((x, y) => y.date.compareTo(x.date));
-    setState(() {
+    if (mounted) setState(() {
       _items = items;
       // « tout marche sauf X » : on affiche ce qui a répondu, et on dit ce qui manque
       _error = failed.isEmpty
@@ -213,7 +214,7 @@ class _MailPageState extends State<MailPage> {
       body = const Center(child: CircularProgressIndicator());
     } else if (_account() == null) {
       body = MailSetup(onDone: () {
-        setState(() {});
+        if (mounted) setState(() {});
         _load();
       });
     } else {
@@ -228,7 +229,7 @@ class _MailPageState extends State<MailPage> {
               onChanged: _typed,
               textInputAction: TextInputAction.search,
               onSubmitted: (_) {
-                setState(() => _items = null);
+                if (mounted) setState(() => _items = null);
                 _load();
               },
               decoration: InputDecoration(
@@ -287,7 +288,7 @@ class _MailPageState extends State<MailPage> {
                 .push(MaterialPageRoute(builder: (_) => const MailAccountsPage()))
                 .then((_) {
               if (mounted) {
-                setState(() => _items = null);
+                if (mounted) setState(() => _items = null);
                 _load();
               }
             }),
@@ -368,7 +369,7 @@ class _MailSetupState extends State<MailSetup> {
       widget.onDone();
     } catch (_) {
       if (mounted) {
-        setState(() => _error = _preset?.appPasswordUrl != null
+        if (mounted) setState(() => _error = _preset?.appPasswordUrl != null
             ? 'Connexion refusée. Vérifie l\'adresse et recopie le code d\'application.'
             : 'Connexion refusée. Vérifie l\'adresse et le mot de passe.');
       }
@@ -693,14 +694,26 @@ class _MailReadPageState extends State<MailReadPage> {
           onSelected: (v) async {
             if (v == 'unread') {
               if (await mailAct(context, [m], 'unread') && context.mounted) Navigator.pop(context);
+            } else if (v == 'important') {
+              final on = !store.settings.isImportantSender(m.fromEmail);
+              await setImportantSender(m.fromEmail, on);
+              if (context.mounted) {
+                toast(context, on ? '⭐ ${m.fromName} : expéditeur important' : '${m.fromName} retiré des importants');
+                setState(() {});
+              }
             } else {
               composeFrom(context, m, v);
             }
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'all', child: ListTile(leading: Icon(Icons.reply_all), title: Text('Répondre à tous'))),
-            PopupMenuItem(value: 'forward', child: ListTile(leading: Icon(Icons.forward_outlined), title: Text('Transférer'))),
-            PopupMenuItem(value: 'unread', child: ListTile(leading: Icon(Icons.mark_email_unread_outlined), title: Text('Marquer non lu'))),
+          itemBuilder: (_) => [
+            PopupMenuItem(
+                value: 'important',
+                child: ListTile(
+                    leading: Icon(store.settings.isImportantSender(m.fromEmail) ? Icons.star_rounded : Icons.star_border_rounded),
+                    title: Text(store.settings.isImportantSender(m.fromEmail) ? 'Retirer des importants' : 'Expéditeur important'))),
+            const PopupMenuItem(value: 'all', child: ListTile(leading: Icon(Icons.reply_all), title: Text('Répondre à tous'))),
+            const PopupMenuItem(value: 'forward', child: ListTile(leading: Icon(Icons.forward_outlined), title: Text('Transférer'))),
+            const PopupMenuItem(value: 'unread', child: ListTile(leading: Icon(Icons.mark_email_unread_outlined), title: Text('Marquer non lu'))),
           ],
         ),
         IconButton(
@@ -780,7 +793,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
         final bytes = await f.xFile.readAsBytes();
         _files.add(MailAttachment(f.name, bytes, f.xFile.mimeType ?? 'application/octet-stream'));
       }
-      setState(() {});
+      if (mounted) setState(() {});
     } catch (_) {
       if (mounted) toast(context, 'Impossible de joindre ce fichier');
     }
@@ -802,7 +815,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
       Navigator.pop(context);
     } catch (_) {
       if (mounted) {
-        setState(() => _sending = false);
+        if (mounted) setState(() => _sending = false);
         toast(context, 'Envoi impossible, réessaie dans un instant');
       }
     }

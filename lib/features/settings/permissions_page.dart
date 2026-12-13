@@ -48,7 +48,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
     final bg = await Notifications.instance.backgroundEnabled();
     s['gmessages'] = await GoogleMessages.state();
     if (mounted) {
-      setState(() {
+      if (mounted) setState(() {
         _s = s;
         _bg = bg;
       });

@@ -40,7 +40,7 @@ class _RegroupPageState extends State<RegroupPage> {
       if (mounted) toast(context, 'Regroupement impossible, réessaie une fois connecté');
     }
     if (mounted) {
-      setState(() => _busy = false);
+      if (mounted) setState(() => _busy = false);
       _refresh();
     }
   }
@@ -116,7 +116,7 @@ class _RegroupPageState extends State<RegroupPage> {
     final scheme = Theme.of(context).colorScheme;
     return Card(
       elevation: 0,
-      color: scheme.surface,
+      color: scheme.surfaceContainerLow,
       margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: Padding(

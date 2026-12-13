@@ -46,7 +46,7 @@ class _JoinPageState extends State<JoinPage> {
     final raw = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _ScanPage()));
     if (raw == null) return;
     final inv = Invite.parse(raw, defaultHomeserver: kDefaultHomeserver);
-    setState(() {
+    if (mounted) setState(() {
       _invite = inv;
       _error = inv == null ? 'Ce QR code n\'est pas une invitation Messagerie.' : null;
     });
@@ -54,7 +54,7 @@ class _JoinPageState extends State<JoinPage> {
 
   void _useCode() {
     final inv = Invite.parse(_code.text, defaultHomeserver: _server.text.trim());
-    setState(() {
+    if (mounted) setState(() {
       _invite = inv;
       _error = inv == null
           ? 'Code incomplet : il fait 8 caractères.'
@@ -105,7 +105,7 @@ class _JoinPageState extends State<JoinPage> {
       }
     } catch (e) {
       final s = e.toString();
-      setState(() => _error = s.contains('M_FORBIDDEN') || s.contains('token') || s.contains('401')
+      if (mounted) setState(() => _error = s.contains('M_FORBIDDEN') || s.contains('token') || s.contains('401')
           ? 'Cette invitation a déjà servi ou a expiré. Demande une nouvelle invitation.'
           : 'Création impossible. Vérifie ta connexion Internet.');
     } finally {

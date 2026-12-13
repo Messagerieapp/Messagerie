@@ -197,14 +197,15 @@ class _TidyPageState extends State<TidyPage> {
     );
   }
 
-  Widget _box(BuildContext context, List<Widget> children) => Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
+  // Material : l'effet du toucher reste visible sur les lignes
+  Widget _box(BuildContext context, List<Widget> children) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Material(
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
       );
 
   Widget _header(BuildContext context, String id, String title, int count, IconData icon, Color color) {
@@ -356,7 +357,7 @@ class _TidyPageState extends State<TidyPage> {
                     ? null
                     : () async {
                         await store.dismissAll(_phoneSel.map((id) => 'tidy:phone:$id'));
-                        setState(_phoneSel.clear);
+                        if (mounted) setState(_phoneSel.clear);
                       },
                 child: Text('Garder (${_phoneSel.length})'),
               ),

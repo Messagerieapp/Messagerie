@@ -308,6 +308,9 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
 class ConnectFlowPage extends StatefulWidget {
   final BridgeDef bridge;
   const ConnectFlowPage({super.key, required this.bridge});
+
+  /// Erreur de la passerelle traduite (testée à part).
+  static String? bridgeErrorText(String? stepId, String instructions) => _ConnectFlowPageState.bridgeErrorText(stepId, instructions);
   @override
   State<ConnectFlowPage> createState() => _ConnectFlowPageState();
 }
@@ -320,6 +323,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
   final Map<String, TextEditingController> _inputs = {};
   bool _cancelled = false;
   bool _chooseManually = false;
+  final Map<String, String> _fieldErrors = {}; // champ vide ou code mal tapé : affiché sous le champ, jamais un tap muet
 
   BridgeDef get b => widget.bridge;
   bool get _isPhone => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -344,11 +348,11 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
       final r = await store.api!.bridge(b.id, 'GET', '/v3/login/flows');
       final flows = List<Map<String, dynamic>>.from(r['flows'] ?? const []);
       flows.sort((x, y) => _score(y['id']).compareTo(_score(x['id'])));
-      setState(() => _flows = flows);
+      if (mounted) setState(() => _flows = flows);
       // moins de clics : on lance directement la méthode la plus simple (« Autre méthode » reste possible)
       if (flows.isNotEmpty && !_chooseManually) _start(flows.first);
     } catch (e) {
-      setState(() => _error = 'Impossible de joindre ${b.label} sur ton serveur.');
+      if (mounted) setState(() => _error = 'Impossible de joindre ${b.label} sur ton serveur.');
     }
   }
 
@@ -413,7 +417,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
 
   void _fail(Object e) {
     final s = e.toString();
-    setState(() {
+    if (mounted) setState(() {
       _busy = false;
       _error = s.contains('Timeout') || s.contains('timed out')
           ? 'Trop long : recommence.'
@@ -427,7 +431,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
       if (mounted) Navigator.pop(context, true);
       return;
     }
-    setState(() {
+    if (mounted) setState(() {
       _step = r;
       _busy = false;
     });
@@ -473,7 +477,7 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
               const SizedBox(height: 8),
               OutlinedButton(
                   onPressed: () {
-                    setState(() {
+                    if (mounted) setState(() {
                       _step = null;
                       _error = null;
                       _chooseManually = true;
@@ -508,6 +512,13 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
     final instructions = (s['instructions'] as String?) ?? '';
     final help = _help(s);
     final out = <Widget>[
+      if (_bridgeError(s) case final err?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(err,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.error)),
+        ),
       if (help != null) Text(help, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
       if (help == null && instructions.isNotEmpty) Text(instructions, textAlign: TextAlign.center),
       const SizedBox(height: 16),
@@ -530,37 +541,79 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
     switch (s['type']) {
       case 'user_input':
         final fields = List<Map<String, dynamic>>.from((s['user_input'] as Map)['fields'] ?? const []);
-        for (final f in fields) {
-          final c = _inputs.putIfAbsent(f['id'].toString(), () => TextEditingController());
+        final selects = fields.where((f) => f['type'] == 'select').toList();
+        final texts = fields.where((f) => f['type'] != 'select').toList();
+        for (final f in texts) {
+          final id = f['id'].toString();
+          final c = _inputs.putIfAbsent(id, () => TextEditingController());
+          final pin = _digitsOnly(f);
           out.add(Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: TextField(
               controller: c,
               obscureText: f['type'] == 'password',
-              keyboardType: f['type'] == 'phone_number' ? TextInputType.phone : null,
+              keyboardType: f['type'] == 'phone_number' || pin != null ? (pin != null ? TextInputType.number : TextInputType.phone) : null,
+              maxLength: pin,
+              textInputAction: TextInputAction.go,
+              onSubmitted: _busy || selects.isNotEmpty ? null : (_) => _sendInputs(fields),
               decoration: InputDecoration(
-                labelText: f['type'] == 'phone_number' ? 'Ton numéro (ex. +33 6 12 34 56 78)' : (f['name'] ?? f['id']).toString(),
-                helperText: f['type'] == 'phone_number' ? null : f['description']?.toString(),
+                labelText: f['type'] == 'phone_number'
+                    ? 'Ton numéro (ex. +33 6 12 34 56 78)'
+                    : s['step_id'] == 'fi.mau.meta.history_pin'
+                        ? 'Code à 6 chiffres'
+                        : (f['name'] ?? f['id']).toString(),
+                helperText: f['type'] == 'phone_number'
+                    ? null
+                    : s['step_id'] == 'fi.mau.meta.history_pin'
+                        ? 'Le code à 6 chiffres de ton stockage sécurisé Messenger'
+                        : f['description']?.toString(),
+                helperMaxLines: 3,
+                errorText: _fieldErrors[id],
                 border: const OutlineInputBorder(),
               ),
             ),
           ));
         }
+        if (selects.isNotEmpty) {
+          // Choix proposés par la passerelle : des boutons, le premier (ou « restore ») mis en avant.
+          for (final f in selects) {
+            final opts = _options(f);
+            for (final o in opts) {
+              final main = o.$1 == 'restore' || (!opts.any((x) => x.$1 == 'restore') && o == opts.first);
+              final label = _optionLabel(o.$1, o.$2);
+              void pick() {
+                _inputs.putIfAbsent(f['id'].toString(), () => TextEditingController()).text = o.$1;
+                if (selects.length == 1) _sendInputs(fields);
+              }
+              out.add(Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: main
+                    ? FilledButton(onPressed: _busy ? null : pick, child: Padding(padding: const EdgeInsets.all(12), child: Text(label)))
+                    : OutlinedButton(onPressed: _busy ? null : pick, child: Padding(padding: const EdgeInsets.all(12), child: Text(label))),
+              ));
+            }
+          }
+          if (_busy) out.add(const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator())));
+          if (selects.length == 1) break;
+        }
         out.add(FilledButton(
-          onPressed: _busy
-              ? null
-              : () => _submit('user_input', {
-                    for (final f in fields)
-                      f['id'].toString(): f['type'] == 'phone_number'
-                          ? _inputs[f['id'].toString()]!.text.replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^0'), '+33')
-                          : _inputs[f['id'].toString()]!.text.trim(),
-                  }),
+          onPressed: _busy ? null : () => _sendInputs(fields),
           child: Padding(
               padding: const EdgeInsets.all(12),
               child: _busy
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Text('Continuer')),
         ));
+        if (s['step_id'] == 'fi.mau.meta.history_pin') {
+          out.add(Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextButton(
+                onPressed: _busy ? null : () => _sendInputs(fields, skip: true),
+                child: Text((pinAttemptsLeft((s['instructions'] as String?) ?? '') ?? 99) <= 2
+                    ? 'Passer (ne pas risquer de bloquer ma sauvegarde)'
+                    : 'Je n\'ai pas de code, passer')),
+          ));
+        }
       case 'display_and_wait':
         final d = Map<String, dynamic>.from(s['display_and_wait'] as Map);
         final data = d['data']?.toString() ?? '';
@@ -601,6 +654,95 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
     return out;
   }
 
+  /// Champ « chiffres seulement » (ex. code PIN ^[0-9]{6}$) : renvoie le nombre de chiffres attendu.
+  static int? _digitsOnly(Map<String, dynamic> f) {
+    final p = f['pattern']?.toString() ?? '';
+    final m = RegExp(r'^\^?(?:\[0-9\]|\\d)\{(\d+)\}\$?$').firstMatch(p);
+    return m == null ? null : int.tryParse(m.group(1)!);
+  }
+
+  /// Options d'un champ « select » : chaînes simples ou {value, label}.
+  static List<(String, String)> _options(Map<String, dynamic> f) => [
+        for (final o in (f['options'] as List?) ?? const [])
+          if (o is Map)
+            ((o['value'] ?? o['id'] ?? '').toString(), (o['label'] ?? o['name'] ?? o['value'] ?? '').toString())
+          else
+            (o.toString(), o.toString()),
+      ];
+
+  static String _optionLabel(String value, String label) => switch (value) {
+        'restore' => 'Récupérer mon historique',
+        'skip' => 'Passer',
+        _ => label.isEmpty ? value : label,
+      };
+
+  void _sendInputs(List<Map<String, dynamic>> fields, {bool skip = false}) {
+    final optional = _step?['step_id'] == 'fi.mau.meta.history_pin';
+    final errors = <String, String>{};
+    for (final f in fields) {
+      if (skip) break;
+      final id = f['id'].toString();
+      final pin = _digitsOnly(f);
+      final v = _inputs[id]?.text.trim() ?? '';
+      if (v.isEmpty && !optional) {
+        errors[id] = f['type'] == 'select' ? 'Choisis une option.' : 'À remplir.';
+      } else if (pin != null && v.isNotEmpty && !RegExp('^[0-9]{$pin}\$').hasMatch(v)) {
+        errors[id] = 'Il faut exactement $pin chiffres.';
+      }
+    }
+    setState(() {
+      _fieldErrors
+        ..clear()
+        ..addAll(errors);
+    });
+    if (errors.isNotEmpty) return;
+    if (skip) {
+      for (final f in fields) {
+        _inputs[f['id'].toString()]?.clear();
+      }
+    }
+    _submit('user_input', {
+      for (final f in fields)
+        f['id'].toString(): f['type'] == 'phone_number'
+            ? (_inputs[f['id'].toString()]?.text ?? '').replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^0'), '+33')
+            : (_inputs[f['id'].toString()]?.text ?? '').trim(),
+    });
+  }
+
+  /// Essais restants annoncés par Messenger pour le code (null si inconnu).
+  static int? pinAttemptsLeft(String instructions) {
+    final m = RegExp(r'(\d+) attempts? remaining', caseSensitive: false).firstMatch(instructions);
+    return m == null ? null : int.tryParse(m.group(1)!);
+  }
+
+  /// Erreur renvoyée par la passerelle sur une étape connue (même étape, texte d'erreur) : traduite, en rouge.
+  /// Sans ça, notre texte fixe masquerait « code refusé » et l'utilisateur épuiserait ses essais.
+  static String? bridgeErrorText(String? stepId, String instructions) {
+    if (stepId != 'fi.mau.meta.history_pin' && stepId != 'fi.mau.meta.history_restore') return null;
+    final first = instructions.trim().split('\n').first.trim();
+    final lower = first.toLowerCase();
+    final isError = lower.startsWith("couldn't") ||
+        lower.startsWith('could not') ||
+        lower.contains("hasn't confirmed") ||
+        lower.contains('attempt') ||
+        lower.contains('failed') ||
+        lower.contains('error');
+    if (!isError) return null;
+    final n = pinAttemptsLeft(first);
+    if (lower.contains('verify your pin') || n != null) {
+      final base = n == null ? 'Code refusé par Messenger.' : 'Code refusé par Messenger : il reste $n essai${n > 1 ? 's' : ''}.';
+      return n != null && n <= 2 ? '$base Si tu n\'es pas sûr du code, touche « Passer » pour ne pas bloquer ta sauvegarde.' : base;
+    }
+    if (lower.contains('restore encrypted history')) return 'Impossible de récupérer l\'historique, tu peux passer.';
+    if (lower.contains('check your saved history')) return 'Impossible de vérifier l\'historique sauvegardé, tu peux passer.';
+    if (lower.contains("hasn't confirmed")) return 'Messenger n\'a pas encore confirmé la récupération : réessaie dans un instant ou passe.';
+    if (lower.contains('save history setup')) return 'Impossible d\'enregistrer ce choix, réessaie ou passe.';
+    if (lower.contains('queue your saved history')) return 'Impossible de lancer la récupération de l\'historique, tu peux passer.';
+    return first;
+  }
+
+  String? _bridgeError(Map<String, dynamic> s) => bridgeErrorText(s['step_id']?.toString(), (s['instructions'] as String?) ?? '');
+
   /// Des explications simples, en français, pour les étapes connues.
   String? _help(Map<String, dynamic> s) {
     final d = s['display_and_wait'] as Map?;
@@ -626,7 +768,14 @@ class _ConnectFlowPageState extends State<ConnectFlowPage> {
     }
     if (b.id == 'bluesky' && s['type'] == 'user_input') {
       return 'Ton identifiant Bluesky (ex. louis.bsky.social) et ton mot de passe.';
-    }    if (s['type'] == 'cookies') {
+    }
+    if (s['step_id'] == 'fi.mau.meta.history_restore') {
+      return 'Récupérer tes anciens messages chiffrés Messenger ? Il faudra ton code de stockage sécurisé à 6 chiffres.';
+    }
+    if (s['step_id'] == 'fi.mau.meta.history_pin') {
+      return 'Tape le code à 6 chiffres de ton stockage sécurisé Messenger (celui que Messenger te demande sur un nouvel appareil).';
+    }
+    if (s['type'] == 'cookies') {
       return 'Une page ${b.label} va s\'ouvrir : connecte-toi normalement. L\'appli récupère la connexion toute seule.';
     }
     return null;

@@ -280,6 +280,28 @@ class MatrixApi {
         .toList();
   }
 
+  /// Crée directement le compte d'une personne (administrateur seulement), jamais administrateur.
+  /// Refuse si l'identifiant existe déjà (un compte existant n'est jamais modifié ici).
+  Future<String> createUser(String localpart, String password, {String? displayName}) async {
+    final domain = userId!.split(':').skip(1).join(':');
+    final id = '@$localpart:$domain';
+    var exists = true;
+    try {
+      await _request('GET', '/_synapse/admin/v2/users/${_enc(id)}');
+    } on MatrixException catch (e) {
+      if (e.status == 404) exists = false;
+      if (e.status != 404) rethrow;
+    }
+    if (exists) throw MatrixException(409, 'M_USER_IN_USE', 'Identifiant déjà pris');
+    await _request('PUT', '/_synapse/admin/v2/users/${_enc(id)}', body: {
+      'password': password,
+      'admin': false,
+      'deactivated': false,
+      if (displayName != null && displayName.trim().isNotEmpty) 'displayname': displayName.trim(),
+    });
+    return id;
+  }
+
   Future<void> resetPassword(String user, String newPassword) async {
     await _request('POST', '/_synapse/admin/v1/reset_password/${_enc(user)}',
         body: {'new_password': newPassword, 'logout_devices': false});
@@ -304,7 +326,7 @@ class MatrixApi {
       'room': {
         'timeline': {'limit': since == null ? 20 : 50},
         'state': {'lazy_load_members': true},
-        'ephemeral': {'types': ['m.receipt']}, // accusés de lecture (« Vu »)
+        'ephemeral': {'types': ['m.receipt', 'm.typing']}, // accusés de lecture (« Lu ») et « écrit… »
       },
       'presence': {'not_types': ['*']},
     });
@@ -359,6 +381,16 @@ class MatrixApi {
     await _request('PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/state/m.room.name', body: {'name': name});
   }
 
+  /// « En train d'écrire » (les passerelles le relaient à WhatsApp, Signal, Messenger…).
+  Future<void> setTyping(String roomId, bool typing, {int timeoutMs = 8000}) async {
+    await _request('PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/typing/${_enc(userId ?? '')}',
+        body: {'typing': typing, if (typing) 'timeout': timeoutMs});
+  }
+
+  /// Un évènement précis (contenu d'origine d'un message, pour le transférer tel quel).
+  Future<Map<String, dynamic>> getEvent(String roomId, String eventId) =>
+      _request('GET', '/_matrix/client/v3/rooms/${_enc(roomId)}/event/${_enc(eventId)}');
+
   Future<String> sendEvent(String roomId, String type, Map<String, dynamic> content, {String? txnId}) async {
     final res = await _request(
         'PUT', '/_matrix/client/v3/rooms/${_enc(roomId)}/send/${_enc(type)}/${txnId ?? MatrixApi.txnId()}',
@@ -385,6 +417,22 @@ class MatrixApi {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Accusé de lecture privé (non transmis aux réseaux) : remet le compteur de la conversation à zéro
+  /// sans prévenir l'autre personne. Sert pour une réaction, qui ne doit pas laisser la conversation en non lu.
+  Future<bool> sendPrivateReceipt(String roomId, String eventId) async {
+    try {
+      await _request('POST', '/_matrix/client/v3/rooms/${_enc(roomId)}/receipt/m.read.private/${_enc(eventId)}', body: {});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Accepte une invitation (salon créé par une passerelle, un proche…).
+  Future<void> joinRoom(String roomId) async {
+    await _request('POST', '/_matrix/client/v3/join/${_enc(roomId)}', body: {});
   }
 
   Future<void> leaveAndForget(String roomId) async {
@@ -457,16 +505,72 @@ class MatrixApi {
     final res = await _http
         .post(_uri('/_matrix/media/v3/upload', {'filename': filename}),
             headers: {...authHeaders, 'Content-Type': contentType}, body: bytes)
-        .timeout(const Duration(minutes: 3));
+        .timeout(Duration(seconds: max(180, bytes.length ~/ (50 * 1024))));
     return _decode(res)['content_uri'] as String;
+  }
+
+  /// Envoi d'un gros fichier (vidéo, photo d'origine…) sans le charger en mémoire : lu morceau par morceau,
+  /// avec l'avancement. Pas de limite de taille côté appli ; le délai grandit avec la taille.
+  Future<String> uploadStream(Stream<List<int>> data, int length, String contentType, String filename,
+      {void Function(double)? onProgress}) async {
+    var sent = 0;
+    var last = -1;
+    // Le fichier est lu au rythme où il part sur le réseau (contre-pression) : jamais en entier en mémoire,
+    // et l'avancement suit le vrai envoi. (Avant : tout le fichier était lu d'un coup dans un tampon →
+    // mémoire saturée pour une grosse vidéo, et 100 % affiché tout de suite.)
+    final body = data.map((chunk) {
+      sent += chunk.length;
+      final pct = length == 0 ? 100 : (sent * 100 ~/ length);
+      if (pct != last) {
+        last = pct;
+        onProgress?.call(pct / 100);
+      }
+      return chunk;
+    });
+    final req = _UploadRequest('POST', _uri('/_matrix/media/v3/upload', {'filename': filename}), body);
+    req.headers.addAll({...authHeaders, 'Content-Type': contentType});
+    req.contentLength = length;
+    // au moins 3 min, et de quoi passer à 50 Ko/s (connexion mobile faible)
+    final timeout = Duration(seconds: max(180, length ~/ (50 * 1024)));
+    final streamed = await _http.send(req).timeout(timeout);
+    final res = await http.Response.fromStream(streamed).timeout(timeout);
+    return _decode(res)['content_uri'] as String;
+  }
+
+  /// Taille maximale d'un envoi acceptée par le serveur (null = inconnue).
+  Future<int?> maxUploadSize() async {
+    try {
+      final r = await _request('GET', '/_matrix/client/v1/media/config');
+      return (r['m.upload.size'] as num?)?.toInt();
+    } catch (_) {
+      try {
+        final r = await _request('GET', '/_matrix/media/v3/config');
+        return (r['m.upload.size'] as num?)?.toInt();
+      } catch (_) {
+        return null;
+      }
+    }
   }
 
   Future<Uint8List> download(String mxc) async {
     final url = mediaUrl(mxc);
     if (url == null) throw MatrixException(400, 'M_INVALID', 'Média invalide');
-    final res = await _http.get(Uri.parse(url), headers: authHeaders).timeout(const Duration(minutes: 2));
+    final res = await _http.get(Uri.parse(url), headers: authHeaders).timeout(const Duration(minutes: 30));
     if (res.statusCode >= 400) throw MatrixException(res.statusCode, '', 'Téléchargement impossible');
     return res.bodyBytes;
+  }
+
+  /// Téléchargement en flux (gros fichiers : vidéo…) : jamais tout en mémoire. Taille annoncée si connue.
+  Future<(Stream<List<int>>, int?)> downloadStream(String mxc) async {
+    final url = mediaUrl(mxc);
+    if (url == null) throw MatrixException(400, 'M_INVALID', 'Média invalide');
+    final req = http.Request('GET', Uri.parse(url))..headers.addAll(authHeaders);
+    final res = await _http.send(req).timeout(const Duration(minutes: 2));
+    if (res.statusCode >= 400) {
+      await res.stream.drain<void>();
+      throw MatrixException(res.statusCode, '', 'Téléchargement impossible');
+    }
+    return (res.stream, res.contentLength);
   }
 
   /// URL authentifiée pour un mxc:// (images, avatars). À charger avec [authHeaders].
@@ -505,5 +609,27 @@ class MatrixApi {
       'data': {'url': gatewayUrl, if (format != null) 'format': format},
       'append': false,
     });
+  }
+
+  /// Règle de notification du compte (ex. photos MMS annoncées par la passerelle SMS).
+  Future<void> setPushRule(String kind, String ruleId, Map<String, dynamic> rule, {String? before}) async {
+    await _request('PUT', '/_matrix/client/v3/pushrules/global/$kind/${Uri.encodeComponent(ruleId)}',
+        query: {if (before != null) 'before': before}, body: rule);
+  }
+
+  Future<void> deletePushRule(String kind, String ruleId) async {
+    await _request('DELETE', '/_matrix/client/v3/pushrules/global/$kind/${Uri.encodeComponent(ruleId)}');
+  }
+}
+
+/// Requête d'envoi dont le corps est un flux lu à la demande (contre-pression respectée).
+class _UploadRequest extends http.BaseRequest {
+  final Stream<List<int>> _body;
+  _UploadRequest(super.method, super.url, this._body);
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return http.ByteStream(_body);
   }
 }

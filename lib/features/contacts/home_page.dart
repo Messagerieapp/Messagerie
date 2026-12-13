@@ -1,3 +1,5 @@
+import '../chat/starred_page.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,6 +28,7 @@ import 'merge.dart';
 import 'tags.dart';
 import 'pub.dart';
 import '../chat/schedule.dart';
+import 'mute.dart';
 import 'trash_page.dart';
 
 /// Écran principal : la liste des conversations unifiées.
@@ -48,6 +51,10 @@ class _HomePageState extends State<HomePage> {
   bool _reorderChips = false;
   String? _tag; // « pro » (pro, et pro avec exception) ou « famille » : seulement ces conversations
   bool _favTab = false;
+  // filtre « Non lus » (cumulable avec une étiquette ou un réseau) ; une conversation ouverte
+  // depuis ce filtre y reste jusqu'à ce qu'on le quitte, pour ne pas sauter sous le doigt
+  bool _unreadOnly = false;
+  final Set<String> _keptUnread = {};
   final Set<String> _picked = {};
   bool _picking = false;
 
@@ -119,6 +126,14 @@ class _HomePageState extends State<HomePage> {
               onTap: () => Navigator.pop(ctx, 'remind'),
             ),
             ListTile(
+              leading: Icon(store.mutedUntil(c.key) != null ? Icons.notifications_rounded : Icons.notifications_off_outlined),
+              title: Text(store.mutedUntil(c.key) != null ? 'Réactiver les notifications' : 'Couper les notifications'),
+              subtitle: store.mutedUntil(c.key) != null
+                  ? Text(mutedLabel(store.mutedUntil(c.key)!))
+                  : const Text('1 heure, 8 heures, 1 semaine ou toujours'),
+              onTap: () => Navigator.pop(ctx, 'mute'),
+            ),
+            ListTile(
               leading: const Icon(Icons.label_outline),
               title: const Text('Étiquette'),
               subtitle: const Text('Pro, Perso, Famille ou personnalisée'),
@@ -142,6 +157,7 @@ class _HomePageState extends State<HomePage> {
     );
     if (v == 'unread') await store.setMarkedUnread(c, !unread);
     if (v == 'pin') await store.togglePin(c.key);
+    if (v == 'mute' && mounted) await muteMenu(context, c);
     if (v == 'remind' && mounted) {
       if (store.reminderOf(c.key) != null) {
         await store.setReminder(c.key, null);
@@ -163,7 +179,7 @@ class _HomePageState extends State<HomePage> {
       if (t != null) await store.setTags(c.key, t);
     }
     if (v == 'pick' && mounted) {
-      setState(() {
+      if (mounted) setState(() {
         _picking = true;
         _picked.add(c.key);
       });
@@ -171,8 +187,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _open(String key) {
+    if (_unreadOnly) _keptUnread.add(key);
     if (_wide) {
-      setState(() => _selected = key);
+      if (mounted) setState(() => _selected = key);
     } else {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationPage(contactKey: key)));
     }
@@ -212,7 +229,7 @@ class _HomePageState extends State<HomePage> {
       'script' => r.script,
       _ => r.weird,
     };
-    setState(() => _picked.addAll(items.map((i) => i.contact.key)));
+    if (mounted) setState(() => _picked.addAll(items.map((i) => i.contact.key)));
     if (items.isEmpty) toast(context, 'Aucune conversation dans cette catégorie');
   }
 
@@ -231,6 +248,24 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    // touche retour du téléphone : d'abord effacer la recherche en cours (au lieu de quitter l'appli)
+    return ListenableBuilder(
+      listenable: _sc,
+      builder: (context, child) => PopScope(
+        canPop: _sc.text.isEmpty && _query.isEmpty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _sc.clear();
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => _query = '');
+        },
+        child: child!,
+      ),
+      child: _content(context),
+    );
+  }
+
+  Widget _content(BuildContext context) {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
@@ -380,6 +415,8 @@ class _HomePageState extends State<HomePage> {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PubSuggestionsPage()));
               case 'guide':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuidePage()));
+              case 'stars':
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredPage()));
               case 'trash':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrashPage(onOpen: _open)));
               case 'settings':
@@ -396,6 +433,14 @@ class _HomePageState extends State<HomePage> {
                   title: Text('E-mails'),
                 ),
               ),
+            PopupMenuItem(
+              value: 'stars',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.star_outline_rounded),
+                title: Text(store.data.starred.isEmpty ? 'Messages importants' : 'Messages importants (${store.data.starred.length})'),
+              ),
+            ),
             const PopupMenuItem(
               value: 'merge',
               child: ListTile(
@@ -453,6 +498,7 @@ class _HomePageState extends State<HomePage> {
     if (favMode == 'tab' && _favTab) contacts = store.favorites;
     if (_filter != null) contacts = contacts.where((c) => store.networksOf(c).contains(_filter)).toList();
     if (_tag != null) contacts = contacts.where((c) => store.hasTag(c, _tag!)).toList();
+    if (_unreadOnly) contacts = contacts.where((c) => c.isUnread || _keptUnread.contains(c.key)).toList();
     // « Tout » sans recherche : sans les étiquettes « Masquer dans Tout » (ex. Pub)
     if (_tag == null && _query.isEmpty && !(favMode == 'tab' && _favTab)) {
       contacts = contacts.where((c) => !store.hiddenInAll(c)).toList();
@@ -462,7 +508,7 @@ class _HomePageState extends State<HomePage> {
       contacts = contacts.where((c) => AppStore.normalize(c.name).contains(q)).toList();
     }
     if (_query.isEmpty) contacts = store.pinnedFirst(contacts);
-    final showExtras = !_picking && _query.isEmpty && _filter == null && _tag == null;
+    final showExtras = !_picking && _query.isEmpty && _filter == null && _tag == null && !_unreadOnly;
     final favs = favMode == 'bubbles' && showExtras ? store.favorites : const <Contact>[];
     final suggestion = showExtras ? store.suggestions.firstOrNull : null;
 
@@ -569,16 +615,32 @@ class _HomePageState extends State<HomePage> {
                         ] else
                           _chip(
                             label: 'Tout',
-                            selected: _filter == null && _tag == null,
+                            count: store.unreadForChip(tag: 'all'),
+                            selected: _filter == null && _tag == null && !_unreadOnly,
                             onTap: () => setState(() {
                               _filter = null;
                               _tag = null;
+                              _unreadOnly = false;
+                              _keptUnread.clear();
                             }),
                           ),
-                      ] else
+                      ] else if (id == 'unread')
+                        // « Non lus » : seulement les conversations à lire (cumulable avec une étiquette ou un réseau)
+                        _chip(
+                          label: 'Non lus',
+                          icon: Icons.mark_chat_unread_rounded,
+                          count: store.unreadForChip(tag: 'all'),
+                          selected: _unreadOnly,
+                          onTap: () => setState(() {
+                            _unreadOnly = !_unreadOnly;
+                            _keptUnread.clear();
+                          }),
+                        )
+                      else
                         _chip(
                           label: tagName(id),
                           icon: tagIcon(id),
+                          count: store.unreadForChip(tag: id),
                           selected: _tag == id,
                           onTap: () => setState(() => _tag = _tag == id ? null : id),
                         ),
@@ -586,6 +648,7 @@ class _HomePageState extends State<HomePage> {
                     _chip(
                       label: n.label,
                       dot: n.color,
+                      count: store.unreadForChip(network: n),
                       selected: _filter == n,
                       onTap: () => setState(() => _filter = _filter == n ? null : n),
                     ),
@@ -618,14 +681,27 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
             )
-          : CustomScrollView(
+          // tirer vers le bas en haut de la liste : actualiser les conversations
+          : RefreshIndicator(
+              onRefresh: () async {
+                await store.refresh();
+                unawaited(BridgeHealth.check(force: true));
+              },
+              child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverList(delegate: SliverChildListDelegate(header)),
                 if (contacts.isEmpty && _query.trim().isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: Center(
-                      child: _favTab
+                      child: _unreadOnly
+                          ? const Column(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.check_circle_outline_rounded, size: 48, color: Colors.green),
+                              SizedBox(height: 8),
+                              Text('Tout est lu', textAlign: TextAlign.center),
+                            ])
+                          : _favTab
                           ? const Text(
                               'Pas encore de favoris.\nOuvre une conversation puis touche ☆.',
                               textAlign: TextAlign.center,
@@ -676,7 +752,7 @@ class _HomePageState extends State<HomePage> {
                 if (_query.trim().length >= 2 && !_picking)
                   SliverToBoxAdapter(child: SettingsSearchResults(query: _query)),
               ],
-            ),
+            )),
     );
   }
 
@@ -686,7 +762,9 @@ class _HomePageState extends State<HomePage> {
     required VoidCallback onTap,
     Color? dot,
     IconData? icon,
+    int count = 0,
   }) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.all(4),
       child: GestureDetector(
@@ -699,7 +777,21 @@ class _HomePageState extends State<HomePage> {
               ? Icon(icon, size: 18, color: Colors.amber)
               : null,
           showCheckmark: false,
-          label: Text(label),
+          // nombre de messages non lus de la puce, en pastille
+          label: count <= 0
+              ? Text(label)
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(label),
+                  const SizedBox(width: 6),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 18),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(9)),
+                    child: Text(count > 99 ? '99+' : '$count',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: scheme.onPrimary, fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
           selected: selected,
           onSelected: (_) => onTap(),
         ),
@@ -896,6 +988,11 @@ class ContactTile extends StatelessWidget {
               padding: const EdgeInsets.only(left: 4),
               child: Icon(Icons.push_pin, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
+          if (store.mutedUntil(contact.key) != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Icon(Icons.notifications_off_rounded, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
           if (store.reminderOf(contact.key) != null)
             Padding(
               padding: const EdgeInsets.only(left: 4),
@@ -917,7 +1014,17 @@ class ContactTile extends StatelessWidget {
             ),
         ],
       ),
-      subtitle: draft.isNotEmpty
+      subtitle: store.typingIn(contact).isNotEmpty
+          // « écrit… » en direct dans la liste, comme WhatsApp
+          ? Text(
+              store.typingIn(contact).length == 1 && !contact.rooms.any(store.isGroup)
+                  ? 'écrit…'
+                  : '${store.typingIn(contact).map((n) => n.split(' ').first).join(', ')} écrit…',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Theme.of(context).colorScheme.primary, fontStyle: FontStyle.italic),
+            )
+          : draft.isNotEmpty
           ? Text.rich(
               TextSpan(children: [
                 const TextSpan(text: 'Brouillon : ', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600)),

@@ -1,0 +1,45 @@
+name: Vérifier la compilation Android (branche de travail)
+
+# Compile l'APK sur les branches de travail claude/… pour vérifier le code Android (Kotlin, manifeste)
+# AVANT de publier. Ne publie rien, ne déploie rien, n'utilise aucune clé ni aucun secret.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['android/**', 'lib/**', 'pubspec.yaml', '.github/workflows/verif.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verif-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Libérer de l'espace disque
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          sudo swapoff -a || true
+          sudo fallocate -l 8G /mnt/swapfile && sudo chmod 600 /mnt/swapfile && sudo mkswap /mnt/swapfile && sudo swapon /mnt/swapfile || true
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - name: Compatibilité Android récent (module de connexion web)
+        run: |
+          for f in ${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/flutter_inappwebview_android-*/android/build.gradle; do
+            sed -i "s/proguard-android.txt/proguard-android-optimize.txt/g; s/lintOptions {/lint {/g" "$f"
+          done
+      # sans clé : signé avec la clé de test, seulement pour vérifier que tout compile
+      - run: flutter build apk --release

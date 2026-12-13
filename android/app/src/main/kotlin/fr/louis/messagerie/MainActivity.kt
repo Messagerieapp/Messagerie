@@ -1,9 +1,15 @@
 package fr.louis.messagerie
 
 import android.app.AppOpsManager
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.util.Rational
+import androidx.annotation.RequiresApi
 import android.content.ComponentName
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.content.Intent
 import android.provider.Settings
@@ -11,26 +17,191 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+open class MainActivity : FlutterActivity() {
     companion object {
         /** Appli à l'écran : le push n'a rien à faire, l'appli est connectée en direct. */
         @Volatile var visible = false
     }
 
+    /** Contenu partagé depuis une autre appli, ou contact d'un raccourci, en attente que l'appli le prenne. */
+    private var pending: Intent? = null
+    private var shareChannel: MethodChannel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) keep(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (keep(intent)) shareChannel?.invokeMethod("shared", null)
+    }
+
+    private fun keep(i: Intent?): Boolean {
+        if (i == null) return false
+        if (Share.isShare(i) || (i.getStringExtra(Share.OPEN) != null && (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0)) {
+            pending = i
+            return true
+        }
+        return false
+    }
+
+    /** Vrai dans la mini-fenêtre (bulle) : ce n'est pas l'appli principale à l'écran. */
+    protected open val inBubble = false
+    protected var bubbleChannel: MethodChannel? = null
+
     override fun onStart() {
         super.onStart()
+        if (inBubble) return
         visible = true
         AutoUpdate.onAppShown()
     }
 
     override fun onStop() {
+        if (inBubble) return super.onStop()
         visible = false
         super.onStop()
         AutoUpdate.onAppHidden(this)
     }
 
+    // ── Mini-fenêtre gardée quand on quitte l'appli (touche Accueil, autre appli) : mode « image dans
+    // l'image » d'Android. Aucune autorisation à donner ; la fenêtre se déplace et s'agrandit d'elle-même.
+    private var floatOn = false
+    private var floatRatio = Rational(4, 3)
+    private var pipAsked = false
+    private var pipChannel: MethodChannel? = null
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipParams(): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder().setAspectRatio(floatRatio)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setAutoEnterEnabled(floatOn).setSeamlessResizeEnabled(true)
+        return b.build()
+    }
+
+    private fun pipSupported(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    /** « Image dans l'image » autorisé pour Messagerie (l'utilisateur peut l'avoir coupé dans les réglages). */
+    private fun pipAllowed(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
+            val ops = getSystemService(APP_OPS_SERVICE) as AppOpsManager
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, Process.myUid(), packageName)
+            else ops.checkOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, Process.myUid(), packageName)
+            mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT
+        } catch (_: Throwable) { true }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 12+ entre seul (setAutoEnterEnabled) ; avant, on le demande ici
+        if (floatOn && pipSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            pipAsked = try { enterPictureInPictureMode(pipParams()) } catch (_: Throwable) { false }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (!isInPictureInPictureMode) pipAsked = false
+        // fermée par la croix : activité déjà arrêtée (CREATED) ; agrandie : STARTED
+        val closed = !isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        pipChannel?.invokeMethod("pip", mapOf("on" to isInPictureInPictureMode, "closed" to closed))
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pipChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/pip").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "set" -> {
+                        floatOn = call.argument<Boolean>("on") == true
+                        val w = call.argument<Int>("w") ?: 4
+                        val h = call.argument<Int>("h") ?: 3
+                        // Android refuse un rapport plus étiré que 2,39:1
+                        val r = (w.toDouble() / h.coerceAtLeast(1)).coerceIn(1 / 2.3, 2.3)
+                        floatRatio = Rational((r * 1000).toInt(), 1000)
+                        if (pipSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try { setPictureInPictureParams(pipParams()) } catch (_: Throwable) {}
+                        }
+                        result.success(mapOf("supported" to pipSupported(), "allowed" to (pipSupported() && pipAllowed())))
+                    }
+                    // réglage « Image dans l'image » de Messagerie (s'il a été coupé)
+                    "settings" -> {
+                        try {
+                            startActivity(Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS", Uri.parse("package:$packageName")))
+                        } catch (_: Exception) {
+                            try {
+                                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                            } catch (_: Exception) {}
+                        }
+                        result.success(true)
+                    }
+                    // la fenêtre « image dans l'image » est-elle là (ou en train d'arriver) ?
+                    "active" -> result.success(
+                        pipAsked || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) ||
+                            (floatOn && pipSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S))
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        // conversation en mini-fenêtre par-dessus toutes les applis (bulles d'Android)
+        bubbleChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/bulle").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "state" -> result.success(Bubble.state(this, call.argument<String>("key")))
+                    "show" -> {
+                        val key = call.argument<String>("key")
+                        if (key == null) result.success("erreur")
+                        else result.success(Bubble.show(this, key, call.argument<String>("name") ?: "", call.argument<ByteArray>("icon")))
+                    }
+                    "hide" -> { call.argument<String>("key")?.let { Bubble.hide(this, it) }; result.success(true) }
+                    "settings" -> { Bubble.openSettings(this, call.argument<Boolean>("notifs") == true); result.success(true) }
+                    // dans la bulle : quelle conversation, et « ouvrir dans l'appli »
+                    "key" -> result.success(intent?.getStringExtra(Bubble.KEY))
+                    "expand" -> {
+                        val key = intent?.getStringExtra(Bubble.KEY)
+                        try {
+                            startActivity(Intent(this, MainActivity::class.java)
+                                .setAction(Intent.ACTION_VIEW)
+                                .putExtra(Share.OPEN, key)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Throwable) {}
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/share").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "take" -> {
+                        val i = pending
+                        pending = null
+                        if (i == null) result.success(null)
+                        else if (!Share.isShare(i)) result.success(mapOf("open" to i.getStringExtra(Share.OPEN)))
+                        else {
+                            val app = applicationContext
+                            Thread {
+                                val out = try { Share.read(app, i) } catch (_: Throwable) { null }
+                                runOnUiThread { result.success(out) }
+                            }.start()
+                        }
+                    }
+                    "shortcuts" -> {
+                        val people = call.argument<List<Map<String, Any?>>>("people") ?: emptyList()
+                        val app = applicationContext
+                        Thread { Share.publish(app, people) }.start()
+                        result.success(true)
+                    }
+                    "done" -> { moveTaskToBack(true); result.success(true) }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/snap").setMethodCallHandler { call, result ->
             when (call.method) {
                 "enabled" -> {
@@ -100,6 +271,47 @@ class MainActivity : FlutterActivity() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     result.success(true)
                 }
+                // « Ouvrir l'emplacement » : l'appli Fichiers (Téléchargements), sinon le gestionnaire de fichiers
+                "openFolder" -> {
+                    val ok = try {
+                        startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+                    } catch (_: Exception) {
+                        val i = packageManager.getLaunchIntentForPackage("com.google.android.documentsui")
+                            ?: packageManager.getLaunchIntentForPackage("com.android.documentsui")
+                        if (i != null) { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } else false
+                    }
+                    result.success(ok)
+                }
+                // « Ouvrir avec… » : Word, Excel, lecteur vidéo, archives… (copie dans le cache, lecture seule)
+                "openFile" -> {
+                    try {
+                        val f = java.io.File(call.argument<String>("path") ?: "")
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fichiers", f)
+                        val view = Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, call.argument<String>("mime") ?: "*/*")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(Intent.createChooser(view, "Ouvrir avec").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("openFile", e.message, null)
+                    }
+                }
+                // PDF (ou autre fichier) vers une autre appli : copie dans le cache, lien temporaire en lecture
+                "shareFile" -> {
+                    try {
+                        val f = java.io.File(call.argument<String>("path") ?: "")
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fichiers", f)
+                        val send = Intent(Intent.ACTION_SEND)
+                            .setType(call.argument<String>("mime") ?: "application/octet-stream")
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("shareFile", e.message, null)
+                    }
+                }
+                "position" -> Position.get(this, result)
                 "drain" -> result.success(SnapListener.drain(this))
                 "reply" -> {
                     val conv = call.argument<String>("conversation") ?: ""
@@ -247,6 +459,14 @@ class MainActivity : FlutterActivity() {
                 "watchQuiet" -> { Watch.keepServiceOnPhone(this); result.success(true) }
                 "okClaudeSaver" -> { WakeWordService.setSaver(this, call.argument<Boolean>("on") == true); result.success(true) }
                 "okClaudePause" -> { WakeWordService.pause(call.argument<Boolean>("pause") ?: false); result.success(true) }
+                // vocal en cours d'enregistrement : l'écran ne se met pas en veille (sinon le micro est coupé)
+                "keepScreenOn" -> {
+                    try {
+                        if (call.argument<Boolean>("on") == true) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } catch (_: Exception) {}
+                    result.success(true)
+                }
                 "openOverlay" -> {
                     try {
                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -257,6 +477,13 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == Position.REQUEST) {
+            Position.onPermission(this, grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
         }
     }
 

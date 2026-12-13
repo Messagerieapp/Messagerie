@@ -86,6 +86,13 @@ class Msg {
   /// Dimensions de la photo (info.w / info.h), pour réserver la place.
   int? width;
   int? height;
+  /// Vidéo : miniature (mxc) et légende envoyées par le réseau.
+  String? thumb;
+  String? caption;
+  /// Aperçu de lien fourni par la passerelle (com.beeper.linkpreviews) : url, title, image, site.
+  Map<String, String>? preview;
+  /// Envoi en cours d'un gros fichier : avancement de 0 à 1 (null = inconnu).
+  double? progress;
 
   Msg({
     required this.eventId,
@@ -109,6 +116,9 @@ class Msg {
     this.relayPending = false,
     this.width,
     this.height,
+    this.thumb,
+    this.caption,
+    this.preview,
   });
 
   bool get isImage => msgtype == 'm.image';
@@ -130,6 +140,9 @@ class Msg {
         if (deleted) 'del': 1,
         if (edited) 'ed': 1,
         if (relayPending) 'rp': 1,
+        if (thumb != null) 'th': thumb,
+        if (caption != null) 'ca': caption,
+        if (preview != null) 'pv': preview,
       };
 
   static Msg fromJson(Map<String, dynamic> j) => Msg(
@@ -148,6 +161,9 @@ class Msg {
         deleted: j['del'] == 1,
         edited: j['ed'] == 1,
         relayPending: j['rp'] == 1,
+        thumb: j['th'],
+        caption: j['ca'],
+        preview: j['pv'] is Map ? Map<String, String>.from((j['pv'] as Map).map((k, v) => MapEntry('$k', '$v'))) : null,
       );
 }
 
@@ -178,7 +194,15 @@ class RoomInfo {
   /// heure du dernier message que j'ai lu (ici ou sur le réseau d'origine) : rien avant ne notifie
   int myReadMsgTs = 0;
   int othersReadAt = 0;
+  /// Lu par chaque personne (groupes) : identifiant -> [heure du dernier message lu, heure de lecture]
+  final Map<String, List<int>> readBy = {};
+  /// Qui écrit en ce moment (pas gardé sur le téléphone) et depuis quand on le sait
+  List<String> typing = const [];
+  int typingAt = 0;
   bool markedUnread = false; // « marquer comme non lu » (m.marked_unread, partagé entre appareils)
+  /// Dernier évènement reçu dans la conversation, de n'importe quel type (réaction, modification,
+  /// vote, avis…). Le serveur compte les non lus jusqu'à lui : « lu » doit aller jusque-là.
+  String? lastEventId;
   List<Msg> timeline = [];
   String? prevBatch;
   bool hasMoreHistory = true;
@@ -195,9 +219,26 @@ class RoomInfo {
   Map<String, Map<String, String>> reactionsFor(String eventId) {
     final out = <String, Map<String, String>>{};
     reactions.forEach((rid, r) {
-      if (r.targetId == eventId) (out[r.key] ??= {})[r.sender] = rid;
+      if (r.targetId == eventId && !r.key.startsWith('poll:')) (out[r.key] ??= {})[r.sender] = rid;
     });
     return out;
+  }
+
+  /// Votes d'un sondage : réponse -> personnes qui l'ont cochée (gardés avec les réactions, clé « poll:<réponse> »).
+  Map<String, Set<String>> pollVotes(String pollId) {
+    final out = <String, Set<String>>{};
+    reactions.forEach((_, r) {
+      if (r.targetId == pollId && r.key.startsWith('poll:')) (out[r.key.substring(5)] ??= {}).add(r.sender);
+    });
+    return out;
+  }
+
+  /// Une personne revote : son vote précédent est remplacé (liste vide = vote retiré).
+  void setPollVote(String pollId, String sender, List<String> answers, String eventId) {
+    reactions.removeWhere((_, r) => r.targetId == pollId && r.sender == sender && r.key.startsWith('poll:'));
+    for (var i = 0; i < answers.length; i++) {
+      reactions['$eventId#$i'] = Reaction(pollId, 'poll:${answers[i]}', sender);
+    }
   }
 
   Msg? findMsg(String eventId) {
@@ -207,7 +248,12 @@ class RoomInfo {
     return null;
   }
 
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toJson() {
+    final kept = timeline.where((m) => !m.pending && !m.failed).toList();
+    // copie raccourcie : le repère d'historique ne vaut plus (il pointe avant les messages retirés) ;
+    // sans repère, l'historique se recharge depuis le dernier message, sans trou
+    final cropped = kept.length > 60;
+    return {
         'id': id,
         if (explicitName != null) 'n': explicitName,
         if (canonicalAlias != null) 'a': canonicalAlias,
@@ -218,13 +264,21 @@ class RoomInfo {
         'ma': memberAvatars,
         'km': knownMembers.toList(),
         if (bridgeProtocol != null) 'bp': bridgeProtocol,
+        if (bridgeChannel != null) 'bc': bridgeChannel,
+        if (bridgeChannelName != null) 'bn': bridgeChannelName,
         'u': unread,
-        if (prevBatch != null) 'pb': prevBatch,
-        'tl': timeline.where((m) => !m.pending && !m.failed).toList().reversed.take(60).toList().reversed
-            .map((m) => m.toJson())
-            .toList(),
+        if (markedUnread) 'mu': 1,
+        if (myReadMsgTs > 0) 'mr': myReadMsgTs,
+        if (lastEventId != null) 'le': lastEventId,
+        if (othersReadMsgTs > 0) 'or': othersReadMsgTs,
+        if (othersReadAt > 0) 'oa': othersReadAt,
+        if (readBy.isNotEmpty) 'rb': readBy,
+        if (prevBatch != null && !cropped) 'pb': prevBatch,
+        if (!hasMoreHistory && !cropped) 'nm': 1,
+        'tl': kept.reversed.take(60).toList().reversed.map((m) => m.toJson()).toList(),
         're': {for (final e in reactions.entries) e.key: [e.value.targetId, e.value.key, e.value.sender]},
       };
+  }
 
   static RoomInfo fromJson(Map<String, dynamic> j) {
     final r = RoomInfo(j['id'])
@@ -235,7 +289,18 @@ class RoomInfo {
       ..joinedCount = j['j'] ?? 0
       ..bridgeProtocol = j['bp']
       ..unread = j['u'] ?? 0
+      ..bridgeChannel = j['bc']
+      ..bridgeChannelName = j['bn']
+      ..markedUnread = j['mu'] == 1
+      ..myReadMsgTs = j['mr'] ?? 0
+      ..lastEventId = j['le'] is String ? j['le'] as String : null
+      ..othersReadMsgTs = j['or'] ?? 0
+      ..othersReadAt = j['oa'] ?? 0
+      ..hasMoreHistory = j['nm'] != 1
       ..prevBatch = j['pb'];
+    (j['rb'] as Map? ?? const {}).forEach((k, v) {
+      if (k is String && v is List && v.length == 2 && v[0] is int && v[1] is int) r.readBy[k] = [v[0] as int, v[1] as int];
+    });
     r.displayNames.addAll(Map<String, String>.from(j['dn'] ?? const {}));
     r.memberAvatars.addAll(Map<String, String>.from(j['ma'] ?? const {}));
     r.knownMembers.addAll(List<String>.from(j['km'] ?? const []));

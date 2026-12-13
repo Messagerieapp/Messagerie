@@ -6,8 +6,124 @@ Exemples : « Correction d'un bug d'affichage », « Nouveau réseau pris en cha
 Sans section pour la version, les titres des commits servent de liste (moins lisibles).
 
 
+
+
+
+
+
+## 2.9.90
+- Version web réparée (elle n'avait pas pu être construite avec la 2.9.89) : vignettes des vidéos, photos et « Médias » aussi sur le web.
+## 2.9.89
+- Vidéos : on voit enfin leur image au lieu d'un fond noir, pour les vidéos reçues comme envoyées.
+- Sur PC, dans une pile de photos : flèches ← → à l'écran et au clavier, ou glisser à la souris. Molette = zoom.
+- Nouveau : ⋮ en haut d'une conversation → « Médias » : toutes les photos, vidéos, documents et liens échangés.
+## 2.9.88
+- Nouveau : une conversation entière en mini-fenêtre par-dessus toutes les applis (bouton en haut de la conversation). On y lit, répond et réagit comme dans l'appli.
+- La première fois, Android demande d'autoriser les « bulles » : un seul appui, la mini-fenêtre s'ouvre ensuite toute seule.
+## 2.9.87
+- Appli plus légère au démarrage : l'ancien système de fenêtre « par-dessus les autres applis » (qui ne marchait pas) est retiré, la mini-fenêtre passe par « image dans l'image ».
+- Si « image dans l'image » est coupé dans les réglages du téléphone, un bouton dans la mini-fenêtre ouvre le bon réglage.
+## 2.9.86
+- Conversations qui restaient « non lues » (réaction, vote ou modification arrivés après le dernier message, surtout WhatsApp) : réparé, même quand tu lis sur WhatsApp.
+- Mini-fenêtre : elle reste à l'écran quand tu appuies sur Accueil (mode « image dans l'image » d'Android, sans autorisation à donner) ; boutons de la mini-fenêtre réparés.
+- Touche retour : efface d'abord la recherche de l'accueil. Appareil photo : plus d'écran noir au retour, vidéo gardée si un appel l'interrompt.
+## 2.9.85
+- Mini-fenêtre : les photos et vidéos aussi (appui long → « Garder en mini-fenêtre »), la vidéo se lit dedans.
+- Coin en bas à droite pour l'agrandir ou la rapetisser (double-toucher le coin = taille automatique).
+- Android : elle reste à l'écran quand tu passes dans une autre appli (autorisation « par-dessus les autres applis » demandée une fois) ; les coches de liste faites dehors sont envoyées.
+## 2.9.84
+- Épingler (appui long sur un message → Épingler en haut) : le message ou la liste reste en haut de la conversation, en entier, cochable ; au-delà d'un tiers d'écran : « Réduire » / « Tout afficher ».
+- Mini-fenêtre : appui long → « Garder en mini-fenêtre » ; le message ou la liste flotte par-dessus toute l'appli, se déplace du doigt, se réduit en pastille.
+- Messages importants ⭐ : tous retrouvés dans ⋮ → Messages importants (toucher = ouvrir la conversation dessus). Les très longs messages se réduisent aussi.
+## 2.9.83
+- Puces de l'accueil : en mode déplacement, glisse pour atteindre celles du bout, appui long pour en déplacer une ; « Non lus » se déplace comme les autres.
+- Mises à jour plus sûres : le fichier est vérifié entier avant l'installation, et retéléchargé tout seul en cas d'échec.
+## 2.9.82
+- Listes : tout le monde peut les modifier (bouton « Modifier » : ajouter, retirer, renommer, cocher) ; les coches partent chez tous, l'ancienne version se replie.
+- Le filtre « Non lus » est maintenant la première puce de l'accueil, avec le nombre de messages à lire.
+## 2.9.81
+- Appareil photo : choisis PHOTO ou VIDÉO comme sur ton téléphone ; les vidéos reçues se regardent dans l'appli ; photos et vidéos partent sans limite de taille, en qualité d'origine.
+- « + » → Liste : une liste à cocher (courses, à faire…) ; filtre « Non lus » sur l'accueil ; l'administrateur crée un compte directement (Réglages → Personnes et comptes).
+- Corrigés : vocaux coupés au milieu, nom « Marketplace » à la place d'un contact, contacts Pub (ou autre étiquette) qui restaient dans Perso, notification de réaction qui restait après l'avoir vue.
+## 2.9.80
+- Sondages : on vote en cochant une case, sans envoyer de message ; nombre de votes et barre pour chaque choix, recocher retire le vote.
+- Messenger, Instagram… (pas de vrais sondages) : le sondage se coche aussi dans Messagerie, les autres votent avec 1️⃣ 2️⃣….
+## 2.9.79
+- Sélectionne plusieurs messages (appui long → Sélectionner plusieurs) pour les copier, transférer, marquer importants ou supprimer d'un coup.
+- « + » → Position et « + » → Sondage ; les positions et sondages reçus se touchent (carte, vote).
+- PC : Ctrl+V envoie une capture d'écran ou des fichiers copiés, Échap ferme la sélection ou la recherche.
+## 2.9.78
+- Groupes : « Lu par » sous ton message et appui long → Lu par… (qui l'a lu, à quelle heure, qui pas encore) ; « écrit… » aussi dans la liste.
+- Nombre de messages non lus sur chaque étiquette et chaque réseau de l'accueil.
+- Tous les fichiers s'ouvrent : PDF, images et textes dans l'appli, le reste avec l'appli de ton choix ; « Enregistrer sous… » et « Ouvrir l'emplacement ».
+## 2.9.77
+- Contacts : toucher un contact ouvre « Écrire à… » (conversation existante, WhatsApp ou SMS), avec une attente visible et un message clair si ça échoue.
+## 2.9.76
+- Les PDF reçus s'ouvrent directement dans l'appli : défilement, zoom, numéro de page, partager ou enregistrer.
+## 2.9.75
+- Correction : une conversation dont tu as coupé les notifications restait cachée pendant les heures « Off travail ».
+## 2.9.74
+- Messages importants : appui long → Important (⭐), retrouvés dans la fiche → Photos, liens et fichiers → Importants.
+- Épingler un message en haut d'une conversation, et répondre en privé à quelqu'un d'un groupe.
+## 2.9.73
+- « écrit… » en haut de la conversation quand la personne tape, et elle voit aussi quand tu écris.
+- Modifier un message envoyé (appui long → Modifier), dans le délai permis par le réseau.
+## 2.9.72
+- Rechercher dans une conversation : loupe en haut, flèches pour passer d'un résultat à l'autre.
+- Fiche → « Photos, liens et fichiers » : tout ce que vous avez échangé, tous réseaux confondus.
+## 2.9.71
+- Transférer un message (texte, photo, vidéo, fichier) vers une ou plusieurs conversations : appui long → Transférer.
+- Couper les notifications d'une conversation 1 h, 8 h, 1 semaine ou toujours (appui long sur l'accueil, ou « Silence » sur la fiche).
+## 2.9.70
+- Partager vers Messagerie depuis n'importe quelle appli : photos, vidéos, fichiers, liens, à une ou plusieurs personnes.
+- Tes contacts récents apparaissent directement dans le menu « Partager » du téléphone.
+- Les légendes des photos et fichiers s'affichent, et les vidéos partent en vraies vidéos.
+## 2.9.69
+- Partager un contact : bouton « Partager » sur la fiche, ou « + » → Contact dans une conversation.
+## 2.9.68
+- Notifications : la photo du contact dans la bulle (l'initiale si pas de photo).
+## 2.9.67
+- Notifications : le bon nom et la photo du contact (comme dans l'appli), plus jamais d'identifiant bizarre.
+## 2.9.66
+- Réactions : « Marie a réagi 👍 à ton message » en notification (désactivable dans Réglages → Notifications).
+- E-mails en notification au choix : aucun, importants uniquement (⭐ sur un expéditeur) ou tous.
+## 2.9.65
+- Notifications pour tous les messages : autocollants, sondages, appels manqués et avis des réseaux compris.
+## 2.9.64
+- Les photos reçues par SMS (MMS) arrivent enfin en notification.
+## 2.9.63
+- Notifications : un SMS ou message n'est plus jamais silencieux, même si sa copie dans Messagerie arrive en retard.
+## 2.9.62
+- Photos : on passe de l'une à l'autre en glissant, sans attendre ; double-toucher pour zoomer.
+- Notifications plus fiables quand l'appli est fermée.
+## 2.9.61
+- Vidéos partagées affichées comme dans Messenger : grande vignette, source, bouton lecture, légende et bouton partager.
+## 2.9.60
+- Connexion Messenger : si ton code est refusé, l'appli te le dit en français avec le nombre d'essais restants.
+## 2.9.59
+- Connexion Messenger : tout en français, bouton « Passer » si tu n'as pas de code, et un message clair si un champ est vide.
+## 2.9.58
+- Réception plus fiable : une nouvelle conversation ouverte par un réseau apparaît toute seule, et un message bizarre ne bloque plus les autres.
+- Connexion Messenger : récupération de l'ancien historique. Favoris et réglages jamais perdus hors connexion.
+- PC et web : notifications quand l'appli est rangée ou l'onglet caché, mode sombre plus lisible, Entrée passe au champ suivant à la connexion.
+## 2.9.57
+- Accueil : tire la liste vers le bas pour actualiser tes conversations.
+## 2.9.56
+- PC : l'appli ne se ferme plus toute seule quelques secondes après son ouverture.
+## 2.9.55
+- Web : le clic droit sur un message n'ouvre plus le menu du navigateur par-dessus.
+- PC et web : un bouton « Réagir » apparaît au survol d'un message.
+- Le contrôle de la nuit cherche maintenant aussi les petits bugs d'usage et d'affichage.
+## 2.9.54
+- PC : fermer la fenêtre range Messagerie près de l'horloge (clic droit sur l'icône → Quitter). Elle quitte la barre des tâches.
+- PC et web : glisse une photo ou un fichier dans une conversation pour l'envoyer.
+## 2.9.53
+- Une réponse affiche maintenant qui répond, au-dessus du message cité.
+- « Demander à Claude » s'affiche tout de suite, sans roue qui tourne.
+
 ## 2.9.52
 - Fini l'avalanche de notifications quand tu reconnectes un réseau : seuls les vrais nouveaux messages non lus notifient, l'ancien historique arrive sans bruit.
+
 ## 2.9.51
 - TikTok arrive dans Messagerie : messages privés reçus, et réponse en un geste (Réglages → Mes réseaux)
 - Snapchat et TikTok : tu peux maintenant répondre depuis le PC, ton téléphone envoie le message

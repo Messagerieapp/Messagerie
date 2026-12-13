@@ -35,6 +35,12 @@ class AppSettings {
   bool localCopy;
   String mediaFolder; // 'downloads', 'ask', 'none'
 
+  /// Notifications : réactions (« Marie a réagi 👍 à ton message »), e-mails ('off', 'important', 'all'),
+  /// expéditeurs importants (adresses en minuscules).
+  bool notifyReactions;
+  String mailNotify;
+  List<String> importantSenders;
+
   AppSettings({
     this.favoritesMode = 'bubbles',
     this.homeMode = 'switch',
@@ -52,7 +58,11 @@ class AppSettings {
     List<int>? workDays,
     this.localCopy = true,
     this.mediaFolder = 'downloads',
-  })  : networkColors = networkColors ?? {},
+    this.notifyReactions = true,
+    this.mailNotify = 'off',
+    List<String>? importantSenders,
+  })  : importantSenders = importantSenders ?? [],
+        networkColors = networkColors ?? {},
         workDays = workDays ?? [1, 2, 3, 4, 5] {
     applyNetworkColors();
   }
@@ -93,6 +103,9 @@ class AppSettings {
       workDays: (j['workDays'] as List?)?.cast<int>(),
       localCopy: (j['localCopy'] as bool?) ?? true,
       mediaFolder: (j['mediaFolder'] as String?) ?? 'downloads',
+      notifyReactions: (j['notifyReactions'] as bool?) ?? true,
+      mailNotify: (j['mailNotify'] as String?) ?? 'off',
+      importantSenders: (j['importantSenders'] as List?)?.whereType<String>().toList(),
     );
   }
 
@@ -113,7 +126,12 @@ class AppSettings {
         'workDays': workDays,
         'localCopy': localCopy,
         'mediaFolder': mediaFolder,
+        'notifyReactions': notifyReactions,
+        'mailNotify': mailNotify,
+        'importantSenders': importantSenders,
       };
+
+  bool isImportantSender(String email) => importantSenders.contains(email.trim().toLowerCase());
 
   /// Est-on dans les horaires de travail à cet instant ?
   bool isWorkTime(DateTime t) => _isWork(workDays, workStart, workEnd, t);
@@ -195,8 +213,23 @@ class ContactsData {
   List<String> pinned;
   /// « Me le rappeler » : clé -> heure du rappel (ms)
   Map<String, int> reminders;
+  /// Conversations aux notifications coupées : clé -> jusqu'à quand (ms), 0 = toujours
+  Map<String, int> muted;
+  /// Messages importants (étoile) : identifiant -> {r: salon, t: heure, b: aperçu}
+  Map<String, Map<String, dynamic>> starred;
+  /// Message épinglé en haut d'une conversation : clé du contact -> identifiant du message
+  Map<String, String> pinnedMsg;
+  /// Copie du message épinglé (salon, texte, heure) : il reste affiché même s'il est loin dans l'historique
+  Map<String, Map<String, dynamic>> pinnedSnap;
+  /// Listes en message : identifiant du message -> numéros des lignes cochées (ici, sur tous mes appareils)
+  Map<String, List<int>> checks;
 
   ContactsData({
+    Map<String, int>? muted,
+    Map<String, Map<String, dynamic>>? starred,
+    Map<String, String>? pinnedMsg,
+    Map<String, Map<String, dynamic>>? pinnedSnap,
+    Map<String, List<int>>? checks,
     List<String>? pinned,
     Map<String, int>? reminders,
     Map<String, int>? senderColors,
@@ -226,6 +259,11 @@ class ContactsData {
         tagFlags = tagFlags ?? {},
         pinned = pinned ?? [],
         reminders = reminders ?? {},
+        muted = muted ?? {},
+        starred = starred ?? {},
+        pinnedMsg = pinnedMsg ?? {},
+        checks = checks ?? {},
+        pinnedSnap = pinnedSnap ?? {},
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
@@ -245,6 +283,26 @@ class ContactsData {
       reminders: {
         for (final e in Map<String, dynamic>.from(j['reminders'] ?? const {}).entries)
           if (e.value is num) e.key: (e.value as num).toInt()
+      },
+      muted: {
+        for (final e in Map<String, dynamic>.from(j['muted'] ?? const {}).entries)
+          if (e.value is num) e.key: (e.value as num).toInt()
+      },
+      starred: {
+        for (final e in Map<String, dynamic>.from(j['starred'] ?? const {}).entries)
+          if (e.value is Map) e.key: Map<String, dynamic>.from(e.value as Map)
+      },
+      pinnedMsg: {
+        for (final e in Map<String, dynamic>.from(j['pinnedMsg'] ?? const {}).entries)
+          if (e.value is String) e.key: e.value as String
+      },
+      pinnedSnap: {
+        for (final e in Map<String, dynamic>.from(j['pinnedSnap'] ?? const {}).entries)
+          if (e.value is Map) e.key: Map<String, dynamic>.from(e.value as Map)
+      },
+      checks: {
+        for (final e in Map<String, dynamic>.from(j['checks'] ?? const {}).entries)
+          if (e.value is List) e.key: [for (final x in e.value as List) if (x is num) x.toInt()]
       },
       trash: Map<String, int>.from(j['trash'] ?? const {}),
       dismissed: List<String>.from(j['dismissed'] ?? const []),
@@ -280,6 +338,11 @@ class ContactsData {
         'favorites': favorites,
         'pinned': pinned,
         'reminders': reminders,
+        'muted': muted,
+        'starred': starred,
+        'pinnedMsg': pinnedMsg,
+        'checks': checks,
+        'pinnedSnap': pinnedSnap,
         'trash': trash,
         'dismissed': dismissed,
         'blocked': blocked,

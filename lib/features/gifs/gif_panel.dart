@@ -180,7 +180,7 @@ class _GifPanelState extends State<GifPanel> {
                       selectedColor: widget.accent.withValues(alpha: 0.25),
                       onSelected: (_) {
                         _q.clear();
-                        setState(() => _mood = m);
+                        if (mounted) setState(() => _mood = m);
                         _load();
                       },
                     ),

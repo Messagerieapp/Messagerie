@@ -128,5 +128,41 @@ class MessagerieApp : android.app.Application() {
         super.onCreate()
         Push.ensure(this)
         try { AutoUpdate.schedule(this) } catch (_: Throwable) {}
+        try { MailJob.schedule(this) } catch (_: Throwable) {}
     }
+}
+
+/**
+ * E-mails (réglage « E-mails » des notifications) : toutes les 15 min environ, quand le réseau est là,
+ * l'appli se réveille sans écran le temps de regarder les nouveaux e-mails (même chemin que le push).
+ * Réglage sur « Aucune » : le réveil s'arrête aussitôt, sans rien faire.
+ */
+class MailJob : android.app.job.JobService() {
+    companion object {
+        private const val JOB = 4720
+        fun schedule(ctx: Context) {
+            val js = ctx.getSystemService(android.app.job.JobScheduler::class.java) ?: return
+            if (js.getPendingJob(JOB) != null) return
+            js.schedule(
+                android.app.job.JobInfo.Builder(JOB, android.content.ComponentName(ctx, MailJob::class.java))
+                    .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(15 * 60 * 1000L)
+                    .setPersisted(true)
+                    .build()
+            )
+        }
+    }
+
+    override fun onStartJob(params: android.app.job.JobParameters): Boolean {
+        val flutter = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+        val mode = flutter.getString("flutter.mailNotify", "off")
+        if (mode == "off" || flutter.getString("flutter.token", null) == null) return false
+        Thread {
+            try { PushWake.run(this) } catch (_: Throwable) {}
+            jobFinished(params, false)
+        }.start()
+        return true
+    }
+
+    override fun onStopJob(params: android.app.job.JobParameters): Boolean = true
 }

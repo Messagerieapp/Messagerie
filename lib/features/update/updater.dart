@@ -42,6 +42,13 @@ class Updater {
       if (v != null && _newer(v, current)) return (version: v, url: '$hs/app/Messagerie.apk');
       if (v != null) return null;
     }
+    // PC Windows : l'installateur est publié sur le serveur à côté de l'APK
+    if (Platform.isWindows) {
+      final v = await serverVersion();
+      final hs = (store.api?.homeserver ?? '').replaceAll(RegExp(r'/+$'), '');
+      if (v != null && _newer(v, current)) return (version: v, url: '$hs/app/Messagerie-Installation.exe');
+      if (v != null) return null;
+    }
     try {
       final r = await http.get(Uri.parse(_latest), headers: {'Accept': 'application/vnd.github+json'}).timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) return null;
@@ -177,7 +184,7 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
       unawaited(_journal());
     }
     if (mounted) {
-      setState(() {
+      if (mounted) setState(() {
         _u = u;
         _auto = auto;
       });
@@ -206,7 +213,7 @@ class _UpdateBannerState extends State<UpdateBanner> with WidgetsBindingObserver
     }
     if (_auto == true && _stage == 0) {
       // « Installer maintenant » : téléchargement puis installation sans attendre ; l'appli se ferme un instant
-      setState(() => _stage = 1);
+      if (mounted) setState(() => _stage = 1);
       try {
         await _ch.invokeMethod('autoUpdateInstallNow');
       } catch (_) {}

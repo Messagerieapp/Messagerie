@@ -12,12 +12,22 @@ class FakeMatrix {
   static const me = '@moi:test.local';
   final rooms = <String, Map<String, dynamic>>{};
   final receipts = <String, String>{}; // salon -> événement lu
+  final privateReceipts = <String, String>{}; // salon -> événement lu (accusé privé, m.read.private)
+  final latestEvent = <String, String>{}; // salon -> dernier évènement renvoyé par /messages
   final accountData = <String, Map<String, dynamic>>{};
   final searchResults = <Map<String, dynamic>>[];
   final requests = <String>[];
+  final uploads = <int>[]; // taille de chaque fichier reçu
+
+  /// Connexion d'un réseau (provisioning bridgev2) : étapes renvoyées dans l'ordre, réponses reçues.
+  final bridgeSteps = <Map<String, dynamic>>[];
+  final bridgeAnswers = <Map<String, dynamic>>[];
   final sent = <Map<String, dynamic>>[]; // messages envoyés
   bool failReceipts = false;
   bool failSends = false;
+  bool failAccountWrites = false;
+  final joined = <String>[]; // invitations acceptées par l'appli
+  int failJoins = 0; // nombre de /join refusés avant d'accepter (serveur occupé)
   int _batch = 0;
   final _pending = <Map<String, dynamic>>[];
   Completer<void>? _wake;
@@ -67,6 +77,19 @@ class FakeMatrix {
     };
   }
 
+  /// Salon ajouté après la connexion : livré tel quel à la prochaine synchro.
+  void addRoomLive(String id,
+      {required String protocol, required Map<String, String> people, String? name, List<(String, String)> messages = const []}) {
+    addRoom(id, protocol: protocol, people: people, name: name, messages: messages);
+    _pending.add({
+      'rooms': {
+        'join': {id: rooms[id]}
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
   /// Prochaine synchro : un nouveau message (et son compteur de non lus).
   void push(String roomId, String sender, String body, {int unread = 1, String? eventId}) {
     _pending.add({
@@ -86,6 +109,56 @@ class FakeMatrix {
               ]
             },
             'unread_notifications': {'notification_count': unread},
+          }
+        }
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
+  /// Saisies en cours (« en train d'écrire ») et envois de l'appli.
+  final Map<String, bool> typingSent = {};
+
+  /// Prochaine synchro : accusé de lecture d'une personne sur un message.
+  void pushReceipt(String roomId, String eventId, String user, int ts) {
+    _pending.add({
+      'rooms': {
+        'join': {
+          roomId: {
+            'ephemeral': {
+              'events': [
+                {
+                  'type': 'm.receipt',
+                  'content': {
+                    eventId: {
+                      'm.read': {
+                        user: {'ts': ts}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+          }
+        }
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
+  /// Prochaine synchro : qui écrit dans ce salon.
+  void pushTyping(String roomId, List<String> userIds) {
+    _pending.add({
+      'rooms': {
+        'join': {
+          roomId: {
+            'ephemeral': {
+              'events': [
+                {'type': 'm.typing', 'content': {'user_ids': userIds}}
+              ]
+            },
           }
         }
       }
@@ -115,13 +188,53 @@ class FakeMatrix {
     _wake = null;
   }
 
+  /// Prochaine synchro : une invitation (salon créé par une passerelle, pas encore rejoint).
+  /// Une fois acceptée, le salon et ses messages arrivent à la synchro suivante.
+  void invite(String roomId,
+      {required String protocol, required Map<String, String> people, List<(String, String)> messages = const []}) {
+    addRoom(roomId, protocol: protocol, people: people, messages: messages, unread: messages.length);
+    _invited[roomId] = rooms.remove(roomId)!;
+    _pending.add({
+      'rooms': {
+        'invite': {
+          roomId: {
+            'invite_state': {
+              'events': [
+                {'type': 'm.room.member', 'state_key': me, 'sender': people.keys.first, 'content': {'membership': 'invite'}}
+              ]
+            }
+          }
+        }
+      }
+    });
+    _wake?.complete();
+    _wake = null;
+  }
+
+  final _invited = <String, Map<String, dynamic>>{};
+
   Future<void> _handle(HttpRequest req) async {
     final path = req.uri.path;
     requests.add('${req.method} $path');
-    final body = await utf8.decodeStream(req);
+    final raw = await req.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+    final body = const Utf8Decoder(allowMalformed: true).convert(raw);
     Object? out = {};
     var status = 200;
-    if (path == '/_matrix/client/v3/login') {
+    if (path == '/_matrix/media/v3/upload') {
+      uploads.add(raw.length);
+      out = {'content_uri': 'mxc://test.local/envoi${requests.length}'};
+    } else if (path.startsWith('/_bridge/') && path.contains('/v3/login/')) {
+      if (path.endsWith('/v3/login/flows')) {
+        out = {
+          'flows': [
+            {'id': 'messenger', 'name': 'Messenger'}
+          ]
+        };
+      } else {
+        if (path.contains('/v3/login/step/') && body.isNotEmpty) bridgeAnswers.add(Map<String, dynamic>.from(jsonDecode(body) as Map));
+        out = bridgeSteps.isEmpty ? {'type': 'complete'} : bridgeSteps.removeAt(0);
+      }
+    } else if (path == '/_matrix/client/v3/login') {
       final j = jsonDecode(body) as Map;
       if (j['password'] != 'pw') {
         status = 403;
@@ -131,16 +244,22 @@ class FakeMatrix {
       }
     } else if (path == '/_matrix/client/v3/sync') {
       out = await _sync(req.uri.queryParameters['since']);
-    } else if (path.contains('/receipt/m.read/')) {
+    } else if (path.contains('/typing/')) {
+      final parts = path.split('/');
+      typingSent[Uri.decodeComponent(parts[5])] = (jsonDecode(body) as Map)['typing'] == true;
+    } else if (path.contains('/receipt/m.read/') || path.contains('/receipt/m.read.private/')) {
       if (failReceipts) {
         status = 502;
       } else {
         final parts = path.split('/');
-        receipts[Uri.decodeComponent(parts[5])] = Uri.decodeComponent(parts.last);
+        (path.contains('.private/') ? privateReceipts : receipts)[Uri.decodeComponent(parts[5])] =
+            Uri.decodeComponent(parts.last);
       }
     } else if (path.contains('/account_data/')) {
       final type = Uri.decodeComponent(path.split('/').last);
-      if (req.method == 'PUT') {
+      if (req.method == 'PUT' && failAccountWrites) {
+        status = 502;
+      } else if (req.method == 'PUT') {
         accountData[type] = Map<String, dynamic>.from(jsonDecode(body));
       } else if (accountData[type] != null) {
         out = accountData[type];
@@ -161,8 +280,36 @@ class FakeMatrix {
     } else if (path.contains('/send/')) {
       sent.add({...Map<String, dynamic>.from(jsonDecode(body)), '_path': path});
       out = {'event_id': '\$envoye${DateTime.now().microsecondsSinceEpoch}'};
+    } else if (path.startsWith('/_matrix/client/v3/join/')) {
+      final id = Uri.decodeComponent(path.split('/').last);
+      if (failJoins > 0) {
+        failJoins--;
+        status = 502;
+      } else if (_invited.containsKey(id)) {
+        joined.add(id);
+        final room = _invited.remove(id)!;
+        rooms[id] = room;
+        _pending.add({
+          'rooms': {
+            'join': {id: room}
+          }
+        });
+        _wake?.complete();
+        _wake = null;
+        out = {'room_id': id};
+      } else {
+        status = 404;
+        out = {'errcode': 'M_NOT_FOUND'};
+      }
     } else if (path.endsWith('/messages')) {
-      out = {'chunk': [], 'start': 'debut'};
+      final id = Uri.decodeComponent(path.split('/')[5]);
+      final last = latestEvent[id];
+      out = {
+        'chunk': [
+          if (last != null) {'type': 'm.reaction', 'event_id': last, 'sender': '@x:test.local', 'content': {}}
+        ],
+        'start': 'debut'
+      };
     }
     req.response.statusCode = status;
     req.response.headers.contentType = ContentType.json;

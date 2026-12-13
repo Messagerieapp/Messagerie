@@ -142,7 +142,7 @@ class _DevicePickerState extends State<_DevicePicker> {
                 : ListView.builder(
                     itemCount: list.length,
                     itemBuilder: (context, i) => ListTile(
-                      leading: CircleAvatar(child: Text((list[i].displayName ?? '?').characters.first.toUpperCase())),
+                      leading: CircleAvatar(child: Text(initials(list[i].displayName ?? ''))),
                       title: Text(list[i].displayName ?? ''),
                       subtitle: Text(list[i].phones.first.number),
                       onTap: () => Navigator.pop(context, list[i]),
@@ -296,7 +296,7 @@ class _MetaSearchDialogState extends State<_MetaSearchDialog> {
       _info = '${_net == 'meta' ? 'Messenger' : 'Instagram'} n\'est pas connecté, ou la recherche est indisponible. Vérifie dans Réglages → Mes réseaux.';
     }
     if (mounted) {
-      setState(() {
+      if (mounted) setState(() {
         _busy = false;
         _results = out;
       });
@@ -320,7 +320,7 @@ class _MetaSearchDialogState extends State<_MetaSearchDialog> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() {
+        if (mounted) setState(() {
           _busy = false;
           _info = 'La conversation n\'a pas pu être ouverte. Réessaie dans un instant.';
         });

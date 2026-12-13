@@ -87,6 +87,56 @@ class MailService {
         return out;
       });
 
+  /// Nouveaux e-mails non lus depuis [lastUid] (boîte de réception). Premier passage ([lastUid] null) :
+  /// rien n'est renvoyé, on note seulement où on en est (pas d'avalanche à l'activation).
+  static Future<(int, List<MailItem>)> newSince(MailAccount a, int? lastUid) => _imap(a, (c) async {
+        final box = await c.selectInbox();
+        final top = (box.uidNext ?? 1) - 1;
+        if (lastUid == null || top <= lastUid) return (top, <MailItem>[]);
+        final res = await c.uidFetchMessages(MessageSequence.fromRange(lastUid + 1, top, isUidSequence: true), '(UID FLAGS ENVELOPE)');
+        final out = <MailItem>[];
+        for (final m in res.messages) {
+          if (m.isSeen || (m.uid ?? 0) <= lastUid) continue;
+          final e = m.envelope;
+          final from = e?.from?.firstOrNull;
+          out.add(MailItem(
+            uid: m.uid ?? 0,
+            fromName: (from?.personalName?.isNotEmpty ?? false) ? from!.personalName! : (from?.email ?? ''),
+            fromEmail: from?.email ?? '',
+            subject: e?.subject ?? '(sans objet)',
+            date: e?.date ?? DateTime.now(),
+            seen: false,
+            messageId: e?.messageId,
+          )..account = a.email);
+        }
+        out.sort((x, y) => y.date.compareTo(x.date));
+        return (top, out);
+      });
+
+  /// Personnes à qui on écrit le plus (derniers e-mails envoyés) : suggestions d'expéditeurs importants.
+  static Future<List<(String, String, int)>> frequentRecipients(MailAccount a, {int scan = 150}) => _imap(a, (c) async {
+        final boxes = await c.listMailboxes(recursive: true);
+        final sent = boxes.where((b) => b.hasFlag(MailboxFlag.sent)).firstOrNull;
+        if (sent == null) return <(String, String, int)>[];
+        final box = await c.selectMailbox(sent);
+        if (box.messagesExists == 0) return <(String, String, int)>[];
+        final start = (box.messagesExists - scan + 1).clamp(1, box.messagesExists);
+        final res = await c.fetchMessages(MessageSequence.fromRange(start, box.messagesExists), '(ENVELOPE)');
+        final count = <String, int>{};
+        final names = <String, String>{};
+        final me = a.email.toLowerCase();
+        for (final m in res.messages) {
+          for (final t in [...?m.envelope?.to, ...?m.envelope?.cc]) {
+            final e = t.email.toLowerCase();
+            if (e.isEmpty || e == me || e.contains('noreply') || e.contains('no-reply')) continue;
+            count[e] = (count[e] ?? 0) + 1;
+            if ((t.personalName ?? '').isNotEmpty) names[e] = t.personalName!;
+          }
+        }
+        final list = count.entries.where((e) => e.value >= 2).toList()..sort((x, y) => y.value.compareTo(x.value));
+        return [for (final e in list.take(12)) (e.key, names[e.key] ?? e.key, e.value)];
+      });
+
   /// « Tous les messages » (nom traduit selon la langue du compte : on le repère par son drapeau \\All).
   static final Map<String, String?> _allPath = {};
   static Future<Mailbox> _selectAllMail(ImapClient c) async {
