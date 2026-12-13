@@ -67,6 +67,9 @@ String? reactionOnlyUnread(Map roomSync, String? me) {
   return id is String ? id : null;
 }
 
+/// Règles par défaut du serveur qui doivent réveiller le téléphone en priorité haute (voir _ensurePushRules).
+const kHighPriorityDefaults = ['.m.rule.message', '.m.rule.room_one_to_one', '.m.rule.encrypted'];
+
 final kPushRules = <(String, Map<String, dynamic>)>[
   // une modification (photo MMS qui remplace son avis, texte corrigé) ne notifie jamais une 2e fois
   (
@@ -3225,6 +3228,14 @@ class AppStore extends ChangeNotifier {
       for (final (id, rule) in kPushRules.reversed) {
         await api!.setPushRule('override', id, rule, before: before);
         before = id;
+      }
+      // Messages ordinaires (groupes, et conversations passées par une passerelle, qui comptent 3 membres) :
+      // par défaut le serveur les envoie SANS son, donc en priorité « basse » vers Firebase, qu'Android retient
+      // pendant la veille profonde (notifications en retard ou jamais vues). Avec le son : priorité haute.
+      for (final id in kHighPriorityDefaults) {
+        try {
+          await api!.setPushRuleActions('underride', id, _notifyAction);
+        } catch (_) {}
       }
       if (settings.notifyReactions) {
         await api!.setPushRule('override', kReactionRule.$1, kReactionRule.$2);

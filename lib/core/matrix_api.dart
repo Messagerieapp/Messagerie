@@ -645,6 +645,12 @@ class MatrixApi {
         query: {if (before != null) 'before': before}, body: rule);
   }
 
+  /// Change seulement les actions d'une règle (y compris une règle par défaut du serveur, « .m.rule.… »).
+  Future<void> setPushRuleActions(String kind, String ruleId, List<dynamic> actions) async {
+    await _request('PUT', '/_matrix/client/v3/pushrules/global/$kind/${Uri.encodeComponent(ruleId)}/actions',
+        body: {'actions': actions});
+  }
+
   Future<void> deletePushRule(String kind, String ruleId) async {
     await _request('DELETE', '/_matrix/client/v3/pushrules/global/$kind/${Uri.encodeComponent(ruleId)}');
   }

@@ -121,6 +121,8 @@ class Notifications with WidgetsBindingObserver {
       if (isAndroid) {
         unawaited(WatchSupport.keepServiceOnPhone());
         unawaited(refreshService());
+        // inscription push vérifiée à chaque retour (au plus une vraie réinscription par jour)
+        if (store.loggedIn) unawaited(setupPush());
       }
     }
     if (isAndroid) {
@@ -255,16 +257,25 @@ class Notifications with WidgetsBindingObserver {
       if (token == null || token.isEmpty) return;
       final p = await SharedPreferences.getInstance();
       final day = DateTime.now().millisecondsSinceEpoch ~/ 86400000;
-      // réinscription au plus une fois par jour, ou si le jeton change
-      if (p.getString('pushToken') == token && p.getInt('pushDay') == day) return;
+      // adresse de la passerelle : celle que le serveur indique (joignable à coup sûr par lui-même), sinon la sienne
+      final gw = cfg['gateway'] is String && (cfg['gateway'] as String).startsWith('http')
+          ? cfg['gateway'] as String
+          : '$hs/_matrix/push/v1/notify';
+      await p.setString('pushGateway', gw);
+      // réinscription au plus une fois par jour, ou si le jeton ou la passerelle change
+      if (p.getString('pushToken') == token && p.getInt('pushDay') == day && p.getString('pushGatewayDone') == gw) {
+        return;
+      }
       await store.api!.setPusher(
         pushkey: token,
-        gatewayUrl: '$hs/_matrix/push/v1/notify',
+        gatewayUrl: gw,
         deviceName: 'Android',
         format: 'event_id_only',
       );
       await p.setString('pushToken', token);
+      await p.setString('pushGatewayDone', gw);
       await p.setInt('pushDay', day);
+      await p.remove('pushTokenNew');
     } catch (_) {}
   }
 
@@ -770,8 +781,35 @@ Set<String> mutedRoomsNow(SharedPreferences p, DateTime now) {
 bool pushOnlyMode(SharedPreferences p) {
   if (p.getString('pushToken') == null) return false;
   if ((p.getInt('pushWakeFail') ?? 0) >= 3) return false;
+  // push peu fiable ces derniers jours (pushs perdus, ou Firebase qui les ralentit) : connexion permanente en secours
+  if (pushDegraded(p)) return false;
   final at = p.getInt('pushOkAt') ?? 0;
   return DateTime.now().millisecondsSinceEpoch - at < 7 * 24 * 3600 * 1000;
+}
+
+/// Push jugé peu fiable : un rattrapage a trouvé des messages que le push n'avait pas apportés (2 fois en 24 h),
+/// ou Firebase a ralenti un push urgent (vu par PushService). Dure 3 jours, puis le push seul est retenté.
+bool pushDegraded(SharedPreferences p, {int? now}) {
+  final t = now ?? DateTime.now().millisecondsSinceEpoch;
+  if ((p.getInt('pushDegradedUntil') ?? 0) > t) return true;
+  final down = p.getInt('pushDowngradeAt') ?? 0;
+  return t - down < 3 * 24 * 3600 * 1000;
+}
+
+/// Un rattrapage a affiché un message que le push aurait dû apporter.
+Future<void> notePushMiss(SharedPreferences p, {int? now}) async {
+  final t = now ?? DateTime.now().millisecondsSinceEpoch;
+  final misses = [
+    for (final x in (p.getString('pushMisses') ?? '').split(','))
+      if (int.tryParse(x) != null && t - int.parse(x) < 24 * 3600 * 1000) int.parse(x),
+    t,
+  ];
+  await p.setString('pushMisses', misses.join(','));
+  Diag.count('push_manque_rattrape');
+  if (misses.length >= 2) {
+    await p.setInt('pushDegradedUntil', t + 3 * 24 * 3600 * 1000);
+    Diag.anomaly('push_peu_fiable', {'manques_24h': misses.length});
+  }
 }
 
 /// Widget de l'écran d'accueil : conversations non lues, mises à jour après chaque synchro.
@@ -798,6 +836,15 @@ Future<void> pushWake() async {
   const ch = MethodChannel('fr.louis.messagerie/pushwake');
   final s = _BackgroundSync();
   var again = true;
+  // réveil de rattrapage (toutes les ~15 min, Rattrapage dans Push.kt) plutôt qu'un vrai push ?
+  var catchup = false;
+  try {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    final at = p.getInt('catchupAt') ?? 0;
+    catchup = DateTime.now().millisecondsSinceEpoch - at < 60000;
+    if (catchup) await p.remove('catchupAt');
+  } catch (_) {}
   try {
     await initLocalNotifications(s._plugin);
   } catch (_) {}
@@ -805,23 +852,30 @@ Future<void> pushWake() async {
     try {
       final p = await SharedPreferences.getInstance();
       await p.reload();
+      s.shown = 0;
       await s.syncOnce(p, longPoll: false);
-      Diag.count('push_reveil_ok');
+      Diag.count(catchup ? 'rattrapage_ok' : 'push_reveil_ok');
+      // le rattrapage a trouvé un message que le push n'avait pas apporté : noté (2 en 24 h → secours)
+      if (catchup && s.shown > 0 && pushOnlyMode(p)) await notePushMiss(p);
+      await s.ensurePusher(p);
     } catch (e, st) {
-      Diag.error('push_reveil', e, st);
+      Diag.error(catchup ? 'rattrapage' : 'push_reveil', e, st);
     }
     // notifications faites : Android n'attend plus (pas de notification de secours)
     try {
       await ch.invokeMethod('synced');
     } catch (_) {}
     await s.checkMail(await SharedPreferences.getInstance());
-    // puis les conversations, préparées pour une ouverture instantanée
-    try {
-      await store.warmUp().timeout(const Duration(seconds: 40));
-      await publishWidget(ch: ch);
-    } catch (e, st) {
-      Diag.error('prechargement', e, st);
+    // puis les conversations, préparées pour une ouverture instantanée (pas au rattrapage sans nouveauté : batterie)
+    if (!catchup || s.shown > 0) {
+      try {
+        await store.warmUp().timeout(const Duration(seconds: 40));
+        await publishWidget(ch: ch);
+      } catch (e, st) {
+        Diag.error('prechargement', e, st);
+      }
     }
+    catchup = false;
     try {
       again = await ch.invokeMethod<bool>('done') ?? false;
     } catch (_) {
@@ -921,6 +975,43 @@ class _BackgroundSync extends TaskHandler {
   ServerSocket? _pokeServer;
   Completer<void>? _poke;
 
+  /// Notifications de messages affichées depuis la remise à zéro (rattrapage : le push en a-t-il manqué ?).
+  int shown = 0;
+
+  /// Inscription push entretenue même appli jamais ouverte : jeton Firebase renouvelé par Android, ou
+  /// inscription vieille de plus d'un jour (le serveur a pu l'oublier après des échecs) → refaite ici.
+  Future<void> ensurePusher(SharedPreferences p) async {
+    final token = p.getString('token');
+    final gw = p.getString('pushGateway');
+    final key = p.getString('pushTokenNew') ?? p.getString('pushToken');
+    if (token == null || gw == null || key == null) return;
+    final day = DateTime.now().millisecondsSinceEpoch ~/ 86400000;
+    if (key == p.getString('pushToken') && p.getInt('pushDay') == day && p.getString('pushGatewayDone') == gw) return;
+    final hs = p.getString('hs') ?? kDefaultHomeserver;
+    try {
+      final r = await _http
+          .post(Uri.parse('$hs/_matrix/client/v3/pushers/set'),
+              headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'kind': 'http',
+                'app_id': 'fr.louis.messagerie',
+                'pushkey': key,
+                'app_display_name': 'Messagerie',
+                'device_display_name': 'Android',
+                'lang': 'fr',
+                'data': {'url': gw, 'format': 'event_id_only'},
+                'append': false,
+              }))
+          .timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) return;
+      await p.setString('pushToken', key);
+      await p.setString('pushGatewayDone', gw);
+      await p.setInt('pushDay', day);
+      await p.remove('pushTokenNew');
+      Diag.count('push_reinscrit_fond');
+    } catch (_) {}
+  }
+
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
     Diag.source = 'fond';
@@ -993,6 +1084,7 @@ class _BackgroundSync extends TaskHandler {
           continue;
         }
         backoff = 5;
+        await ensurePusher(p);
         await checkMail(p);
         if (push && pushOnlyMode(p) && p.getInt('outboxNext') == null) {
           // le push marche : plus besoin de rester connecté, ni de la notification permanente.
@@ -1393,6 +1485,7 @@ class _BackgroundSync extends TaskHandler {
         groupName: group ? title : null,
         unread: unreadN is num ? unreadN.toInt() : null,
       );
+      shown++;
       Diag.count('notif_affichee_fond');
     }
   }
