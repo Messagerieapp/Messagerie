@@ -19,7 +19,9 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Bob'), findsOneWidget);
     expect(find.text('Alice'), findsOneWidget);
-    expect(find.text('Réagir aussi avec 👍'), findsOneWidget);
+    expect(find.text('Réagis aussi avec :'), findsOneWidget);
+    expect(find.text('🙏'), findsOneWidget); // choix habituels proposés en plus de ceux déjà là
+    expect(find.byIcon(Icons.add_reaction_outlined), findsOneWidget); // et tous les autres emojis
     await t.tap(find.text('❤️ 1'));
     await t.pumpAndSettle();
     expect(find.text('Bob'), findsNothing);
@@ -27,6 +29,6 @@ void main() {
     await t.tap(find.text('Tous 3'));
     await t.pumpAndSettle();
     expect(find.text('Alice'), findsNWidgets(2));
-    expect(find.textContaining('Réagir aussi'), findsNothing);
+    expect(find.text('Réagis aussi avec :'), findsOneWidget);
   });
 }

@@ -1,3 +1,4 @@
+import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
+import '../emoji/emoji_panel.dart';
 import '../contacts/received_contact.dart';
 import '../location/location.dart';
 import '../location/poll.dart';
@@ -401,7 +403,7 @@ class _HoverReactState extends State<_HoverReact> {
 }
 
 /// Fenêtre « Qui a réagi » : un filtre par emoji (ou Tous), la liste des personnes,
-/// toucher sa propre ligne la retire, et un bouton pour réagir aussi avec le même emoji.
+/// toucher sa propre ligne la retire, et « Réagis aussi avec : » suivi d'un choix d'emojis.
 Future<void> showReactors(BuildContext context, RoomInfo room, Msg msg, String? initial) {
   Map<String, Map<String, String>> current() {
     final r = room.reactionsFor(msg.eventId);
@@ -429,7 +431,6 @@ Future<void> showReactors(BuildContext context, RoomInfo room, Msg msg, String? 
           return AppStore.normalize(store.senderName(room, a.$1)).compareTo(AppStore.normalize(store.senderName(room, b.$1)));
         });
       final scheme = Theme.of(ctx).colorScheme;
-      final iReacted = filter != null && (all[filter]?.containsKey(store.myUserId) ?? false);
       Widget pill(String label, String? key) => Padding(
             padding: const EdgeInsets.only(right: 6),
             child: ChoiceChip(
@@ -477,21 +478,76 @@ Future<void> showReactors(BuildContext context, RoomInfo room, Msg msg, String? 
                         ),
                     ]),
             ),
-            if (filter != null && !iReacted)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: FilledButton.tonal(
-                  onPressed: () {
-                    store.toggleReaction(msg, filter!);
-                    Navigator.pop(ctx);
-                  },
-                  child: Text('Réagir aussi avec $filter'),
+            // « Réagis aussi avec : » + choix : les réactions déjà là d'abord, puis les habituelles, et ➕ pour tout le reste.
+            // Une réaction déjà mise par moi est surlignée : la toucher la retire.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 8, 8),
+              child: Row(children: [
+                Text('Réagis aussi avec :', style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: [
+                      for (final e in {if (filter != null) filter!, ...all.keys, ...quickReactions})
+                        InkWell(
+                          borderRadius: BorderRadius.circular(22),
+                          onTap: () {
+                            store.toggleReaction(msg, e);
+                            Navigator.pop(ctx);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: (all[e]?.containsKey(store.myUserId) ?? false)
+                                ? BoxDecoration(color: scheme.primary.withValues(alpha: 0.25), shape: BoxShape.circle)
+                                : null,
+                            child: Text(e, style: const TextStyle(fontSize: 26)),
+                          ),
+                        ),
+                      IconButton(
+                        tooltip: 'Autre emoji',
+                        icon: const Icon(Icons.add_reaction_outlined),
+                        onPressed: () async {
+                          final e = await _pickAnyEmoji(ctx);
+                          if (e == null) return;
+                          store.toggleReaction(msg, e);
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                      ),
+                    ]),
+                  ),
                 ),
-              ),
+              ]),
+            ),
           ]),
         ),
       );
     }),
+  );
+}
+
+/// Tous les emojis, pour réagir avec n'importe lequel.
+Future<String?> _pickAnyEmoji(BuildContext context) {
+  final scheme = Theme.of(context).colorScheme;
+  final bg = scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface;
+  return showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: SizedBox(
+        height: 340,
+        child: EmojiPicker(
+          onEmojiSelected: (_, emoji) => Navigator.pop(ctx, emoji.emoji),
+          config: Config(
+            height: 340,
+            locale: const Locale('fr'),
+            emojiViewConfig: EmojiViewConfig(columns: 8, emojiSizeMax: 28, backgroundColor: bg),
+            categoryViewConfig: CategoryViewConfig(backgroundColor: bg, indicatorColor: scheme.primary, iconColorSelected: scheme.primary),
+            bottomActionBarConfig: const BottomActionBarConfig(enabled: false),
+          ),
+        ),
+      ),
+    ),
   );
 }
 
