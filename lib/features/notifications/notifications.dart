@@ -807,11 +807,10 @@ Future<void> notePushMiss(SharedPreferences p, {int? now}) async {
     t,
   ];
   await p.setString('pushMisses2', misses.join(','));
+  if (misses.length >= 3) await p.setInt('pushDegradedUntil2', t + 3 * 24 * 3600 * 1000);
+  // journal après les écritures : son reload() lancé en parallèle pourrait sinon effacer pushDegradedUntil2 du cache
   Diag.count('push_manque_rattrape');
-  if (misses.length >= 3) {
-    await p.setInt('pushDegradedUntil2', t + 3 * 24 * 3600 * 1000);
-    Diag.anomaly('push_peu_fiable', {'manques_24h': misses.length});
-  }
+  if (misses.length >= 3) Diag.anomaly('push_peu_fiable', {'manques_24h': misses.length});
 }
 
 /// Widget de l'écran d'accueil : conversations non lues, mises à jour après chaque synchro.
