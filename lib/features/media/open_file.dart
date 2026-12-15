@@ -46,6 +46,7 @@ const fileMimes = {
   'htm': 'text/html',
   'ics': 'text/calendar',
   'vcf': 'text/vcard',
+  'eml': 'message/rfc822',
   'srt': 'text/plain',
   'ini': 'text/plain',
   'yaml': 'text/yaml',
@@ -163,7 +164,8 @@ Future<File> _temp(Uint8List bytes, String name) async {
 
 /// Fichier que l'appli ne lit pas elle-même : « Ouvrir avec… » (téléphone), appli par défaut (PC),
 /// téléchargement (web). Toujours possible aussi : l'enregistrer.
-Future<void> openElsewhere(BuildContext context, String mxc, String name, String mime) async {
+/// [bytes] : fichier déjà en mémoire (pièce jointe d'e-mail) ; [mxc] est alors ignoré.
+Future<void> openElsewhere(BuildContext context, String mxc, String name, String mime, {Uint8List? bytes}) async {
   final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   final choice = await showModalBottomSheet<String>(
     context: context,
@@ -215,15 +217,15 @@ Future<void> openElsewhere(BuildContext context, String mxc, String name, String
     ),
   );
   if (choice == null || !context.mounted) return;
-  if (choice == 'save') return saveMedia(context, mxc, name);
-  if (choice == 'saveas') return saveAs(context, mxc, name, mime);
+  if (choice == 'save') return saveMedia(context, mxc, name, bytes: bytes);
+  if (choice == 'saveas') return saveAs(context, mxc, name, mime, bytes: bytes);
   try {
-    final bytes = await store.api!.download(mxc);
+    final data = bytes ?? await store.api!.download(mxc);
     if (choice == 'web') {
-      downloadBytes(bytes, name, mime);
+      downloadBytes(data, name, mime);
       return;
     }
-    final f = await _temp(bytes, name);
+    final f = await _temp(data, name);
     if (android) {
       await const MethodChannel('fr.louis.messagerie/snap')
           .invokeMethod(choice == 'share' ? 'shareFile' : 'openFile', {'path': f.path, 'mime': mime});
@@ -235,12 +237,66 @@ Future<void> openElsewhere(BuildContext context, String mxc, String name, String
   }
 }
 
+/// Pièce jointe d'e-mail (déjà en mémoire) : lue dans l'appli quand c'est possible (PDF, image, texte),
+/// sinon « Ouvrir avec… », « Partager », « Enregistrer ».
+Future<void> openBytes(BuildContext context, Uint8List bytes, String name, String? mime) async {
+  final m = mimeForName(name, mime);
+  if (!name.contains('.')) {
+    final ext = fileMimes.entries.where((e) => e.value == m).firstOrNull?.key;
+    if (ext != null) name = '$name.$ext';
+  }
+  switch (openKind(name, m)) {
+    case 'pdf':
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfPage(mxc: '', name: name, bytes: bytes)));
+    case 'image':
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImageBytesPage(bytes: bytes, name: name, mime: m)));
+    case 'text':
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TextFilePage(mxc: '', name: name, mime: m, bytes: bytes)));
+    default:
+      await openElsewhere(context, '', name, m, bytes: bytes);
+  }
+}
+
+/// Une image en mémoire (pièce jointe d'e-mail), plein écran, zoom au pincement ou à la molette.
+class ImageBytesPage extends StatelessWidget {
+  final Uint8List bytes;
+  final String name;
+  final String mime;
+  const ImageBytesPage({super.key, required this.bytes, required this.name, required this.mime});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            tooltip: kIsWeb ? 'Télécharger' : 'Ouvrir avec… / Enregistrer',
+            icon: const Icon(Icons.more_horiz_rounded),
+            onPressed: () => openElsewhere(context, '', name, mime, bytes: bytes),
+          ),
+        ],
+      ),
+      body: InteractiveViewer(
+        maxScale: 6,
+        child: Center(
+          child: Image.memory(bytes,
+              errorBuilder: (_, _, _) => const Text('Image illisible ici : enregistre-la', style: TextStyle(color: Colors.white70))),
+        ),
+      ),
+    );
+  }
+}
+
 /// Fichier texte (notes, CSV, code, journal…) lu directement dans l'appli, texte sélectionnable.
 class TextFilePage extends StatefulWidget {
   final String mxc;
   final String name;
   final String mime;
-  const TextFilePage({super.key, required this.mxc, required this.name, required this.mime});
+  final Uint8List? bytes; // déjà en mémoire (pièce jointe d'e-mail)
+  const TextFilePage({super.key, required this.mxc, required this.name, required this.mime, this.bytes});
   @override
   State<TextFilePage> createState() => _TextFilePageState();
 }
@@ -258,7 +314,7 @@ class _TextFilePageState extends State<TextFilePage> {
 
   Future<void> _load() async {
     try {
-      final b = await store.api!.download(widget.mxc);
+      final b = widget.bytes ?? await store.api!.download(widget.mxc);
       const max = 512 * 1024; // au-delà, le début suffit à le lire ; le fichier entier s'enregistre
       final t = utf8.decode(b.length > max ? b.sublist(0, max) : b, allowMalformed: true);
       if (mounted) {
@@ -291,7 +347,7 @@ class _TextFilePageState extends State<TextFilePage> {
           IconButton(
             tooltip: kIsWeb ? 'Télécharger' : 'Ouvrir avec… / Enregistrer',
             icon: const Icon(Icons.more_horiz_rounded),
-            onPressed: () => openElsewhere(context, widget.mxc, widget.name, widget.mime),
+            onPressed: () => openElsewhere(context, widget.mxc, widget.name, widget.mime, bytes: widget.bytes),
           ),
         ],
       ),

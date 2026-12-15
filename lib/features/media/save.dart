@@ -29,7 +29,8 @@ Future<Directory?> mediaDirectory() async {
 }
 
 /// Enregistre un média dans le dossier choisi ; en cas d'échec, dans le dossier de l'appli.
-Future<void> saveMedia(BuildContext context, String mxc, String filename) async {
+/// [bytes] : fichier déjà en mémoire (pièce jointe d'e-mail) au lieu d'un fichier du serveur.
+Future<void> saveMedia(BuildContext context, String mxc, String filename, {Uint8List? bytes}) async {
   try {
     var dir = await mediaDirectory();
     try {
@@ -39,11 +40,38 @@ Future<void> saveMedia(BuildContext context, String mxc, String filename) async 
       await dir.create(recursive: true);
     }
     // jamais d'écrasement (« image.jpg » de WhatsApp…) ; gros fichier lu par morceaux
-    final f = await downloadToFile(mxc, freeFile(dir, filename));
+    final f = bytes != null ? await freeFile(dir, filename).writeAsBytes(bytes) : await downloadToFile(mxc, freeFile(dir, filename));
     if (context.mounted) {
       final where = dir.path.split(Platform.pathSeparator).reversed.take(2).toList().reversed.join('/');
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('Enregistré dans $where'),
+        action: SnackBarAction(label: 'Ouvrir l\'emplacement', onPressed: () => showInFolder(f.path)),
+      ));
+    }
+  } catch (_) {
+    if (context.mounted) toast(context, 'Enregistrement impossible');
+  }
+}
+
+/// Plusieurs fichiers en mémoire (pièces jointes d'un e-mail) enregistrés d'un coup, un seul message à la fin.
+Future<void> saveAllBytes(BuildContext context, List<(String, Uint8List)> files) async {
+  try {
+    var dir = await mediaDirectory();
+    try {
+      await dir!.create(recursive: true);
+    } catch (_) {
+      dir = Directory('${(await getApplicationDocumentsDirectory()).path}/Messagerie');
+      await dir.create(recursive: true);
+    }
+    File? last;
+    for (final (name, bytes) in files) {
+      last = await freeFile(dir, name).writeAsBytes(bytes);
+    }
+    if (context.mounted && last != null) {
+      final where = dir.path.split(Platform.pathSeparator).reversed.take(2).toList().reversed.join('/');
+      final f = last;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${files.length} fichiers enregistrés dans $where'),
         action: SnackBarAction(label: 'Ouvrir l\'emplacement', onPressed: () => showInFolder(f.path)),
       ));
     }
@@ -69,9 +97,9 @@ Future<void> showInFolder(String path) async {
 }
 
 /// « Enregistrer sous… » : on choisit vraiment le dossier (et le nom) ; sur le web, le navigateur demande.
-Future<void> saveAs(BuildContext context, String mxc, String filename, String mime) async {
+Future<void> saveAs(BuildContext context, String mxc, String filename, String mime, {Uint8List? bytes}) async {
   try {
-    final bytes = await store.api!.download(mxc);
+    bytes ??= await store.api!.download(mxc);
     final uri = await FilePicker.saveFile(
       dialogTitle: 'Enregistrer sous',
       fileName: filename,

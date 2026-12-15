@@ -16,7 +16,7 @@ class MailItem {
   final bool inAll; // listé depuis « Tous les messages » (recherche)
   String account = ''; // adresse de la boîte d'où vient l'e-mail
   String? body; // chargé à l'ouverture
-  List<(String, int)> attachments = []; // nom, taille
+  List<MailAttachment> attachments = []; // pièces jointes, chargées à l'ouverture
   MailItem({
     required this.uid,
     required this.fromName,
@@ -91,11 +91,14 @@ List<MailThread> groupMailThreads(List<MailItem> items) {
   return out;
 }
 
+/// Une pièce jointe : à l'envoi (choisie dans le téléphone) ou à la lecture (reçue, déjà en mémoire).
 class MailAttachment {
   final String name;
   final Uint8List bytes;
   final String mime;
   MailAttachment(this.name, this.bytes, this.mime);
+  int get size => bytes.length;
+  bool get isImage => mime.toLowerCase().startsWith('image/');
 }
 
 class MailAccount {

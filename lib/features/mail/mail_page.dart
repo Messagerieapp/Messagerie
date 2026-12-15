@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
+import '../media/open_file.dart';
+import '../media/save.dart';
 import 'mail_notify.dart';
 import 'mail_service.dart';
 
@@ -578,7 +581,8 @@ void composeFrom(BuildContext context, MailItem m, String kind) {
   if (kind == 'forward') {
     final header = '\n\n---------- E-mail transféré ----------\nDe : ${m.fromName} <${m.fromEmail}>\n'
         'Date : ${_date(m.date)}\nObjet : ${m.subject}\n\n${m.body ?? ''}';
-    page = ComposeMailPage(subject: pre('TR'), body: header, from: m.account, title: 'Transférer');
+    // un transfert garde les pièces jointes (comme Gmail) ; on peut en retirer avant l'envoi
+    page = ComposeMailPage(subject: pre('TR'), body: header, from: m.account, title: 'Transférer', files: m.attachments);
   } else {
     final cc = kind == 'all'
         ? {...m.to, ...m.cc}.where((e) => !mine.contains(e.toLowerCase()) && e.toLowerCase() != m.fromEmail.toLowerCase()).toList()
@@ -752,20 +756,88 @@ class _MailReadPageState extends State<MailReadPage> {
         else
           SelectableText(m.body!.isEmpty ? '(message vide)' : m.body!, style: const TextStyle(fontSize: 15.5, height: 1.4)),
         if (m.attachments.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          for (final (name, _) in m.attachments)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.attach_file),
-              title: Text(name),
-              subtitle: const Text('À ouvrir dans Gmail'),
+          const SizedBox(height: 20),
+          Row(children: [
+            Icon(Icons.attach_file, size: 18, color: muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(m.attachments.length > 1 ? '${m.attachments.length} pièces jointes' : '1 pièce jointe',
+                  style: TextStyle(fontWeight: FontWeight.w600, color: muted)),
             ),
+            if (m.attachments.length > 1 && !kIsWeb)
+              TextButton.icon(
+                onPressed: () => saveAllBytes(context, [for (final f in m.attachments) (f.name, f.bytes)]),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('Tout enregistrer'),
+              ),
+          ]),
+          const SizedBox(height: 6),
+          for (final f in m.attachments) _AttachmentTile(file: f),
         ],
       ]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => composeFrom(context, m, 'reply'),
         icon: const Icon(Icons.reply),
         label: const Text('Répondre'),
+      ),
+    );
+  }
+}
+
+/// Une pièce jointe reçue : aperçu (photo) ou icône du type, nom, taille. Toucher = l'ouvrir
+/// (PDF, photo, texte lus dans l'appli ; le reste avec l'appli de ton choix), ⋮ = enregistrer, partager.
+class _AttachmentTile extends StatelessWidget {
+  final MailAttachment file;
+  const _AttachmentTile({required this.file});
+
+  IconData get _icon {
+    final mime = mimeForName(file.name, file.mime);
+    if (mime == 'application/pdf') return Icons.picture_as_pdf_outlined;
+    if (mime.startsWith('image/')) return Icons.image_outlined;
+    if (mime.startsWith('video/')) return Icons.movie_outlined;
+    if (mime.startsWith('audio/')) return Icons.audiotrack_outlined;
+    if (mime.contains('sheet') || mime.contains('excel') || mime == 'text/csv') return Icons.table_chart_outlined;
+    if (mime.contains('presentation') || mime.contains('powerpoint')) return Icons.slideshow_outlined;
+    if (mime.contains('zip') || mime.contains('rar') || mime.contains('7z') || mime.contains('tar')) return Icons.folder_zip_outlined;
+    if (mime == 'message/rfc822') return Icons.mail_outline;
+    if (mime == 'text/calendar') return Icons.event_outlined;
+    return Icons.description_outlined;
+  }
+
+  static String _size(int b) =>
+      b >= 1000 * 1000 ? '${(b / 1000 / 1000).toStringAsFixed(1).replaceAll('.', ',')} Mo' : '${(b / 1000).ceil()} Ko';
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final mime = mimeForName(file.name, file.mime);
+    final preview = openKind(file.name, mime) == 'image';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: () => openBytes(context, file.bytes, file.name, mime),
+        leading: SizedBox(
+          width: 44,
+          height: 44,
+          child: preview
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(file.bytes,
+                      fit: BoxFit.cover, cacheWidth: 132, errorBuilder: (_, _, _) => Icon(_icon, color: scheme.primary)),
+                )
+              : Icon(_icon, color: scheme.primary, size: 30),
+        ),
+        title: Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text(_size(file.size)),
+        trailing: IconButton(
+          tooltip: 'Enregistrer, partager…',
+          icon: const Icon(Icons.more_vert),
+          onPressed: () => openElsewhere(context, '', file.name, mime, bytes: file.bytes),
+        ),
       ),
     );
   }
@@ -779,8 +851,9 @@ class ComposeMailPage extends StatefulWidget {
   final String? from;
   final String? title;
   final MailItem? replyTo;
+  final List<MailAttachment> files; // déjà jointes (transfert : celles de l'e-mail d'origine)
   const ComposeMailPage(
-      {super.key, this.to, this.cc = const [], this.subject, this.body, this.from, this.title, this.replyTo});
+      {super.key, this.to, this.cc = const [], this.subject, this.body, this.from, this.title, this.replyTo, this.files = const []});
   @override
   State<ComposeMailPage> createState() => _ComposeMailPageState();
 }
@@ -790,7 +863,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
   late final _subject = TextEditingController(text: widget.subject ?? '');
   late final _cc = TextEditingController(text: widget.cc.join(', '));
   late final _body = TextEditingController(text: widget.body ?? '');
-  final List<MailAttachment> _files = [];
+  late final List<MailAttachment> _files = [...widget.files];
   bool _sending = false;
   late String? _from = _account(widget.from ?? widget.replyTo?.account)?.email;
 

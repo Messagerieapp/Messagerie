@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.99
+- Les pièces jointes des e-mails s'ouvrent enfin dans l'appli : PDF, photos (avec aperçu) et textes directement, le reste avec l'appli de ton choix.
+- Enregistre ou partage une pièce jointe avec ⋮, ou tout enregistrer d'un coup.
+- Transférer un e-mail garde ses pièces jointes.
+
 ## 2.9.98
 - Touche une réaction sous un message pour voir qui a réagi.
 - Depuis cette liste, tu retires ta réaction ou tu mets la même d'un seul geste.

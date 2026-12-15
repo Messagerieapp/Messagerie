@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:enough_mail/enough_mail.dart' hide MailAccount;
 
 import 'mail_models.dart';
@@ -189,12 +191,58 @@ class MailService {
               .replaceAll(RegExp(r'\n\s*\n\s*\n+'), '\n\n');
         }
         m.body = text.trim();
-        m.attachments = [
-          for (final info in mm.findContentInfo(disposition: ContentDisposition.attachment))
-            (info.fileName ?? 'pièce jointe', info.size ?? 0),
-        ];
+        m.attachments = attachmentsOf(mm);
         return m;
       });
+
+  /// Toutes les pièces jointes d'un e-mail, déjà décodées : fichiers « joints », mais aussi images ou
+  /// documents nommés placés dans le corps (Apple Mail, Outlook…) et e-mails transférés en pièce jointe.
+  /// Les petites images sans nom (logos de signature) sont laissées de côté.
+  static List<MailAttachment> attachmentsOf(MimePart root) {
+    final out = <MailAttachment>[];
+    void walk(MimePart p, {bool top = false}) {
+      final children = p.parts;
+      final type = p.mediaType;
+      if (!top && type.top == MediaToptype.message && type.sub == MediaSubtype.messageRfc822) {
+        try {
+          final bytes = p.decodeContentBinary();
+          if (bytes != null && bytes.isNotEmpty) {
+            var name = p.decodeFileName() ?? p.decodeContentMessage()?.decodeSubject() ?? 'e-mail';
+            if (!name.toLowerCase().endsWith('.eml')) name = '$name.eml';
+            out.add(MailAttachment(name, bytes, 'message/rfc822'));
+          }
+        } catch (_) {} // un e-mail joint illisible n'empêche pas les autres pièces jointes
+        return;
+      }
+      if (children != null && children.isNotEmpty) {
+        for (final c in children) {
+          walk(c);
+        }
+        return;
+      }
+      if (top) return; // e-mail d'un seul bloc : c'est le texte
+      final disposition = p.getHeaderContentDisposition()?.disposition;
+      var name = p.decodeFileName()?.trim();
+      final isBodyText = type.top == MediaToptype.text && disposition != ContentDisposition.attachment && name == null;
+      if (isBodyText || type.top == MediaToptype.multipart) return;
+      Uint8List? bytes;
+      try {
+        bytes = p.decodeContentBinary();
+      } catch (_) {}
+      if (bytes == null || bytes.isEmpty) return;
+      if (name == null || name.isEmpty) {
+        // sans nom : on garde seulement ce qui est vraiment joint, ou une vraie photo (pas un logo)
+        if (disposition != ContentDisposition.attachment && !(type.top == MediaToptype.image && bytes.length > 30 * 1024)) return;
+        name = 'piece-jointe-${out.length + 1}';
+      }
+      out.add(MailAttachment(name, bytes, type.text));
+    }
+
+    try {
+      walk(root, top: true);
+    } catch (_) {}
+    return out;
+  }
 
   /// Actions sur des e-mails d'une même boîte : « trash » (corbeille), « archive », « read », « unread ».
   static Future<void> act(MailAccount a, List<MailItem> items, String action) => _imap(a, (c) async {

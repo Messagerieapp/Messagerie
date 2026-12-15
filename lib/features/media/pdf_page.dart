@@ -22,7 +22,8 @@ bool isPdf(Msg m) =>
 class PdfPage extends StatefulWidget {
   final String mxc;
   final String name;
-  const PdfPage({super.key, required this.mxc, required this.name});
+  final Uint8List? bytes; // déjà en mémoire (pièce jointe d'e-mail)
+  const PdfPage({super.key, required this.mxc, required this.name, this.bytes});
   @override
   State<PdfPage> createState() => _PdfPageState();
 }
@@ -42,7 +43,7 @@ class _PdfPageState extends State<PdfPage> {
 
   Future<void> _load() async {
     try {
-      final b = await store.api!.download(widget.mxc);
+      final b = widget.bytes ?? await store.api!.download(widget.mxc);
       if (mounted) setState(() => _bytes = b);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
@@ -94,8 +95,8 @@ class _PdfPageState extends State<PdfPage> {
               tooltip: 'Enregistrer',
               icon: const Icon(Icons.download_rounded),
               onSelected: (v) => v == 'as'
-                  ? saveAs(context, widget.mxc, _fileName, 'application/pdf')
-                  : saveMedia(context, widget.mxc, _fileName),
+                  ? saveAs(context, widget.mxc, _fileName, 'application/pdf', bytes: widget.bytes)
+                  : saveMedia(context, widget.mxc, _fileName, bytes: widget.bytes),
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'save', child: Text('Enregistrer (Téléchargements / Messagerie)')),
                 PopupMenuItem(value: 'as', child: Text('Enregistrer sous… (choisir le dossier)')),
@@ -125,7 +126,7 @@ class _PdfPageState extends State<PdfPage> {
               : Stack(children: [
                   PdfViewer.data(
                     _bytes!,
-                    sourceName: widget.mxc,
+                    sourceName: widget.bytes != null ? 'pj:${widget.name}:${widget.bytes!.length}' : widget.mxc,
                     controller: _controller,
                     params: PdfViewerParams(
                       backgroundColor: scheme.surfaceContainerHighest,
