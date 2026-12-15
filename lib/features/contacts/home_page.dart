@@ -72,6 +72,21 @@ class _HomePageState extends State<HomePage> {
 
   bool get _wide => MediaQuery.of(context).size.width >= 820;
 
+  // PC : largeur de la liste des conversations (glissée par l'utilisateur, gardée d'une fois sur l'autre)
+  static const double _kListW = 380;
+  double _listW = _kListW;
+  double _listWidthFor(double total) => _listW.clamp(260.0, (total - 360).clamp(260.0, 2000.0)).toDouble();
+
+  Future<void> _loadListWidth() async {
+    final w = (await SharedPreferences.getInstance()).getDouble('pcListWidth');
+    if (w != null && mounted) setState(() => _listW = w);
+  }
+
+  Future<void> _saveListWidth() async {
+    _listW = _listWidthFor(MediaQuery.of(context).size.width);
+    await (await SharedPreferences.getInstance()).setDouble('pcListWidth', _listW);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -82,6 +97,7 @@ class _HomePageState extends State<HomePage> {
       _tag = widget.presetTag;
     }
     _filter = Network.values.where((n) => n.name == widget.presetNetwork).firstOrNull;
+    _loadListWidth();
     PubCardGate.init().then((_) {
       if (mounted && PubCardGate.showThisSession) setState(() {});
     });
@@ -292,8 +308,16 @@ class _HomePageState extends State<HomePage> {
         return Scaffold(
           body: Row(
             children: [
-              SizedBox(width: 380, child: list),
-              const VerticalDivider(width: 1),
+              // largeur de la liste réglable : glisser la bande verticale (double-clic = largeur d'origine)
+              SizedBox(width: _listWidthFor(MediaQuery.of(context).size.width), child: list),
+              _SplitHandle(
+                onDrag: (dx) => setState(() => _listW = _listWidthFor(MediaQuery.of(context).size.width) + dx),
+                onDragEnd: _saveListWidth,
+                onReset: () {
+                  setState(() => _listW = _kListW);
+                  _saveListWidth();
+                },
+              ),
               Expanded(
                 child: sel == null
                     ? const _EmptyPane()
@@ -537,6 +561,29 @@ class _HomePageState extends State<HomePage> {
               .contacts(focus: false)
               .where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?))
               .toList();
+    // la recherche reste en haut, même quand on fait défiler la liste
+    final search = Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        child: TextField(
+          controller: _sc,
+          focusNode: widget.searchFocus,
+          decoration: InputDecoration(
+            hintText: widget.selector != null
+                ? 'Rechercher (contacts, messages)'
+                : 'Rechercher (contacts, messages, e-mails)',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: clearSearch(_sc, onCleared: () => setState(() => _query = '')),
+            filled: true,
+            fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+            border: const OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(24)),
+              borderSide: BorderSide.none,
+            ),
+            isDense: true,
+          ),
+          onChanged: (v) => setState(() => _query = v),
+        ),
+      );
     final header = <Widget>[
       if (!_picking) const UpdateBanner(),
       if (!_picking) const BridgeHealthBanner(),
@@ -587,35 +634,11 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-        child: TextField(
-          controller: _sc,
-          focusNode: widget.searchFocus,
-          decoration: InputDecoration(
-            hintText: widget.selector != null
-                ? 'Rechercher (contacts, messages)'
-                : 'Rechercher (contacts, messages, e-mails)',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: clearSearch(_sc, onCleared: () => setState(() => _query = '')),
-            filled: true,
-            fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
-            border: const OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(24)),
-              borderSide: BorderSide.none,
-            ),
-            isDense: true,
-          ),
-          onChanged: (v) => setState(() => _query = v),
-        ),
-      ),
       SizedBox(
         height: 44,
         child: _reorderChips
             ? ChipReorderBar(onDone: () => setState(() => _reorderChips = false))
-            : ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+            : ChipCarousel(
                 children: [
                   // ordre et puces visibles : appui long sur une puce (ou Réglages → Étiquettes)
                   for (final id in chipOrder())
@@ -680,7 +703,17 @@ class _HomePageState extends State<HomePage> {
 
     return Scaffold(
       appBar: _appBar(context),
-      body: !store.initialSyncDone
+      body: Column(
+        children: [
+          search,
+          Expanded(child: _listBody(context, header, contacts)),
+        ],
+      ),
+    );
+  }
+
+  Widget _listBody(BuildContext context, List<Widget> header, List<Contact> contacts) {
+    return !store.initialSyncDone
           ? Column(
               children: [
                 ...header.take(1),
@@ -769,8 +802,7 @@ class _HomePageState extends State<HomePage> {
                 if (_query.trim().length >= 2 && !_picking)
                   SliverToBoxAdapter(child: SettingsSearchResults(query: _query)),
               ],
-            )),
-    );
+            ));
   }
 
   Widget _chip({
@@ -843,8 +875,7 @@ class _FavoritesRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       height: 96,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
+      child: ChipCarousel(
         padding: const EdgeInsets.symmetric(horizontal: 10),
         children: [
           for (final c in favorites)
@@ -1074,14 +1105,73 @@ class ContactTile extends StatelessWidget {
               if (last != null) Text(formatShortTime(last.ts), style: Theme.of(context).textTheme.bodySmall),
               if (isUnread) ...[
                 const SizedBox(height: 4),
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: unread > 0 ? 7 : 5, vertical: unread > 0 ? 2 : 5),
-                  decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(10)),
-                  child: unread > 0 ? Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 12)) : null,
-                ),
+                // « non lu » sans nombre (marqué à la main) : une pastille de taille fixe. Sans enfant ni
+                // taille, un Container prend toute la largeur et écrasait le nom et l'aperçu (barre grise).
+                unread > 0
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(10)),
+                        child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                      )
+                    : Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+                      ),
               ],
             ],
           ),
+    );
+  }
+}
+
+/// PC : la bande verticale entre la liste et la conversation, à attraper pour élargir ou rétrécir la liste.
+class _SplitHandle extends StatefulWidget {
+  final ValueChanged<double> onDrag;
+  final VoidCallback onDragEnd;
+  final VoidCallback onReset;
+  const _SplitHandle({required this.onDrag, required this.onDragEnd, required this.onReset});
+
+  @override
+  State<_SplitHandle> createState() => _SplitHandleState();
+}
+
+class _SplitHandleState extends State<_SplitHandle> {
+  bool _hover = false;
+  bool _drag = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final on = _hover || _drag;
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Tooltip(
+        message: 'Glisser pour élargir · double-clic : largeur d\'origine',
+        waitDuration: const Duration(milliseconds: 900),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) => setState(() => _drag = true),
+          onHorizontalDragUpdate: (d) => widget.onDrag(d.delta.dx),
+          onHorizontalDragEnd: (_) {
+            setState(() => _drag = false);
+            widget.onDragEnd();
+          },
+          onDoubleTap: widget.onReset,
+          child: SizedBox(
+            width: 9,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: on ? 3 : 1,
+                color: on ? scheme.primary : Theme.of(context).dividerColor,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

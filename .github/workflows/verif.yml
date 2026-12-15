@@ -5,7 +5,7 @@ name: Vérifier la compilation Android (branche de travail)
 on:
   push:
     branches: ['claude/**']
-    paths: ['android/**', 'lib/**', 'pubspec.yaml', '.github/workflows/verif.yml']
+    paths: ['android/**', 'windows/**', 'lib/**', 'pubspec.yaml', '.github/workflows/verif.yml']
 
 permissions:
   contents: read
@@ -43,3 +43,21 @@ jobs:
           done
       # sans clé : signé avec la clé de test, seulement pour vérifier que tout compile
       - run: flutter build apk --release
+
+  # Windows : vérifie que l'appli PC compile (ex. lecteur audio media_kit), sans rien publier
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+        env:
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+      - name: Lecteur audio présent
+        shell: pwsh
+        run: Get-ChildItem build/windows/x64/runner/Release -Filter *.dll | Select-Object Name, Length

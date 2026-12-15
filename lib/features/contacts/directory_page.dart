@@ -231,7 +231,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
             // tri rapide : un filtre, puis tout masquer d'un coup
             SizedBox(
               height: 44,
-              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8), children: [
+              child: ChipCarousel(children: [
                 for (final e in _filters.entries)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),

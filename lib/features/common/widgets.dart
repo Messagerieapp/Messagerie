@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 
 import '../../core/app.dart';
 import 'disk_image.dart';
@@ -249,4 +250,139 @@ Widget clearSearch(TextEditingController c, {VoidCallback? onCleared}) => ValueL
 
 void toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+}
+
+/// Rangée horizontale qui défile comme un carrousel, aussi à la souris (PC, web) :
+/// glisser, molette, et flèches ‹ › sur les bords quand tout ne tient pas.
+class ChipCarousel extends StatefulWidget {
+  final List<Widget> children;
+  final EdgeInsets padding;
+  const ChipCarousel({super.key, required this.children, this.padding = const EdgeInsets.symmetric(horizontal: 8)});
+
+  @override
+  State<ChipCarousel> createState() => _ChipCarouselState();
+}
+
+class _ChipCarouselState extends State<ChipCarousel> {
+  final _ctrl = ScrollController();
+  bool _canLeft = false;
+  bool _canRight = false;
+  bool _mouse = false; // flèches seulement avec une souris (au doigt, on fait glisser)
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(_update);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+  }
+
+  @override
+  void didUpdateWidget(covariant ChipCarousel old) {
+    super.didUpdateWidget(old);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _update() {
+    if (!mounted || !_ctrl.hasClients) return;
+    final p = _ctrl.position;
+    final l = p.pixels > 1;
+    final r = p.pixels < p.maxScrollExtent - 1;
+    if (l != _canLeft || r != _canRight) {
+      setState(() {
+        _canLeft = l;
+        _canRight = r;
+      });
+    }
+  }
+
+  void _by(double dx) {
+    if (!_ctrl.hasClients) return;
+    final p = _ctrl.position;
+    _ctrl.animateTo(
+      (p.pixels + dx).clamp(0.0, p.maxScrollExtent),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Widget _arrow(bool left) {
+    final scheme = Theme.of(context).colorScheme;
+    final bg = Theme.of(context).scaffoldBackgroundColor;
+    return Positioned(
+      left: left ? 0 : null,
+      right: left ? null : 0,
+      top: 0,
+      bottom: 0,
+      child: Container(
+        width: 44,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: left ? Alignment.centerLeft : Alignment.centerRight,
+            end: left ? Alignment.centerRight : Alignment.centerLeft,
+            colors: [bg, bg.withValues(alpha: 0)],
+          ),
+        ),
+        alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+        child: Material(
+          color: scheme.surfaceContainerHighest,
+          shape: const CircleBorder(),
+          elevation: 1,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => _by((left ? -1 : 1) * (_ctrl.position.viewportDimension * 0.7)),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(left ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, size: 22),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (e) {
+        if (e.kind == PointerDeviceKind.mouse && !_mouse) setState(() => _mouse = true);
+      },
+      onExit: (_) {
+        if (_mouse) setState(() => _mouse = false);
+      },
+      child: Listener(
+        // molette verticale → défilement horizontal
+        onPointerSignal: (e) {
+          if (e is PointerScrollEvent && _ctrl.hasClients) {
+            final d = e.scrollDelta.dx.abs() > e.scrollDelta.dy.abs() ? e.scrollDelta.dx : e.scrollDelta.dy;
+            final p = _ctrl.position;
+            _ctrl.jumpTo((p.pixels + d).clamp(0.0, p.maxScrollExtent));
+          }
+        },
+        child: Stack(
+          children: [
+            ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: {...PointerDeviceKind.values},
+                scrollbars: false,
+              ),
+              child: ListView(
+                controller: _ctrl,
+                scrollDirection: Axis.horizontal,
+                padding: widget.padding,
+                children: widget.children,
+              ),
+            ),
+            if (_mouse && _canLeft) _arrow(true),
+            if (_mouse && _canRight) _arrow(false),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.0
+- Sur PC, élargis ou rétrécis la liste des conversations en faisant glisser la bande verticale (double-clic pour revenir à la taille d'origine).
+- Les étiquettes défilent en carrousel : flèches ‹ ›, molette ou glisser, toutes sont accessibles. La recherche reste en haut quand tu fais défiler.
+- Les messages vocaux se lisent enfin sur la version PC, et une conversation marquée « non lue » ne s'affiche plus en barre grise.
+
 ## 2.9.99
 - Les pièces jointes des e-mails s'ouvrent enfin dans l'appli : PDF, photos (avec aperçu) et textes directement, le reste avec l'appli de ton choix.
 - Enregistre ou partage une pièce jointe avec ⋮, ou tout enregistrer d'un coup.

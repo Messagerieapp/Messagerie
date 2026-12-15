@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +10,7 @@ import 'package:record/record.dart';
 import '../../core/app.dart';
 import '../assistant/ok_claude.dart';
 import '../common/widgets.dart';
+import 'sound.dart';
 
 /// Enregistreur de vocal : toucher pour démarrer, toucher pour envoyer (ou la corbeille pour annuler).
 class VoiceRecorder extends ChangeNotifier {
@@ -150,7 +150,7 @@ class VoicePlayer extends StatefulWidget {
 }
 
 class _VoicePlayerState extends State<VoicePlayer> {
-  AudioPlayer? _player;
+  Sound? _player;
   bool _loading = false;
   bool _playing = false;
   Duration _pos = Duration.zero;
@@ -172,22 +172,21 @@ class _VoicePlayerState extends State<VoicePlayer> {
       setState(() => _loading = true);
       try {
         final bytes = await store.api!.download(widget.msg.mxc!);
-        final p = AudioPlayer();
-        _subs.add(p.onPositionChanged.listen((d) => setState(() => _pos = d)));
-        _subs.add(p.onDurationChanged.listen((d) => setState(() => _dur = d)));
-        _subs.add(p.onPlayerComplete.listen((_) => setState(() {
+        final p = await Sound.load(bytes, mime: widget.msg.mimetype, id: '${widget.msg.eventId.hashCode}');
+        _subs.add(p.position.listen((d) {
+          if (mounted) setState(() => _pos = d);
+        }));
+        _subs.add(p.duration.listen((d) {
+          if (mounted) setState(() => _dur = d);
+        }));
+        _subs.add(p.completed.listen((_) {
+          if (mounted) {
+            setState(() {
               _playing = false;
               _pos = Duration.zero;
-            })));
-        if (kIsWeb) {
-          await p.setSourceBytes(bytes, mimeType: widget.msg.mimetype);
-        } else {
-          final dir = await getTemporaryDirectory();
-          final ext = (widget.msg.mimetype ?? '').contains('ogg') ? 'ogg' : 'm4a';
-          final f = File('${dir.path}/audio-${widget.msg.eventId.hashCode}.$ext');
-          await f.writeAsBytes(bytes);
-          await p.setSourceDeviceFile(f.path, mimeType: widget.msg.mimetype);
-        }
+            });
+          }
+        }));
         _player = p;
       } catch (_) {
         if (mounted) toast(context, 'Impossible de lire ce message vocal');
@@ -199,7 +198,7 @@ class _VoicePlayerState extends State<VoicePlayer> {
     if (_playing) {
       await _player!.pause();
     } else {
-      await _player!.resume();
+      await _player!.play();
     }
     if (mounted) setState(() => _playing = !_playing);
   }
@@ -220,7 +219,7 @@ class _VoicePlayerState extends State<VoicePlayer> {
   Future<void> _cycleSpeed() async {
     final next = _speed == 1 ? 1.5 : (_speed == 1.5 ? 2.0 : 1.0);
     setState(() => _speed = next);
-    await _player?.setPlaybackRate(next);
+    await _player?.setRate(next);
   }
 
   @override
