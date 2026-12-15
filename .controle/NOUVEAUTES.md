@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.97
+- La notification permanente « Messagerie connectée » disparaît de nouveau : elle revenait à tort depuis la 2.9.96. Tes messages arrivent toujours tout de suite.
+
 ## 2.9.96
 - Ne pas déranger : planifie tes heures et tes jours (même une plage qui passe minuit), ou active-le tout de suite pour 1 heure ou jusqu'à demain matin.
 - Tes favoris peuvent sonner quand même pendant « Ne pas déranger » (réglable).
