@@ -787,12 +787,14 @@ bool pushOnlyMode(SharedPreferences p) {
   return DateTime.now().millisecondsSinceEpoch - at < 7 * 24 * 3600 * 1000;
 }
 
-/// Push jugé peu fiable : un rattrapage a trouvé des messages que le push n'avait pas apportés (2 fois en 24 h),
-/// ou Firebase a ralenti un push urgent (vu par PushService). Dure 3 jours, puis le push seul est retenté.
+/// Push jugé peu fiable : un rattrapage a trouvé des messages que le push n'avait pas apportés (3 fois en 24 h),
+/// ou Firebase a ralenti le push urgent d'un vrai message (vu par PushService). Dure 3 jours, puis le push seul est retenté.
+/// 2.9.97 : nouvelles clés (…2) pour repartir de zéro. En 2.9.96 les pushs « compteur » (message lu ailleurs),
+/// que Firebase ralentit forcément, relançaient sans fin la notification permanente « Messagerie connectée ».
 bool pushDegraded(SharedPreferences p, {int? now}) {
   final t = now ?? DateTime.now().millisecondsSinceEpoch;
-  if ((p.getInt('pushDegradedUntil') ?? 0) > t) return true;
-  final down = p.getInt('pushDowngradeAt') ?? 0;
+  if ((p.getInt('pushDegradedUntil2') ?? 0) > t) return true;
+  final down = p.getInt('pushDowngradeAt2') ?? 0;
   return t - down < 3 * 24 * 3600 * 1000;
 }
 
@@ -800,14 +802,14 @@ bool pushDegraded(SharedPreferences p, {int? now}) {
 Future<void> notePushMiss(SharedPreferences p, {int? now}) async {
   final t = now ?? DateTime.now().millisecondsSinceEpoch;
   final misses = [
-    for (final x in (p.getString('pushMisses') ?? '').split(','))
+    for (final x in (p.getString('pushMisses2') ?? '').split(','))
       if (int.tryParse(x) != null && t - int.parse(x) < 24 * 3600 * 1000) int.parse(x),
     t,
   ];
-  await p.setString('pushMisses', misses.join(','));
+  await p.setString('pushMisses2', misses.join(','));
   Diag.count('push_manque_rattrape');
-  if (misses.length >= 2) {
-    await p.setInt('pushDegradedUntil', t + 3 * 24 * 3600 * 1000);
+  if (misses.length >= 3) {
+    await p.setInt('pushDegradedUntil2', t + 3 * 24 * 3600 * 1000);
     Diag.anomaly('push_peu_fiable', {'manques_24h': misses.length});
   }
 }
@@ -855,7 +857,7 @@ Future<void> pushWake() async {
       s.shown = 0;
       await s.syncOnce(p, longPoll: false);
       Diag.count(catchup ? 'rattrapage_ok' : 'push_reveil_ok');
-      // le rattrapage a trouvé un message que le push n'avait pas apporté : noté (2 en 24 h → secours)
+      // le rattrapage a trouvé un message que le push n'avait pas apporté : noté (3 en 24 h → secours)
       if (catchup && s.shown > 0 && pushOnlyMode(p)) await notePushMiss(p);
       await s.ensurePusher(p);
     } catch (e, st) {

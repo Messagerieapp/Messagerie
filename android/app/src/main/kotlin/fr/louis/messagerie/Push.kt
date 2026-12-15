@@ -84,9 +84,12 @@ class PushService : FirebaseMessagingService() {
         // Firebase a ralenti un push urgent (trop de pushs sans notification, selon lui) : l'appli repasse
         // quelques jours en connexion permanente de secours (pushDegraded côté Dart)
         try {
-            if (message.originalPriority == RemoteMessage.PRIORITY_HIGH && message.priority != RemoteMessage.PRIORITY_HIGH) {
+            // seulement pour un vrai message (event_id) : les pushs « compteur » (lu ailleurs) partent aussi en
+            // urgent depuis Synapse sans rien afficher, Firebase les ralentit, et ça ne dit rien des messages
+            val realMessage = !message.data["event_id"].isNullOrEmpty()
+            if (realMessage && message.originalPriority == RemoteMessage.PRIORITY_HIGH && message.priority != RemoteMessage.PRIORITY_HIGH) {
                 getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).edit()
-                    .putLong("flutter.pushDowngradeAt", System.currentTimeMillis()).apply()
+                    .putLong("flutter.pushDowngradeAt2", System.currentTimeMillis()).apply()
             }
         } catch (_: Throwable) {}
         val unread = message.data["unread"]?.toIntOrNull()

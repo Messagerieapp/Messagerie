@@ -14,10 +14,19 @@ void main() {
     expect(pushDegraded(p, now: t0), isFalse);
   });
 
-  test('deux pushs manqués en 24 h : secours pendant 3 jours, puis retour au push seul', () async {
+  test('deux pushs manqués en 24 h : encore le push seul (une course avec le rattrapage arrive)', () async {
     SharedPreferences.setMockInitialValues({'pushToken': 'x', 'pushOkAt': t0});
     final p = await SharedPreferences.getInstance();
     await notePushMiss(p, now: t0);
+    await notePushMiss(p, now: t0 + 2 * h);
+    expect(pushDegraded(p, now: t0 + 3 * h), isFalse);
+  });
+
+  test('trois pushs manqués en 24 h : secours pendant 3 jours, puis retour au push seul', () async {
+    SharedPreferences.setMockInitialValues({'pushToken': 'x', 'pushOkAt': t0});
+    final p = await SharedPreferences.getInstance();
+    await notePushMiss(p, now: t0);
+    await notePushMiss(p, now: t0 + h);
     await notePushMiss(p, now: t0 + 2 * h);
     expect(pushDegraded(p, now: t0 + 3 * h), isTrue);
     expect(pushDegraded(p, now: t0 + 2 * h + 73 * h), isFalse);
@@ -32,10 +41,16 @@ void main() {
   });
 
   test('push ralenti par Firebase : secours 3 jours', () async {
-    SharedPreferences.setMockInitialValues({'pushDowngradeAt': t0});
+    SharedPreferences.setMockInitialValues({'pushDowngradeAt2': t0});
     final p = await SharedPreferences.getInstance();
     expect(pushDegraded(p, now: t0 + h), isTrue);
     expect(pushDegraded(p, now: t0 + 73 * h), isFalse);
+  });
+
+  test('2.9.96 → 2.9.97 : l\'ancien état « peu fiable » (pushs compteur) est oublié', () async {
+    SharedPreferences.setMockInitialValues({'pushDowngradeAt': t0, 'pushDegradedUntil': t0 + 72 * h});
+    final p = await SharedPreferences.getInstance();
+    expect(pushDegraded(p, now: t0 + h), isFalse);
   });
 
   test('messages ordinaires et de groupe envoyés en priorité haute', () {
