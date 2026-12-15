@@ -315,7 +315,8 @@ class MessageBubble extends StatelessWidget {
                     count: e.value.length,
                     mine: e.value.containsKey(store.myUserId),
                     color: accent,
-                    onTap: () => store.toggleReaction(msg, e.key),
+                    // appui : voir qui a réagi (on ne rajoute plus sa propre réaction par mégarde)
+                    onTap: () => showReactors(context, room, msg, e.key),
                   ),
               ]),
             ),
@@ -397,6 +398,101 @@ class _HoverReactState extends State<_HoverReact> {
       ]),
     );
   }
+}
+
+/// Fenêtre « Qui a réagi » : un filtre par emoji (ou Tous), la liste des personnes,
+/// toucher sa propre ligne la retire, et un bouton pour réagir aussi avec le même emoji.
+Future<void> showReactors(BuildContext context, RoomInfo room, Msg msg, String? initial) {
+  Map<String, Map<String, String>> current() {
+    final r = room.reactionsFor(msg.eventId);
+    if (msg.preview?['pollA'] == null && PollChoices.isPoll(msg)) r.removeWhere((k, _) => AppStore.keycaps.contains(k));
+    return r;
+  }
+
+  String? filter = initial;
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
+      final all = current();
+      if (filter != null && !all.containsKey(filter)) filter = null;
+      final total = all.values.fold<int>(0, (n, m) => n + m.length);
+      // (personne, emoji) : moi d'abord, puis par nom
+      final rows = <(String, String)>[
+        for (final e in all.entries)
+          if (filter == null || e.key == filter)
+            for (final u in e.value.keys) (u, e.key),
+      ]..sort((a, b) {
+          final am = a.$1 == store.myUserId, bm = b.$1 == store.myUserId;
+          if (am != bm) return am ? -1 : 1;
+          return AppStore.normalize(store.senderName(room, a.$1)).compareTo(AppStore.normalize(store.senderName(room, b.$1)));
+        });
+      final scheme = Theme.of(ctx).colorScheme;
+      final iReacted = filter != null && (all[filter]?.containsKey(store.myUserId) ?? false);
+      Widget pill(String label, String? key) => Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              label: Text(label, style: const TextStyle(fontSize: 15)),
+              selected: filter == key,
+              showCheckmark: false,
+              onSelected: (_) => setSheet(() => filter = key),
+            ),
+          );
+      return SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.7),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('Réactions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(children: [
+                pill('Tous $total', null),
+                for (final e in all.entries) pill('${e.key} ${e.value.length}', e.key),
+              ]),
+            ),
+            const SizedBox(height: 4),
+            Flexible(
+              child: rows.isEmpty
+                  ? const Padding(padding: EdgeInsets.all(24), child: Text('Plus aucune réaction.', textAlign: TextAlign.center))
+                  : ListView(shrinkWrap: true, children: [
+                      for (final (u, emoji) in rows)
+                        ListTile(
+                          leading: PlainAvatar(name: store.senderName(room, u), mxc: room.memberAvatars[u], radius: 20),
+                          title: Text(store.senderName(room, u)),
+                          subtitle: u == store.myUserId
+                              ? Text('Toucher pour retirer', style: TextStyle(color: scheme.onSurfaceVariant))
+                              : null,
+                          trailing: Text(emoji, style: const TextStyle(fontSize: 24)),
+                          onTap: u == store.myUserId
+                              ? () {
+                                  store.toggleReaction(msg, emoji);
+                                  Navigator.pop(ctx);
+                                }
+                              : null,
+                        ),
+                    ]),
+            ),
+            if (filter != null && !iReacted)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: FilledButton.tonal(
+                  onPressed: () {
+                    store.toggleReaction(msg, filter!);
+                    Navigator.pop(ctx);
+                  },
+                  child: Text('Réagir aussi avec $filter'),
+                ),
+              ),
+          ]),
+        ),
+      );
+    }),
+  );
 }
 
 class _ReactionChip extends StatelessWidget {
