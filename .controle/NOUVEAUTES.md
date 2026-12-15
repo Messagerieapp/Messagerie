@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.9.98
+- Touche une réaction sous un message pour voir qui a réagi.
+- Depuis cette liste, tu retires ta réaction ou tu mets la même d'un seul geste.
+
 ## 2.9.97
 - La notification permanente « Messagerie connectée » disparaît de nouveau : elle revenait à tort depuis la 2.9.96. Tes messages arrivent toujours tout de suite.
 
