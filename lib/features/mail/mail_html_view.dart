@@ -25,7 +25,6 @@ class MailHtmlView extends StatefulWidget {
 
 class _MailHtmlViewState extends State<MailHtmlView> {
   InAppWebViewController? _web;
-  double _height = 120;
   bool _shown = false;
   Timer? _giveUp;
   final _timers = <Timer>[];
@@ -48,73 +47,75 @@ class _MailHtmlViewState extends State<MailHtmlView> {
     super.dispose();
   }
 
-  Future<void> _measure() async {
+  /// Ajuste la largeur (e-mail trop large réduit à l'écran, comme Gmail) puis affiche la page.
+  Future<void> _fit() async {
     try {
-      final h = await _web?.evaluateJavascript(source: mailFitScript);
-      final v = h is num ? h.toDouble() : double.tryParse('$h');
-      if (v != null && v > 0 && mounted) {
-        setState(() {
-          _shown = true;
-          if ((v - _height).abs() > 2) _height = v + 4;
-        });
-      }
+      await _web?.evaluateJavascript(source: mailFitScript);
     } catch (_) {}
+    if (mounted && !_shown) setState(() => _shown = true);
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedOpacity(
-      opacity: _shown ? 1 : 0.01,
-      duration: const Duration(milliseconds: 150),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox(
-          height: _height,
-          child: InAppWebView(
-            initialData: InAppWebViewInitialData(data: widget.html, mimeType: 'text/html', encoding: 'utf-8', baseUrl: WebUri('about:blank')),
-            initialSettings: InAppWebViewSettings(
-              javaScriptEnabled: true, // seulement pour notre mesure : les scripts de l'e-mail sont retirés
-              useShouldOverrideUrlLoading: true,
-              supportZoom: false,
-              builtInZoomControls: false,
-              disableVerticalScroll: true,
-              disableHorizontalScroll: true,
-              verticalScrollBarEnabled: false,
-              horizontalScrollBarEnabled: false,
-              transparentBackground: false,
-              mediaPlaybackRequiresUserGesture: true,
-              allowFileAccess: false,
-              allowContentAccess: false,
-              geolocationEnabled: false,
-              thirdPartyCookiesEnabled: false,
-              mixedContentMode: MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW, // vieux logos en http://
+    // la page de l'e-mail occupe toute la place et défile elle-même : pas de hauteur à deviner,
+    // donc rien de coupé ni de page blanche, même pour une très longue lettre d'information
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: AnimatedOpacity(
+            opacity: _shown ? 1 : 0.01,
+            duration: const Duration(milliseconds: 150),
+            child: InAppWebView(
+              initialData: InAppWebViewInitialData(
+                data: widget.html,
+                mimeType: 'text/html',
+                encoding: 'utf-8',
+                baseUrl: WebUri('about:blank'),
+              ),
+              initialSettings: InAppWebViewSettings(
+                javaScriptEnabled: true, // seulement pour notre mise à la largeur : les scripts de l'e-mail sont retirés
+                useShouldOverrideUrlLoading: true,
+                supportZoom: true, // deux doigts pour agrandir, comme dans Gmail
+                builtInZoomControls: true,
+                displayZoomControls: false,
+                verticalScrollBarEnabled: true,
+                horizontalScrollBarEnabled: false,
+                transparentBackground: false,
+                mediaPlaybackRequiresUserGesture: true,
+                allowFileAccess: false,
+                allowContentAccess: false,
+                geolocationEnabled: false,
+                thirdPartyCookiesEnabled: false,
+                mixedContentMode: MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW, // vieux logos en http://
+              ),
+              onWebViewCreated: (c) => _web = c,
+              onLoadStop: (c, _) {
+                _fit();
+                // images qui arrivent après coup (et élargissent parfois l'e-mail) : on réajuste un peu plus tard
+                for (final ms in const [800, 3000]) {
+                  _timers.add(Timer(Duration(milliseconds: ms), _fit));
+                }
+              },
+              onReceivedError: (c, req, err) {
+                if (req.isForMainFrame ?? false) widget.onFailed?.call();
+              },
+              shouldOverrideUrlLoading: (c, action) async {
+                final uri = action.request.url;
+                final s = uri?.scheme.toLowerCase() ?? '';
+                if (uri == null || s.isEmpty || s == 'about' || s == 'data') return NavigationActionPolicy.ALLOW;
+                if (s == 'mailto') {
+                  final to = Uri.decodeComponent(uri.toString().substring(7).split('?').first);
+                  widget.onMailto?.call(to);
+                } else if (s == 'http' || s == 'https' || s == 'tel' || s == 'sms') {
+                  if (context.mounted) unawaited(openUrl(context, Uri.parse(uri.toString())));
+                }
+                return NavigationActionPolicy.CANCEL;
+              },
             ),
-            onWebViewCreated: (c) => _web = c,
-            onLoadStop: (c, _) {
-              _measure();
-              // images qui arrivent après coup : on remesure un peu plus tard
-              for (final ms in const [400, 1200, 3000, 6000]) {
-                _timers.add(Timer(Duration(milliseconds: ms), _measure));
-              }
-            },
-            onReceivedError: (c, req, err) {
-              if (req.isForMainFrame ?? false) widget.onFailed?.call();
-            },
-            shouldOverrideUrlLoading: (c, action) async {
-              final uri = action.request.url;
-              final s = uri?.scheme.toLowerCase() ?? '';
-              if (uri == null || s.isEmpty || s == 'about' || s == 'data') return NavigationActionPolicy.ALLOW;
-              if (s == 'mailto') {
-                final to = Uri.decodeComponent(uri.toString().substring(7).split('?').first);
-                widget.onMailto?.call(to);
-              } else if (s == 'http' || s == 'https' || s == 'tel' || s == 'sms') {
-                if (context.mounted) unawaited(openUrl(context, Uri.parse(uri.toString())));
-              }
-              return NavigationActionPolicy.CANCEL;
-            },
           ),
         ),
-      ),
+        if (!_shown) const Center(child: CircularProgressIndicator()),
+      ],
     );
   }
 }

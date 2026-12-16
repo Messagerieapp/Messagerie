@@ -33,13 +33,16 @@ class MailService {
       final imap = cfg?.preferredIncomingImapServer;
       final smtp = cfg?.preferredOutgoingSmtpServer;
       if (imap == null || smtp == null) return null;
-      return MailAccount(email, password,
-          imapHost: imap.hostname,
-          imapPort: imap.port,
-          smtpHost: smtp.hostname,
-          smtpPort: smtp.port,
-          smtpSsl: smtp.socketType == SocketType.ssl,
-          label: email.split('@').last);
+      return MailAccount(
+        email,
+        password,
+        imapHost: imap.hostname,
+        imapPort: imap.port,
+        smtpHost: smtp.hostname,
+        smtpPort: smtp.port,
+        smtpSsl: smtp.socketType == SocketType.ssl,
+        label: email.split('@').last,
+      );
     } catch (_) {
       return null;
     }
@@ -51,108 +54,164 @@ class MailService {
   static String _q(String s) => '"${s.replaceAll('\\', '').replaceAll('"', '')}"';
 
   /// Derniers e-mails de la boîte de réception, ou résultat d'une recherche Gmail (« from:jean », « facture »…).
-  static Future<List<MailItem>> inbox(MailAccount a, {int count = 40, String? query}) => _imap(a, (c) async {
-        final box = query == null || query.trim().isEmpty
-            ? await c.selectInbox()
-            : await _selectAllMail(c);
-        if (box.messagesExists == 0) return <MailItem>[];
-        MessageSequence seq;
-        if (query == null || query.trim().isEmpty) {
-          final start = (box.messagesExists - count + 1).clamp(1, box.messagesExists);
-          seq = MessageSequence.fromRange(start, box.messagesExists);
-        } else {
-          final gmail = a.imapHost.contains('gmail');
-          final r = await c.searchMessages(searchCriteria: gmail ? 'X-GM-RAW ${_q(query)}' : _imapSearch(query));
-          final ids = r.matchingSequence?.toList() ?? const <int>[];
-          if (ids.isEmpty) return <MailItem>[];
-          seq = MessageSequence.fromIds(ids.reversed.take(count).toList());
-        }
-        final gmail = a.imapHost.contains('gmail');
-        final res = await c.fetchMessages(seq, gmail ? '(UID FLAGS ENVELOPE X-GM-THRID)' : '(UID FLAGS ENVELOPE)');
-        final out = <MailItem>[];
-        for (final m in res.messages) {
-          final e = m.envelope;
-          final from = e?.from?.firstOrNull;
-          out.add(MailItem(
+  static Future<List<MailItem>> inbox(MailAccount a, {int count = 40, String? query}) async =>
+      (await list(a, count: count, query: query)).items;
+
+  /// Une page d'e-mails d'un dossier ([folder] : un id de [mailFolders]), du plus récent au plus ancien.
+  /// [before] : reprendre sous ce numéro (valeur [MailBatch.next] de la page précédente) pour les plus anciens.
+  /// Avec [query] : recherche (dans « Tous les e-mails » depuis Réception, comme Gmail ; sinon dans le dossier).
+  static Future<MailBatch> list(MailAccount a, {String folder = 'inbox', int count = 40, String? query, int? before}) => _imap(a, (
+    c,
+  ) async {
+    final q = query?.trim() ?? '';
+    final gmail = a.imapHost.contains('gmail');
+    var id = folder;
+    if (q.isNotEmpty && id == 'inbox') id = 'all';
+    var path = await _folderPath(c, a, id);
+    var criteria = <String>[];
+    if (path == null && id == 'starred') {
+      // pas de dossier « Suivis » : les e-mails marqués d'une étoile, dans la boîte de réception
+      path = 'INBOX';
+      criteria.add('FLAGGED');
+    }
+    if (path == null && id == 'all') path = 'INBOX';
+    if (path == null) throw StateError('dossier $folder absent');
+    final box = await c.selectMailboxByPath(path);
+    final boxKey = path.toUpperCase() == 'INBOX' ? null : path;
+    if (box.messagesExists == 0) return const MailBatch(<MailItem>[], null);
+    if (q.isNotEmpty) criteria.add(gmail ? 'X-GM-RAW ${_q(q)}' : _imapSearch(q));
+    MessageSequence seq;
+    int? next;
+    if (criteria.isEmpty) {
+      final top = (before ?? box.messagesExists).clamp(0, box.messagesExists);
+      if (top < 1) return const MailBatch(<MailItem>[], null);
+      final start = (top - count + 1).clamp(1, top);
+      seq = MessageSequence.fromRange(start, top);
+      next = start > 1 ? start - 1 : null;
+    } else {
+      final r = await c.searchMessages(searchCriteria: criteria.join(' '));
+      final ids = [...?r.matchingSequence?.toList()]..sort();
+      final older = before == null ? ids : ids.where((i) => i <= before).toList();
+      if (older.isEmpty) return const MailBatch(<MailItem>[], null);
+      final page = older.reversed.take(count).toList();
+      seq = MessageSequence.fromIds(page);
+      next = older.length > page.length ? page.last - 1 : null;
+    }
+    final res = await c.fetchMessages(seq, gmail ? '(UID FLAGS ENVELOPE X-GM-THRID)' : '(UID FLAGS ENVELOPE)');
+    final out = <MailItem>[];
+    for (final m in res.messages) {
+      final e = m.envelope;
+      final from = e?.from?.firstOrNull;
+      final to = [...?e?.to, ...?e?.cc];
+      out.add(
+        MailItem(
             uid: m.uid ?? 0,
             fromName: (from?.personalName?.isNotEmpty ?? false) ? from!.personalName! : (from?.email ?? ''),
             fromEmail: from?.email ?? '',
-            subject: e?.subject ?? '(sans objet)',
+            subject: (e?.subject ?? '').trim().isEmpty ? '(sans objet)' : e!.subject!,
             date: e?.date ?? DateTime.now(),
             seen: m.isSeen,
             messageId: e?.messageId,
-            inAll: !(query == null || query.trim().isEmpty),
+            box: boxKey,
             to: [for (final t in e?.to ?? const <MailAddress>[]) t.email],
             cc: [for (final t in e?.cc ?? const <MailAddress>[]) t.email],
+            toLabel: {for (final t in to) (t.personalName?.trim().isNotEmpty ?? false) ? t.personalName!.trim().split(' ').first : t.email}
+                .join(', '),
             thread: m.xGmThrid,
-          )..account = a.email);
-        }
-        out.sort((x, y) => y.date.compareTo(x.date));
-        return out;
-      });
+          )
+          ..account = a.email
+          ..folder = id
+          ..starred = m.isFlagged,
+      );
+    }
+    out.sort((x, y) => y.date.compareTo(x.date));
+    return MailBatch(out, next);
+  });
 
   /// Nouveaux e-mails non lus depuis [lastUid] (boîte de réception). Premier passage ([lastUid] null) :
   /// rien n'est renvoyé, on note seulement où on en est (pas d'avalanche à l'activation).
   static Future<(int, List<MailItem>)> newSince(MailAccount a, int? lastUid) => _imap(a, (c) async {
-        final box = await c.selectInbox();
-        final top = (box.uidNext ?? 1) - 1;
-        if (lastUid == null || top <= lastUid) return (top, <MailItem>[]);
-        final res = await c.uidFetchMessages(MessageSequence.fromRange(lastUid + 1, top, isUidSequence: true), '(UID FLAGS ENVELOPE)');
-        final out = <MailItem>[];
-        for (final m in res.messages) {
-          if (m.isSeen || (m.uid ?? 0) <= lastUid) continue;
-          final e = m.envelope;
-          final from = e?.from?.firstOrNull;
-          out.add(MailItem(
-            uid: m.uid ?? 0,
-            fromName: (from?.personalName?.isNotEmpty ?? false) ? from!.personalName! : (from?.email ?? ''),
-            fromEmail: from?.email ?? '',
-            subject: e?.subject ?? '(sans objet)',
-            date: e?.date ?? DateTime.now(),
-            seen: false,
-            messageId: e?.messageId,
-          )..account = a.email);
-        }
-        out.sort((x, y) => y.date.compareTo(x.date));
-        return (top, out);
-      });
+    final box = await c.selectInbox();
+    final top = (box.uidNext ?? 1) - 1;
+    if (lastUid == null || top <= lastUid) return (top, <MailItem>[]);
+    final res = await c.uidFetchMessages(MessageSequence.fromRange(lastUid + 1, top, isUidSequence: true), '(UID FLAGS ENVELOPE)');
+    final out = <MailItem>[];
+    for (final m in res.messages) {
+      if (m.isSeen || (m.uid ?? 0) <= lastUid) continue;
+      final e = m.envelope;
+      final from = e?.from?.firstOrNull;
+      out.add(
+        MailItem(
+          uid: m.uid ?? 0,
+          fromName: (from?.personalName?.isNotEmpty ?? false) ? from!.personalName! : (from?.email ?? ''),
+          fromEmail: from?.email ?? '',
+          subject: e?.subject ?? '(sans objet)',
+          date: e?.date ?? DateTime.now(),
+          seen: false,
+          messageId: e?.messageId,
+        )..account = a.email,
+      );
+    }
+    out.sort((x, y) => y.date.compareTo(x.date));
+    return (top, out);
+  });
 
   /// Personnes à qui on écrit le plus (derniers e-mails envoyés) : suggestions d'expéditeurs importants.
   static Future<List<(String, String, int)>> frequentRecipients(MailAccount a, {int scan = 150}) => _imap(a, (c) async {
-        final boxes = await c.listMailboxes(recursive: true);
-        final sent = boxes.where((b) => b.hasFlag(MailboxFlag.sent)).firstOrNull;
-        if (sent == null) return <(String, String, int)>[];
-        final box = await c.selectMailbox(sent);
-        if (box.messagesExists == 0) return <(String, String, int)>[];
-        final start = (box.messagesExists - scan + 1).clamp(1, box.messagesExists);
-        final res = await c.fetchMessages(MessageSequence.fromRange(start, box.messagesExists), '(ENVELOPE)');
-        final count = <String, int>{};
-        final names = <String, String>{};
-        final me = a.email.toLowerCase();
-        for (final m in res.messages) {
-          for (final t in [...?m.envelope?.to, ...?m.envelope?.cc]) {
-            final e = t.email.toLowerCase();
-            if (e.isEmpty || e == me || e.contains('noreply') || e.contains('no-reply')) continue;
-            count[e] = (count[e] ?? 0) + 1;
-            if ((t.personalName ?? '').isNotEmpty) names[e] = t.personalName!;
-          }
-        }
-        final list = count.entries.where((e) => e.value >= 2).toList()..sort((x, y) => y.value.compareTo(x.value));
-        return [for (final e in list.take(12)) (e.key, names[e.key] ?? e.key, e.value)];
-      });
-
-  /// « Tous les messages » (nom traduit selon la langue du compte : on le repère par son drapeau \\All).
-  static final Map<String, String?> _allPath = {};
-  static Future<Mailbox> _selectAllMail(ImapClient c) async {
-    try {
-      final key = c.serverInfo.host;
-      if (!_allPath.containsKey(key)) {
-        _allPath[key] = (await c.listMailboxes(recursive: true)).where((b) => b.hasFlag(MailboxFlag.all)).firstOrNull?.path;
+    final boxes = await c.listMailboxes(recursive: true);
+    final sent = boxes.where((b) => b.hasFlag(MailboxFlag.sent)).firstOrNull;
+    if (sent == null) return <(String, String, int)>[];
+    final box = await c.selectMailbox(sent);
+    if (box.messagesExists == 0) return <(String, String, int)>[];
+    final start = (box.messagesExists - scan + 1).clamp(1, box.messagesExists);
+    final res = await c.fetchMessages(MessageSequence.fromRange(start, box.messagesExists), '(ENVELOPE)');
+    final count = <String, int>{};
+    final names = <String, String>{};
+    final me = a.email.toLowerCase();
+    for (final m in res.messages) {
+      for (final t in [...?m.envelope?.to, ...?m.envelope?.cc]) {
+        final e = t.email.toLowerCase();
+        if (e.isEmpty || e == me || e.contains('noreply') || e.contains('no-reply')) continue;
+        count[e] = (count[e] ?? 0) + 1;
+        if ((t.personalName ?? '').isNotEmpty) names[e] = t.personalName!;
       }
-      final path = _allPath[key];
-      if (path != null) return await c.selectMailboxByPath(path);
-    } catch (_) {}
-    return c.selectInbox();
+    }
+    final list = count.entries.where((e) => e.value >= 2).toList()..sort((x, y) => y.value.compareTo(x.value));
+    return [for (final e in list.take(12)) (e.key, names[e.key] ?? e.key, e.value)];
+  });
+
+  /// Chemins des dossiers de chaque boîte (« [Gmail]/Messages envoyés »…), trouvés une fois puis gardés.
+  static final Map<String, List<ServerBox>> _boxes = {};
+  static Future<String?> _folderPath(ImapClient c, MailAccount a, String id) async {
+    if (id == 'inbox') return 'INBOX';
+    try {
+      final key = '${a.email}|${a.imapHost}';
+      _boxes[key] ??= [
+        for (final b in await c.listMailboxes(recursive: true))
+          if (!b.hasFlag(MailboxFlag.noSelect) && !b.hasFlag(MailboxFlag.nonExistent))
+            (path: b.path, name: b.name, flags: {for (final f in b.flags) f.name.toLowerCase()}),
+      ];
+      return pickMailFolder(_boxes[key]!, id);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Dossiers présents dans cette boîte (ids de [mailFolders]) : on ne montre que ceux-là.
+  static Future<Set<String>> folders(MailAccount a) => _imap(a, (c) async {
+    final out = <String>{'inbox'};
+    for (final f in mailFolders) {
+      if (f.id == 'starred' || await _folderPath(c, a, f.id) != null) out.add(f.id);
+    }
+    return out;
+  });
+
+  static Future<void> _select(ImapClient c, MailItem m) async {
+    if (m.box == null) {
+      await c.selectInbox();
+    } else {
+      await c.selectMailboxByPath(m.box!);
+    }
   }
 
   /// Recherche IMAP standard (hors Gmail) : « from:x OR to:x » ou texte libre.
@@ -168,17 +227,13 @@ class MailService {
 
   /// Charge le texte (et la liste des pièces jointes) d'un e-mail.
   static Future<MailItem> open(MailAccount a, MailItem m) => _imap(a, (c) async {
-        // les UID diffèrent d'un dossier à l'autre : on ouvre dans le dossier où l'e-mail a été listé
-        if (m.inAll) {
-          await _selectAllMail(c);
-        } else {
-          await c.selectInbox();
-        }
-        final r = await c.uidFetchMessage(m.uid, 'BODY.PEEK[]');
-        final mm = r.messages.firstOrNull;
-        if (mm == null) return m..body = '';
-        return applyContent(m, mm);
-      });
+    // les UID diffèrent d'un dossier à l'autre : on ouvre dans le dossier où l'e-mail a été listé
+    await _select(c, m);
+    final r = await c.uidFetchMessage(m.uid, 'BODY.PEEK[]');
+    final mm = r.messages.firstOrNull;
+    if (mm == null) return m..body = '';
+    return applyContent(m, mm);
+  });
 
   /// Toutes les pièces jointes d'un e-mail, déjà décodées : fichiers « joints », mais aussi images ou
   /// documents nommés placés dans le corps (Apple Mail, Outlook…) et e-mails transférés en pièce jointe.
@@ -255,62 +310,97 @@ class MailService {
     if (rawHtml != null && rawHtml.trim().isNotEmpty) {
       // images placées dans le texte (logos, photos collées) : affichées dedans, pas en pièce jointe (comme Gmail)
       final used = referencedCids(rawHtml);
-      m.html = mailHtmlDocument(rawHtml, cids: {
+      m.html = mailHtmlDocument(
+        rawHtml,
+        cids: {
+          for (final f in all)
+            if (f.cid != null && used.contains(f.cid)) f.cid!: 'data:${f.mime};base64,${base64Encode(f.bytes)}',
+        },
+      );
+      m.attachments = [
         for (final f in all)
-          if (f.cid != null && used.contains(f.cid)) f.cid!: 'data:${f.mime};base64,${base64Encode(f.bytes)}',
-      });
-      m.attachments = [for (final f in all) if (f.cid == null || !used.contains(f.cid)) if (!f.logo) f];
+          if (f.cid == null || !used.contains(f.cid))
+            if (!f.logo) f,
+      ];
     } else {
-      m.attachments = [for (final f in all) if (!f.logo) f];
+      m.attachments = [
+        for (final f in all)
+          if (!f.logo) f,
+      ];
     }
     return m;
   }
 
-  /// Actions sur des e-mails d'une même boîte : « trash » (corbeille), « archive », « read », « unread ».
+  /// Actions sur des e-mails d'une même boîte : « trash » (corbeille), « archive », « read », « unread »,
+  /// « star » / « unstar » (suivi), « spam », « inbox » (remettre dans la boîte de réception),
+  /// « delete » (supprimer pour de bon : depuis la corbeille, le spam ou un brouillon envoyé).
   static Future<void> act(MailAccount a, List<MailItem> items, String action) => _imap(a, (c) async {
-        for (final inAll in {for (final m in items) m.inAll}) {
-          final uids = [for (final m in items) if (m.inAll == inAll) m.uid];
-          if (uids.isEmpty) continue;
-          if (inAll) {
-            await _selectAllMail(c);
-          } else {
-            await c.selectInbox();
-          }
-          final seq = MessageSequence.fromIds(uids, isUid: true);
-          switch (action) {
-            case 'read':
-              await c.uidMarkSeen(seq);
-            case 'unread':
-              await c.uidMarkUnseen(seq);
-            case 'trash':
-            case 'archive':
-              final boxes = await c.listMailboxes(recursive: true);
-              final target = boxes
-                  .where((b) => action == 'trash' ? b.isTrash : (b.hasFlag(MailboxFlag.archive) || b.hasFlag(MailboxFlag.all)))
-                  .firstOrNull;
-              if (target != null && !(action == 'archive' && inAll)) {
-                await c.uidMove(seq, targetMailbox: target);
-              } else if (action == 'trash') {
-                await c.uidMarkDeleted(seq);
-                await c.uidExpunge(seq);
-              } else if (target == null) {
-                throw UnsupportedError('archive');
-              }
-          }
-        }
-        for (final m in items) {
-          if (action == 'read') m.seen = true;
-          if (action == 'unread') m.seen = false;
-        }
-      });
+    for (final box in {for (final m in items) m.box}) {
+      final uids = [
+        for (final m in items)
+          if (m.box == box) m.uid,
+      ];
+      if (uids.isEmpty) continue;
+      final first = items.firstWhere((m) => m.box == box);
+      await _select(c, first);
+      final seq = MessageSequence.fromIds(uids, isUid: true);
+      final here = box ?? 'INBOX';
+      Future<void> moveTo(String id) async {
+        final target = await _folderPath(c, a, id);
+        if (target == null) throw UnsupportedError(id);
+        if (target == here) return;
+        await c.uidMove(seq, targetMailboxPath: target);
+      }
 
-  static Future<void> send(MailAccount a,
-      {required List<String> to,
-      List<String> cc = const [],
-      required String subject,
-      required String body,
-      List<MailAttachment> files = const [],
-      MailItem? replyTo}) async {
+      switch (action) {
+        case 'read':
+          await c.uidMarkSeen(seq);
+        case 'unread':
+          await c.uidMarkUnseen(seq);
+        case 'star':
+          await c.uidMarkFlagged(seq);
+        case 'unstar':
+          await c.uidMarkUnflagged(seq);
+        case 'delete':
+          await c.uidMarkDeleted(seq);
+          await c.uidExpunge(seq);
+        case 'trash':
+          final trash = await _folderPath(c, a, 'trash');
+          if (trash == null || trash == here) {
+            await c.uidMarkDeleted(seq);
+            await c.uidExpunge(seq);
+          } else {
+            await c.uidMove(seq, targetMailboxPath: trash);
+          }
+        case 'spam':
+          await moveTo('spam');
+        case 'inbox':
+          await c.uidMove(seq, targetMailboxPath: 'INBOX');
+        case 'archive':
+          final all = await _folderPath(c, a, 'all');
+          final arch = await _folderPath(c, a, 'archive');
+          final target = box == null ? (all ?? arch) : (arch ?? all);
+          if (target == null) throw UnsupportedError('archive');
+          if (target != here) await c.uidMove(seq, targetMailboxPath: target);
+      }
+    }
+    for (final m in items) {
+      if (action == 'read') m.seen = true;
+      if (action == 'unread') m.seen = false;
+      if (action == 'star') m.starred = true;
+      if (action == 'unstar') m.starred = false;
+    }
+  });
+
+  static Future<void> send(
+    MailAccount a, {
+    required List<String> to,
+    List<String> cc = const [],
+    required String subject,
+    required String body,
+    List<MailAttachment> files = const [],
+    MailItem? replyTo,
+  }) async {
     final b = MessageBuilder()
       ..from = [MailAddress(null, a.email)]
       ..to = [for (final t in to) MailAddress(null, t.trim())]

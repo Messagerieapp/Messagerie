@@ -11,9 +11,17 @@ class MailItem {
   final String? messageId;
   final List<String> to;
   final List<String> cc;
+
   /// fil Gmail (X-GM-THRID), sinon null : le regroupement se fait alors par sujet
   final int? thread;
-  final bool inAll; // listé depuis « Tous les messages » (recherche)
+
+  /// dossier IMAP d'où l'e-mail a été listé (les numéros [uid] n'ont de sens que dans ce dossier) ; null : boîte de réception
+  final String? box;
+
+  /// destinataires lisibles (« Jean, Marie ») : affichés à la place de l'expéditeur dans Envoyés et Brouillons
+  final String toLabel;
+  bool starred = false; // suivi (étoile)
+  String folder = 'inbox'; // dossier affiché quand l'e-mail a été listé (id de [mailFolders])
   String account = ''; // adresse de la boîte d'où vient l'e-mail
   String? body; // chargé à l'ouverture
   String? html; // mise en page d'origine (images intégrées comprises), chargée à l'ouverture
@@ -29,7 +37,8 @@ class MailItem {
     this.to = const [],
     this.cc = const [],
     this.thread,
-    this.inAll = false,
+    this.box,
+    this.toLabel = '',
   });
 }
 
@@ -49,7 +58,7 @@ class MailThread {
   MailThread(this.items);
   MailItem get latest => items.first;
   bool get unread => items.any((m) => !m.seen);
-  String get key => '${latest.account}|${latest.uid}|${latest.inAll}';
+  String get key => '${latest.account}|${latest.uid}|${latest.box}';
 }
 
 /// Regroupe les e-mails par conversation (fil Gmail, sinon même sujet), la plus récente en haut.
@@ -92,6 +101,70 @@ List<MailThread> groupMailThreads(List<MailItem> items) {
   return out;
 }
 
+/// Les dossiers proposés, dans l'ordre de Gmail. [id] : repère interne, [label] : nom affiché.
+class MailFolder {
+  final String id;
+  final String label;
+  const MailFolder(this.id, this.label);
+}
+
+const mailFolders = [
+  MailFolder('inbox', 'Réception'),
+  MailFolder('starred', 'Suivis'),
+  MailFolder('sent', 'Envoyés'),
+  MailFolder('drafts', 'Brouillons'),
+  MailFolder('all', 'Tous les e-mails'),
+  MailFolder('spam', 'Spam'),
+  MailFolder('trash', 'Corbeille'),
+];
+
+/// Un dossier tel que le serveur le décrit : chemin, nom, drapeaux (« sent », « junk »… en minuscules).
+typedef ServerBox = ({String path, String name, Set<String> flags});
+
+/// Trouve le dossier du serveur qui correspond à [id] : d'abord par son drapeau officiel (le nom change
+/// avec la langue du compte : « Envoyés », « Sent Mail »…), sinon par son nom. null : pas de tel dossier.
+String? pickMailFolder(List<ServerBox> boxes, String id) {
+  const flag = {
+    'sent': 'sent',
+    'drafts': 'drafts',
+    'spam': 'junk',
+    'trash': 'trash',
+    'all': 'all',
+    'starred': 'flagged',
+    'archive': 'archive',
+  };
+  final names = {
+    'sent': RegExp(r'^(sent|envoy|[ée]l[ée]ments envoy|messages envoy|sent (mail|items|messages))', caseSensitive: false),
+    'drafts': RegExp(r'^(drafts?|brouillons?)$', caseSensitive: false),
+    'spam': RegExp(r'^(spam|junk|bulk|courrier ind[ée]sirable|ind[ée]sirables?|junk (e-?mail|mail))$', caseSensitive: false),
+    'trash': RegExp(r'^(trash|corbeille|deleted( items| messages)?|[ée]l[ée]ments supprim[ée]s|bin)$', caseSensitive: false),
+    'all': RegExp(r'^(all mail|tous les messages)$', caseSensitive: false),
+    'archive': RegExp(r'^(archives?)$', caseSensitive: false),
+  };
+  if (id == 'inbox') return 'INBOX';
+  final f = flag[id];
+  if (f != null) {
+    for (final b in boxes) {
+      if (b.flags.contains(f)) return b.path;
+    }
+  }
+  final re = names[id];
+  if (re != null) {
+    for (final b in boxes) {
+      final leaf = b.name.isNotEmpty ? b.name : b.path.split(RegExp(r'[/.]')).last;
+      if (re.hasMatch(leaf.trim())) return b.path;
+    }
+  }
+  return null;
+}
+
+/// Une page d'e-mails, et où reprendre pour charger les plus anciens (null : il n'y en a plus).
+class MailBatch {
+  final List<MailItem> items;
+  final int? next;
+  const MailBatch(this.items, this.next);
+}
+
 /// Une pièce jointe : à l'envoi (choisie dans le téléphone) ou à la lecture (reçue, déjà en mémoire).
 class MailAttachment {
   final String name;
@@ -126,15 +199,15 @@ class MailAccount {
   });
 
   Map<String, dynamic> toJson() => {
-        'email': email,
-        'password': password,
-        'imapHost': imapHost,
-        'imapPort': imapPort,
-        'smtpHost': smtpHost,
-        'smtpPort': smtpPort,
-        'smtpSsl': smtpSsl,
-        'label': label,
-      };
+    'email': email,
+    'password': password,
+    'imapHost': imapHost,
+    'imapPort': imapPort,
+    'smtpHost': smtpHost,
+    'smtpPort': smtpPort,
+    'smtpSsl': smtpSsl,
+    'label': label,
+  };
 
   factory MailAccount.fromJson(Map m) {
     final email = '${m['email']}';
@@ -151,8 +224,16 @@ class MailAccount {
     );
   }
 
-  MailAccount withCredentials(String email, String password) => MailAccount(email, password,
-      imapHost: imapHost, imapPort: imapPort, smtpHost: smtpHost, smtpPort: smtpPort, smtpSsl: smtpSsl, label: label);
+  MailAccount withCredentials(String email, String password) => MailAccount(
+    email,
+    password,
+    imapHost: imapHost,
+    imapPort: imapPort,
+    smtpHost: smtpHost,
+    smtpPort: smtpPort,
+    smtpSsl: smtpSsl,
+    label: label,
+  );
 }
 
 /// Fournisseurs connus : réglages remplis tout seuls. [help] : où créer un mot de passe d'application, si besoin.
@@ -167,24 +248,65 @@ class MailPreset {
   final bool smtpSsl;
   final String? appPasswordUrl;
   final String passwordLabel;
-  const MailPreset(this.id, this.label, this.domains, this.imapHost, this.smtpHost,
-      {this.imapPort = 993, this.smtpPort = 465, this.smtpSsl = true, this.appPasswordUrl, this.passwordLabel = 'Mot de passe'});
+  const MailPreset(
+    this.id,
+    this.label,
+    this.domains,
+    this.imapHost,
+    this.smtpHost, {
+    this.imapPort = 993,
+    this.smtpPort = 465,
+    this.smtpSsl = true,
+    this.appPasswordUrl,
+    this.passwordLabel = 'Mot de passe',
+  });
 
-  MailAccount account(String email, String password) => MailAccount(email, password,
-      imapHost: imapHost, imapPort: imapPort, smtpHost: smtpHost, smtpPort: smtpPort, smtpSsl: smtpSsl, label: label);
+  MailAccount account(String email, String password) => MailAccount(
+    email,
+    password,
+    imapHost: imapHost,
+    imapPort: imapPort,
+    smtpHost: smtpHost,
+    smtpPort: smtpPort,
+    smtpSsl: smtpSsl,
+    label: label,
+  );
 }
 
 const mailPresets = [
-  MailPreset('gmail', 'Gmail', ['gmail.com', 'googlemail.com'], 'imap.gmail.com', 'smtp.gmail.com',
-      appPasswordUrl: 'https://myaccount.google.com/apppasswords', passwordLabel: 'Code de 16 lettres'),
+  MailPreset(
+    'gmail',
+    'Gmail',
+    ['gmail.com', 'googlemail.com'],
+    'imap.gmail.com',
+    'smtp.gmail.com',
+    appPasswordUrl: 'https://myaccount.google.com/apppasswords',
+    passwordLabel: 'Code de 16 lettres',
+  ),
   MailPreset('laposte', 'La Poste', ['laposte.net'], 'imap.laposte.net', 'smtp.laposte.net'),
   MailPreset('orange', 'Orange', ['orange.fr', 'wanadoo.fr'], 'imap.orange.fr', 'smtp.orange.fr'),
   MailPreset('free', 'Free', ['free.fr'], 'imap.free.fr', 'smtp.free.fr'),
   MailPreset('sfr', 'SFR', ['sfr.fr', 'neuf.fr'], 'imap.sfr.fr', 'smtp.sfr.fr'),
-  MailPreset('yahoo', 'Yahoo', ['yahoo.fr', 'yahoo.com'], 'imap.mail.yahoo.com', 'smtp.mail.yahoo.com',
-      appPasswordUrl: 'https://login.yahoo.com/account/security', passwordLabel: 'Mot de passe d\'application'),
-  MailPreset('icloud', 'iCloud', ['icloud.com', 'me.com', 'mac.com'], 'imap.mail.me.com', 'smtp.mail.me.com',
-      smtpPort: 587, smtpSsl: false, appPasswordUrl: 'https://account.apple.com', passwordLabel: 'Mot de passe d\'application'),
+  MailPreset(
+    'yahoo',
+    'Yahoo',
+    ['yahoo.fr', 'yahoo.com'],
+    'imap.mail.yahoo.com',
+    'smtp.mail.yahoo.com',
+    appPasswordUrl: 'https://login.yahoo.com/account/security',
+    passwordLabel: 'Mot de passe d\'application',
+  ),
+  MailPreset(
+    'icloud',
+    'iCloud',
+    ['icloud.com', 'me.com', 'mac.com'],
+    'imap.mail.me.com',
+    'smtp.mail.me.com',
+    smtpPort: 587,
+    smtpSsl: false,
+    appPasswordUrl: 'https://account.apple.com',
+    passwordLabel: 'Mot de passe d\'application',
+  ),
 ];
 
 MailPreset? presetFor(String email) {

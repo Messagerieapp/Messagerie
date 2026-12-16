@@ -35,7 +35,7 @@ const _style = '''
 <meta name="color-scheme" content="light only">
 <style>
 html,body{background:#fff;}
-body{margin:0;padding:14px 16px;color:#202124;font-family:Roboto,"Segoe UI",Arial,Helvetica,sans-serif;font-size:15px;line-height:1.45;overflow-wrap:break-word;word-wrap:break-word;}
+body{margin:0;padding:14px 16px 96px;color:#202124;font-family:Roboto,"Segoe UI",Arial,Helvetica,sans-serif;font-size:15px;line-height:1.45;overflow-wrap:break-word;word-wrap:break-word;}
 img{max-width:100%;height:auto;}
 pre{white-space:pre-wrap;}
 a{color:#1a73e8;}

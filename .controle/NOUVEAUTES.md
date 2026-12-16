@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.4
+- E-mails : dossiers Réception, Suivis, Envoyés, Brouillons, Tous, Spam et Corbeille, en un geste sous la recherche.
+- Les e-mails plus anciens se chargent tout seuls en descendant, et le bouton « @ » passe d'une boîte mail à l'autre (ou toutes ensemble).
+- Les longs e-mails s'affichent en entier et se zooment avec deux doigts ; étoile, spam, restaurer depuis la corbeille, brouillons à finir.
+
 ## 2.10.3
 - La mise à jour sur PC télécharge enfin la bonne version (elle restait bloquée en 2.9.99).
 

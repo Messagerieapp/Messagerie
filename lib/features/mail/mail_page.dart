@@ -16,13 +16,15 @@ import 'mail_service.dart';
 /// Recherche dans toutes les boîtes reliées (pour la recherche unique de l'accueil).
 Future<List<MailItem>> searchAllMail(String query, {int perBox = 15}) async {
   if (!MailService.supported) return const [];
-  final results = await Future.wait(_accounts().map((a) async {
-    try {
-      return await MailService.inbox(a, query: query, count: perBox);
-    } catch (_) {
-      return <MailItem>[];
-    }
-  }));
+  final results = await Future.wait(
+    _accounts().map((a) async {
+      try {
+        return await MailService.inbox(a, query: query, count: perBox);
+      } catch (_) {
+        return <MailItem>[];
+      }
+    }),
+  );
   return [for (final r in results) ...r]..sort((x, y) => y.date.compareTo(x.date));
 }
 
@@ -46,7 +48,11 @@ String _date(DateTime d) {
 
 /// Ouvre les e-mails : la boîte de réception, ou ceux échangés avec une adresse.
 void openMail(BuildContext context, {String? withEmail, String? name}) {
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => MailPage(withEmail: withEmail, name: name)));
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => MailPage(withEmail: withEmail, name: name),
+    ),
+  );
 }
 
 /// E-mail depuis une fiche : dans l'appli si Gmail est relié, sinon l'appli de messagerie du téléphone.
@@ -68,20 +74,22 @@ class MailPage extends StatefulWidget {
   final List<Widget> extraActions;
   final TextEditingController? searchController; // recherche partagée avec l'onglet Messages
   final FocusNode? searchFocus;
+
   /// Onglet de l'accueil réglé sur une seule boîte (adresse), et son nom.
   final String? onlyAccount;
   final String? tabTitle;
-  const MailPage(
-      {super.key,
-      this.onlyAccount,
-      this.tabTitle,
-      this.withEmail,
-      this.name,
-      this.selector,
-      this.leading,
-      this.extraActions = const [],
-      this.searchController,
-      this.searchFocus});
+  const MailPage({
+    super.key,
+    this.onlyAccount,
+    this.tabTitle,
+    this.withEmail,
+    this.name,
+    this.selector,
+    this.leading,
+    this.extraActions = const [],
+    this.searchController,
+    this.searchFocus,
+  });
   @override
   State<MailPage> createState() => _MailPageState();
 }
@@ -89,8 +97,20 @@ class MailPage extends StatefulWidget {
 class _MailPageState extends State<MailPage> {
   List<MailItem>? _items;
   String? _error;
+
   /// conversations choisies (appui long) : supprimer, archiver, lu / non lu en une fois
   final Set<String> _picked = {};
+  String _folder = 'inbox';
+
+  /// boîte affichée (adresse) ; null : toutes les boîtes ensemble
+  late String? _box = widget.onlyAccount;
+
+  /// où reprendre, pour chaque boîte, pour charger les e-mails plus anciens (absent ou null : plus rien)
+  final Map<String, int?> _next = {};
+  bool _loadingMore = false;
+  int _gen = 0; // un chargement lancé avant un changement de dossier ou de recherche est ignoré
+
+  bool get _mine => _folder == 'sent' || _folder == 'drafts';
 
   Widget _threadTile(MailThread t, ColorScheme scheme) {
     final m = t.latest;
@@ -101,51 +121,99 @@ class _MailPageState extends State<MailPage> {
       if (!names.contains(who)) names.add(who);
     }
     final picked = _picked.contains(t.key);
+    final who = _mine ? 'À : ${m.toLabel.isEmpty ? '(personne)' : m.toLabel}' : (n > 1 && names.length > 1 ? names.join(', ') : m.fromName);
     return ListTile(
       selected: picked,
       leading: _picked.isNotEmpty
-          ? SizedBox(width: 40, child: Checkbox(value: picked, onChanged: (_) => _togglePick(t)))
-          : PlainAvatar(name: m.fromName, radius: 20),
-      title: Row(children: [
-        Expanded(
-          child: Text(n > 1 && names.length > 1 ? names.join(', ') : m.fromName,
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: t.unread ? FontWeight.w700 : FontWeight.normal)),
-        ),
-        if (n > 1)
-          Padding(
-            padding: const EdgeInsets.only(left: 6, right: 8),
-            child: Text('$n', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
+          ? SizedBox(
+              width: 40,
+              child: Checkbox(value: picked, onChanged: (_) => _togglePick(t)),
+            )
+          : PlainAvatar(name: _mine ? (m.toLabel.isEmpty ? '?' : m.toLabel) : m.fromName, radius: 20),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              who,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: t.unread ? FontWeight.w700 : FontWeight.normal),
+            ),
           ),
-        Text(_date(m.date), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-      ]),
-      subtitle: Text(_accounts().length > 1 ? '${m.subject} · ${_account(m.account)?.label ?? ''}' : m.subject,
-          maxLines: 1, overflow: TextOverflow.ellipsis),
+          if (n > 1)
+            Padding(
+              padding: const EdgeInsets.only(left: 6, right: 8),
+              child: Text(
+                '$n',
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
+              ),
+            ),
+          if (t.items.any((x) => x.starred))
+            const Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: Icon(Icons.star_rounded, size: 16, color: Color(0xFFF4B400)),
+            ),
+          Text(_date(m.date), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+        ],
+      ),
+      subtitle: Text(
+        _accounts().length > 1 && _box == null ? '${m.subject} · ${_account(m.account)?.label ?? ''}' : m.subject,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       onLongPress: () => _togglePick(t),
       onTap: () {
         if (_picked.isNotEmpty) return _togglePick(t);
+        if (_folder == 'drafts' && n == 1) {
+          openDraft(context, m).then((sent) {
+            if (sent && mounted) setState(() => _items?.remove(m));
+          });
+          return;
+        }
         Navigator.of(context)
-            .push(MaterialPageRoute(
-                builder: (_) => n == 1 ? MailReadPage(item: m) : MailThreadPage(thread: t)))
+            .push(
+              MaterialPageRoute(
+                builder: (_) => n == 1 ? MailReadPage(item: m) : MailThreadPage(thread: t),
+              ),
+            )
             .then((_) {
-          if (mounted) setState(() {});
-        });
+              if (!mounted) return;
+              // e-mail sorti du dossier pendant la lecture (corbeille, archive, spam…) : il disparaît de la liste
+              setState(() => _items?.removeWhere((x) => x.folder != _effectiveFolder));
+            });
       },
     );
   }
+
+  /// dossier réellement lu : une recherche depuis Réception cherche dans tous les e-mails (comme Gmail)
+  String get _effectiveFolder => _folder == 'inbox' && (_query ?? '').isNotEmpty ? 'all' : _folder;
 
   void _togglePick(MailThread t) => setState(() => _picked.contains(t.key) ? _picked.remove(t.key) : _picked.add(t.key));
 
   Future<void> _actOnPicked(String action) async {
     final threads = groupMailThreads(_items ?? const []).where((t) => _picked.contains(t.key)).toList();
     final mails = [for (final t in threads) ...t.items];
+    if (action == 'delete') {
+      final ok = await confirm(
+        context,
+        'Supprimer définitivement ?',
+        '${mails.length > 1 ? '${mails.length} e-mails seront effacés' : 'Cet e-mail sera effacé'} pour de bon, sans retour possible.',
+        ok: 'Supprimer',
+        danger: true,
+      );
+      if (!ok || !mounted) return;
+    }
     setState(_picked.clear);
     final ok = await mailAct(context, mails, action);
-    if (ok && (action == 'trash' || action == 'archive') && mounted) {
-      if (mounted) setState(() => _items?.removeWhere(mails.contains));
-    } else if (mounted) {
-      if (mounted) setState(() {});
+    if (!mounted) return;
+    final leaves = const {'trash', 'archive', 'spam', 'inbox', 'delete'}.contains(action) || (action == 'unstar' && _folder == 'starred');
+    if (ok && leaves) {
+      setState(() => _items?.removeWhere(mails.contains));
+    } else {
+      setState(() {});
     }
   }
+
   bool _ready = false;
   late final TextEditingController _search = widget.searchController ?? TextEditingController();
   Timer? _debounce;
@@ -184,133 +252,347 @@ class _MailPageState extends State<MailPage> {
     return parts.isEmpty ? null : parts.join(' ');
   }
 
+  /// boîtes affichées : celle choisie, sinon toutes (boîte retirée depuis = toutes, plutôt qu'une liste vide)
+  List<MailAccount> _shown() {
+    final all = _accounts();
+    final only = all.where((a) => a.email == _box).toList();
+    return only.isNotEmpty ? only : all;
+  }
+
+  /// Une page d'une boîte. Dossier absent de cette boîte : vide, sans erreur. Boîte injoignable : null.
+  Future<MailBatch?> _page(MailAccount a, {int? before}) async {
+    try {
+      return await MailService.list(a, folder: _folder, query: _query, before: before);
+    } on StateError {
+      return const MailBatch(<MailItem>[], null);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _load() async {
-    var all = _accounts();
-    // onglet réglé sur une boîte : seulement elle (boîte retirée depuis = toutes, plutôt qu'un onglet vide)
-    final only = all.where((a) => a.email == widget.onlyAccount).toList();
-    if (only.isNotEmpty) all = only;
+    final all = _shown();
     if (all.isEmpty) return;
-    setState(() => _error = null);
-    final failed = <String>[];
-    final results = await Future.wait(all.map((a) async {
-      try {
-        return await MailService.inbox(a, query: _query);
-      } catch (_) {
-        failed.add(a.label);
-        return <MailItem>[];
-      }
-    }));
-    if (!mounted) return;
-    final items = [for (final r in results) ...r]..sort((x, y) => y.date.compareTo(x.date));
-    if (mounted) setState(() {
+    final gen = ++_gen;
+    setState(() {
+      _error = null;
+      _loadingMore = false;
+    });
+    final results = await Future.wait(all.map((a) => _page(a)));
+    if (!mounted || gen != _gen) return;
+    final failed = [
+      for (var i = 0; i < all.length; i++)
+        if (results[i] == null) all[i].label,
+    ];
+    final items = [for (final r in results) ...?r?.items]..sort((x, y) => y.date.compareTo(x.date));
+    setState(() {
       _items = items;
+      _next
+        ..clear()
+        ..addAll({for (var i = 0; i < all.length; i++) all[i].email: results[i]?.next});
       // « tout marche sauf X » : on affiche ce qui a répondu, et on dit ce qui manque
       _error = failed.isEmpty
           ? null
           : failed.length == all.length
-              ? 'Connexion impossible. Vérifie ta connexion, ou relie de nouveau ta boîte (Réglages → E-mail).'
-              : 'Boîte ${failed.join(', ')} injoignable pour l\'instant.';
+          ? 'Connexion impossible. Vérifie ta connexion, ou relie de nouveau ta boîte (Réglages → E-mail).'
+          : 'Boîte ${failed.join(', ')} injoignable pour l\'instant.';
     });
+  }
+
+  bool get _hasMore => _next.values.any((v) => v != null);
+
+  /// E-mails plus anciens : la page suivante de chaque boîte, ajoutée sous les autres.
+  Future<void> _more() async {
+    if (_loadingMore || _items == null || !_hasMore) return;
+    final gen = _gen;
+    final todo = [
+      for (final a in _shown())
+        if (_next[a.email] != null) a,
+    ];
+    setState(() => _loadingMore = true);
+    final results = await Future.wait(todo.map((a) => _page(a, before: _next[a.email])));
+    if (!mounted || gen != _gen) return;
+    setState(() {
+      _loadingMore = false;
+      final known = {for (final m in _items!) '${m.account}|${m.box}|${m.uid}'};
+      for (var i = 0; i < todo.length; i++) {
+        final r = results[i];
+        if (r == null) continue; // boîte injoignable : on garde son repère, on réessaiera
+        _next[todo[i].email] = r.next;
+        for (final m in r.items) {
+          if (known.add('${m.account}|${m.box}|${m.uid}')) _items!.add(m);
+        }
+      }
+      _items!.sort((x, y) => y.date.compareTo(x.date));
+    });
+  }
+
+  void _openFolder(String id) {
+    if (id == _folder) return;
+    setState(() {
+      _folder = id;
+      _items = null;
+      _picked.clear();
+    });
+    _load();
+  }
+
+  Future<void> _boxPicked(String? v) async {
+    if (v == null || !mounted) return;
+    if (v == '+' || v == '=') {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => MailAccountsPage(startAdding: v == '+')));
+      if (!mounted) return;
+      setState(() => _items = null);
+      _load();
+      return;
+    }
+    final box = v == '*' ? null : v;
+    if (box == _box) return;
+    setState(() {
+      _box = box;
+      _items = null;
+      _picked.clear();
+    });
+    _load();
+  }
+
+  Widget _chips(ColorScheme scheme) {
+    final accounts = _accounts();
+    final boxLabel = _box == null || accounts.length == 1
+        ? (accounts.length > 1 ? 'Toutes les boîtes' : accounts.first.email.split('@').first)
+        : _box!.split('@').first;
+    return ChipCarousel(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: ActionChip(
+            avatar: const Icon(Icons.alternate_email, size: 18),
+            label: Row(mainAxisSize: MainAxisSize.min, children: [Text(boxLabel), const Icon(Icons.arrow_drop_down, size: 18)]),
+            onPressed: () async {
+              final accounts = _accounts();
+              final v = await showModalBottomSheet<String>(
+                context: context,
+                showDragHandle: true,
+                builder: (ctx) => SafeArea(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (accounts.length > 1)
+                          ListTile(
+                            leading: const Icon(Icons.all_inbox_outlined),
+                            title: const Text('Toutes les boîtes'),
+                            trailing: _box == null ? const Icon(Icons.check) : null,
+                            onTap: () => Navigator.pop(ctx, '*'),
+                          ),
+                        for (final a in accounts)
+                          ListTile(
+                            leading: const Icon(Icons.mail_outline),
+                            title: Text(a.email),
+                            subtitle: Text(a.label),
+                            trailing: _box == a.email || accounts.length == 1 ? const Icon(Icons.check) : null,
+                            onTap: () => Navigator.pop(ctx, a.email),
+                          ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.add_circle_outline),
+                          title: const Text('Ajouter une boîte mail'),
+                          onTap: () => Navigator.pop(ctx, '+'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+              await _boxPicked(v);
+            },
+          ),
+        ),
+        for (final f in mailFolders)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              avatar: Icon(_folderIcon(f.id), size: 18),
+              label: Text(f.label),
+              selected: _folder == f.id,
+              showCheckmark: false,
+              onSelected: (_) => _openFolder(f.id),
+            ),
+          ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final title = widget.name != null ? 'E-mails · ${widget.name}' : (widget.tabTitle ?? 'E-mails');
+    final folderName = mailFolders.firstWhere((f) => f.id == _folder).label;
+    final title = widget.name != null
+        ? 'E-mails · ${widget.name}'
+        : _folder == 'inbox'
+        ? (widget.tabTitle ?? 'E-mails')
+        : folderName;
     Widget body;
     if (!MailService.supported) {
       body = const _Info(
-          icon: Icons.desktop_windows_outlined,
-          text: 'Les e-mails sont disponibles dans l\'appli Android et l\'appli PC. Un navigateur ne peut pas se connecter directement à Gmail.');
+        icon: Icons.desktop_windows_outlined,
+        text: 'Les e-mails sont disponibles dans l\'appli Android et l\'appli PC. Un navigateur ne peut pas se connecter directement à Gmail.',
+      );
     } else if (!_ready) {
       body = const Center(child: CircularProgressIndicator());
     } else if (_account() == null) {
-      body = MailSetup(onDone: () {
-        if (mounted) setState(() {});
-        _load();
-      });
+      body = MailSetup(
+        onDone: () {
+          if (mounted) setState(() {});
+          _load();
+        },
+      );
     } else {
+      final threads = _items == null ? const <MailThread>[] : groupMailThreads(_items!);
       body = RefreshIndicator(
         onRefresh: _load,
-        child: ListView(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: TextField(
-              controller: _search,
-              focusNode: widget.searchFocus,
-              onChanged: _typed,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) {
-                if (mounted) setState(() => _items = null);
-                _load();
-              },
-              decoration: InputDecoration(
-                hintText: 'Rechercher dans mes e-mails',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: clearSearch(_search, onCleared: () => _typed('')),
-                isDense: true,
-                filled: true,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-              ),
-            ),
-          ),
-          if (_error != null && (_items?.isEmpty ?? true))
-            _Info(icon: Icons.cloud_off, text: _error!)
-          else if (_items == null)
-            const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
-          else if (_items!.isEmpty)
-            const _Info(icon: Icons.inbox_outlined, text: 'Aucun e-mail.')
-          else ...[
-            if (_error != null)
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n.metrics.axis == Axis.vertical && n.metrics.extentAfter < 800) _more();
+            return false;
+          },
+          child: ListView(
+            children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Text(_error!, style: TextStyle(color: scheme.error, fontSize: 13)),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                child: TextField(
+                  controller: _search,
+                  focusNode: widget.searchFocus,
+                  onChanged: _typed,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) {
+                    if (mounted) setState(() => _items = null);
+                    _load();
+                  },
+                  decoration: InputDecoration(
+                    hintText: _folder == 'inbox' ? 'Rechercher dans mes e-mails' : 'Rechercher dans $folderName',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: clearSearch(_search, onCleared: () => _typed('')),
+                    isDense: true,
+                    filled: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                  ),
+                ),
               ),
-            for (final t in groupMailThreads(_items!)) _threadTile(t, scheme),
-          ],
-        ]),
+              if (widget.withEmail == null) Padding(padding: const EdgeInsets.only(bottom: 4), child: _chips(scheme)),
+              if (_error != null && (_items?.isEmpty ?? true))
+                _Info(icon: Icons.cloud_off, text: _error!)
+              else if (_items == null)
+                const Padding(
+                  padding: EdgeInsets.all(40),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_items!.isEmpty)
+                _Info(icon: _folderIcon(_folder), text: _folder == 'inbox' ? 'Aucun e-mail.' : '$folderName : aucun e-mail.')
+              else ...[
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    child: Text(_error!, style: TextStyle(color: scheme.error, fontSize: 13)),
+                  ),
+                if (_folder == 'trash' || _folder == 'spam')
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                    child: Text(
+                      _folder == 'trash'
+                          ? 'Les e-mails restent ici 30 jours environ, puis ta boîte les efface. Appui long : restaurer ou supprimer.'
+                          : 'Appui long sur un e-mail : « Pas un spam » le remet dans ta boîte de réception.',
+                      style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                for (final t in threads) _threadTile(t, scheme),
+                if (_loadingMore)
+                  const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_hasMore)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                    child: Center(
+                      child: TextButton.icon(
+                        onPressed: _more,
+                        icon: const Icon(Icons.expand_more),
+                        label: const Text('Charger les e-mails plus anciens'),
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox(height: 96),
+              ],
+            ],
+          ),
+        ),
       );
     }
     if (_picked.isNotEmpty) {
-      final allRead = groupMailThreads(_items ?? const []).where((t) => _picked.contains(t.key)).every((t) => !t.unread);
+      final sel = groupMailThreads(_items ?? const []).where((t) => _picked.contains(t.key)).toList();
+      final allRead = sel.every((t) => !t.unread);
+      final allStarred = sel.every((t) => t.items.any((m) => m.starred));
+      final bin = _folder == 'trash' || _folder == 'spam';
       return Scaffold(
         appBar: AppBar(
           leading: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(_picked.clear)),
           title: Text('${_picked.length}'),
           actions: [
-            IconButton(
+            if (bin) ...[
+              TextButton.icon(
+                onPressed: () => _actOnPicked('inbox'),
+                icon: const Icon(Icons.restore_from_trash_outlined),
+                label: Text(_folder == 'spam' ? 'Pas un spam' : 'Restaurer'),
+              ),
+              IconButton(
+                tooltip: 'Supprimer définitivement',
+                icon: const Icon(Icons.delete_forever_outlined),
+                onPressed: () => _actOnPicked('delete'),
+              ),
+            ] else ...[
+              IconButton(
                 tooltip: allRead ? 'Marquer non lu' : 'Marquer lu',
                 icon: Icon(allRead ? Icons.mark_email_unread_outlined : Icons.mark_email_read_outlined),
-                onPressed: () => _actOnPicked(allRead ? 'unread' : 'read')),
-            IconButton(tooltip: 'Archiver', icon: const Icon(Icons.archive_outlined), onPressed: () => _actOnPicked('archive')),
-            IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: () => _actOnPicked('trash')),
+                onPressed: () => _actOnPicked(allRead ? 'unread' : 'read'),
+              ),
+              IconButton(
+                tooltip: allStarred ? 'Retirer l\'étoile' : 'Suivre (étoile)',
+                icon: Icon(allStarred ? Icons.star_rounded : Icons.star_border_rounded),
+                onPressed: () => _actOnPicked(allStarred ? 'unstar' : 'star'),
+              ),
+              if (_folder == 'inbox' || _folder == 'starred')
+                IconButton(tooltip: 'Archiver', icon: const Icon(Icons.archive_outlined), onPressed: () => _actOnPicked('archive')),
+              if (_folder == 'inbox' || _folder == 'all')
+                IconButton(tooltip: 'Signaler comme spam', icon: const Icon(Icons.report_outlined), onPressed: () => _actOnPicked('spam')),
+              IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: () => _actOnPicked('trash')),
+            ],
           ],
         ),
         body: body,
       );
     }
     return Scaffold(
-      appBar: AppBar(leading: widget.leading, title: Text(title), bottom: widget.selector, actions: [
-        ...widget.extraActions,
-        if (MailService.supported && _account() != null)
-          IconButton(
-            tooltip: 'Mes boîtes mail',
-            icon: const Icon(Icons.manage_accounts_outlined),
-            onPressed: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const MailAccountsPage()))
-                .then((_) {
-              if (mounted) {
-                if (mounted) setState(() => _items = null);
-                _load();
-              }
-            }),
-          ),
-      ]),
+      appBar: AppBar(
+        leading: widget.leading,
+        title: Text(title),
+        bottom: widget.selector,
+        actions: [
+          ...widget.extraActions,
+          if (MailService.supported && _account() != null)
+            IconButton(tooltip: 'Mes boîtes mail', icon: const Icon(Icons.manage_accounts_outlined), onPressed: () => _boxPicked('=')),
+        ],
+      ),
       body: body,
       floatingActionButton: MailService.supported && _account() != null
           ? FloatingActionButton.extended(
-              onPressed: () =>
-                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => ComposeMailPage(to: widget.withEmail))),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ComposeMailPage(to: widget.withEmail, from: _box),
+                ),
+              ),
               icon: const Icon(Icons.edit_outlined),
               label: const Text('Écrire'),
             )
@@ -319,19 +601,32 @@ class _MailPageState extends State<MailPage> {
   }
 }
 
+IconData _folderIcon(String id) => switch (id) {
+  'starred' => Icons.star_border_rounded,
+  'sent' => Icons.send_outlined,
+  'drafts' => Icons.drafts_outlined,
+  'all' => Icons.all_inbox_outlined,
+  'spam' => Icons.report_outlined,
+  'trash' => Icons.delete_outline,
+  _ => Icons.inbox_outlined,
+};
+
 class _Info extends StatelessWidget {
   final IconData icon;
   final String text;
   const _Info({required this.icon, required this.text});
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 56, color: Theme.of(context).colorScheme.outline),
-          const SizedBox(height: 12),
-          Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
-        ]),
-      );
+    padding: const EdgeInsets.all(32),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 56, color: Theme.of(context).colorScheme.outline),
+        const SizedBox(height: 12),
+        Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+      ],
+    ),
+  );
 }
 
 /// Relier une boîte mail : Gmail, La Poste, Orange, Free, SFR, Yahoo, iCloud… ou n'importe quelle autre.
@@ -381,112 +676,128 @@ class _MailSetupState extends State<MailSetup> {
       widget.onDone();
     } catch (_) {
       if (mounted) {
-        if (mounted) setState(() => _error = _preset?.appPasswordUrl != null
-            ? 'Connexion refusée. Vérifie l\'adresse et recopie le code d\'application.'
-            : 'Connexion refusée. Vérifie l\'adresse et le mot de passe.');
+        setState(
+            () => _error = _preset?.appPasswordUrl != null
+                ? 'Connexion refusée. Vérifie l\'adresse et recopie le code d\'application.'
+                : 'Connexion refusée. Vérifie l\'adresse et le mot de passe.',
+          );
       }
     }
     if (mounted) setState(() => _busy = false);
   }
 
   Widget _step(int n, String text, [Widget? action]) => Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          CircleAvatar(radius: 13, child: Text('$n', style: const TextStyle(fontSize: 13))),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CircleAvatar(radius: 13, child: Text('$n', style: const TextStyle(fontSize: 13))),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(text, style: const TextStyle(fontSize: 15, height: 1.35)),
               if (action != null) Padding(padding: const EdgeInsets.only(top: 6), child: action),
-            ]),
+            ],
           ),
-        ]),
-      );
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final p = _preset;
     final outlook = _provider == 'outlook';
-    return ListView(padding: const EdgeInsets.all(20), children: [
-      const Text('Relier une boîte mail', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 12),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final x in mailPresets)
-          ChoiceChip(label: Text(x.label), selected: _provider == x.id, onSelected: (_) => setState(() => _provider = x.id)),
-        ChoiceChip(label: const Text('Outlook / Hotmail'), selected: outlook, onSelected: (_) => setState(() => _provider = 'outlook')),
-        ChoiceChip(label: const Text('Autre'), selected: _provider == 'other', onSelected: (_) => setState(() => _provider = 'other')),
-      ]),
-      const SizedBox(height: 18),
-      if (outlook) ...[
-        const Text(
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const Text('Relier une boîte mail', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final x in mailPresets)
+              ChoiceChip(label: Text(x.label), selected: _provider == x.id, onSelected: (_) => setState(() => _provider = x.id)),
+            ChoiceChip(label: const Text('Outlook / Hotmail'), selected: outlook, onSelected: (_) => setState(() => _provider = 'outlook')),
+            ChoiceChip(label: const Text('Autre'), selected: _provider == 'other', onSelected: (_) => setState(() => _provider = 'other')),
+          ],
+        ),
+        const SizedBox(height: 18),
+        if (outlook) ...[
+          const Text(
             'Microsoft n\'autorise plus les applis comme Messagerie à lire Outlook avec un simple mot de passe. '
             'Le plus simple : faire suivre tes e-mails Outlook vers ta boîte Gmail. Ils arrivent alors ici, avec les autres.',
-            style: TextStyle(fontSize: 15, height: 1.35)),
-        const SizedBox(height: 14),
-        _step(1, 'Ouvre les réglages de transfert d\'Outlook (connecte-toi si besoin).',
+            style: TextStyle(fontSize: 15, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          _step(
+            1,
+            'Ouvre les réglages de transfert d\'Outlook (connecte-toi si besoin).',
             FilledButton.tonalIcon(
               onPressed: () => openUrl(context, Uri.parse('https://outlook.live.com/mail/0/options/mail/forwarding')),
               icon: const Icon(Icons.open_in_new, size: 18),
               label: const Text('Ouvrir Outlook'),
-            )),
-        _step(2, 'Active « Activer le transfert », écris ton adresse Gmail, coche « Conserver une copie », puis Enregistrer.'),
-      ] else ...[
-        if (p?.appPasswordUrl != null) ...[
-          _step(
-            1,
-            p!.id == 'gmail'
-                ? 'Ouvre la page Google « Mots de passe des applications » (active la validation en deux étapes si Google le demande).'
-                : 'Ouvre la page sécurité de ${p.label} et crée un « mot de passe d\'application ».',
-            FilledButton.tonalIcon(
-              onPressed: () => openUrl(context, Uri.parse(p.appPasswordUrl!)),
-              icon: const Icon(Icons.open_in_new, size: 18),
-              label: Text('Ouvrir la page ${p.label}'),
             ),
           ),
-          _step(2, 'Nomme-le « Messagerie », copie le code, puis reviens ici et colle-le.'),
-        ] else
-          Text(
+          _step(2, 'Active « Activer le transfert », écris ton adresse Gmail, coche « Conserver une copie », puis Enregistrer.'),
+        ] else ...[
+          if (p?.appPasswordUrl != null) ...[
+            _step(
+              1,
+              p!.id == 'gmail'
+                  ? 'Ouvre la page Google « Mots de passe des applications » (active la validation en deux étapes si Google le demande).'
+                  : 'Ouvre la page sécurité de ${p.label} et crée un « mot de passe d\'application ».',
+              FilledButton.tonalIcon(
+                onPressed: () => openUrl(context, Uri.parse(p.appPasswordUrl!)),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: Text('Ouvrir la page ${p.label}'),
+              ),
+            ),
+            _step(2, 'Nomme-le « Messagerie », copie le code, puis reviens ici et colle-le.'),
+          ] else
+            Text(
               _provider == 'other'
                   ? 'Ton adresse et ton mot de passe : l\'appli trouve les réglages toute seule.'
                   : 'Ton adresse ${p?.label ?? ''} et ton mot de passe habituel, c\'est tout.',
-              style: TextStyle(color: muted)),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _email,
-          keyboardType: TextInputType.emailAddress,
-          autofillHints: const [AutofillHints.email],
-          decoration: const InputDecoration(labelText: 'Adresse e-mail', border: OutlineInputBorder()),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _pw,
-          obscureText: p?.appPasswordUrl == null,
-          decoration: InputDecoration(labelText: p?.passwordLabel ?? 'Mot de passe', border: const OutlineInputBorder()),
-        ),
-        if (_error != null) ...[
-          const SizedBox(height: 10),
-          Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              style: TextStyle(color: muted),
+            ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            decoration: const InputDecoration(labelText: 'Adresse e-mail', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _pw,
+            obscureText: p?.appPasswordUrl == null,
+            decoration: InputDecoration(labelText: p?.passwordLabel ?? 'Mot de passe', border: const OutlineInputBorder()),
+          ),
+          if (_error != null) ...[const SizedBox(height: 10), Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))],
+          const SizedBox(height: 16),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: _busy ? null : _connect,
+            child: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Relier'),
+          ),
+          const SizedBox(height: 12),
+          Text('Tu peux délier une boîte à tout moment dans Réglages → E-mail.', style: TextStyle(fontSize: 13, color: muted)),
         ],
-        const SizedBox(height: 16),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-          onPressed: _busy ? null : _connect,
-          child: _busy
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('Relier'),
-        ),
-        const SizedBox(height: 12),
-        Text('Tu peux délier une boîte à tout moment dans Réglages → E-mail.', style: TextStyle(fontSize: 13, color: muted)),
       ],
-    ]);
+    );
   }
 }
 
 /// Mes boîtes mail : la liste, en ajouter une, en délier une.
 class MailAccountsPage extends StatefulWidget {
   final bool embedded; // sans barre de titre (onglet E-mails de Mes réseaux)
-  const MailAccountsPage({super.key, this.embedded = false});
+  final bool startAdding; // ouvrir directement sur « Ajouter une boîte mail »
+  const MailAccountsPage({super.key, this.embedded = false, this.startAdding = false});
   @override
   State<MailAccountsPage> createState() => _MailAccountsPageState();
 }
@@ -498,7 +809,7 @@ class _MailAccountsPageState extends State<MailAccountsPage> {
   void initState() {
     super.initState();
     store.loadMailConfig().then((_) {
-      if (mounted) setState(() => _adding = store.mailAccounts.isEmpty);
+      if (mounted) setState(() => _adding = widget.startAdding || store.mailAccounts.isEmpty);
     });
   }
 
@@ -506,37 +817,50 @@ class _MailAccountsPageState extends State<MailAccountsPage> {
   Widget build(BuildContext context) {
     final accounts = _accounts();
     final Widget body = !MailService.supported
-          ? const _Info(
-              icon: Icons.desktop_windows_outlined,
-              text: 'Les e-mails se relient depuis l\'appli Android ou PC.')
-          : _adding
-              ? MailSetup(onDone: () => setState(() => _adding = false))
-              : ListView(children: [
-                  for (final a in accounts)
-                    ListTile(
-                      leading: const Icon(Icons.mail_outline),
-                      title: Text(a.email),
-                      subtitle: Text(a.label),
-                      trailing: TextButton(
-                        onPressed: () async {
-                          final ok = await confirm(context, 'Délier ${a.email} ?',
-                              'Ses e-mails ne s\'afficheront plus dans Messagerie. Rien n\'est supprimé de ta boîte.',
-                              ok: 'Délier', danger: true);
-                          if (!ok) return;
-                          await store.setMailAccounts(store.mailAccounts.where((m) => m['email'] != a.email).toList());
-                          if (mounted) setState(() {});
-                        },
-                        child: const Text('Délier'),
-                      ),
-                    ),
-                  ListTile(
-                    leading: const Icon(Icons.add_circle_outline),
-                    title: const Text('Ajouter une boîte mail'),
-                    onTap: () => setState(() => _adding = true),
+        ? const _Info(icon: Icons.desktop_windows_outlined, text: 'Les e-mails se relient depuis l\'appli Android ou PC.')
+        : _adding
+        ? MailSetup(
+            onDone: () {
+              // ajoutée depuis la liste des e-mails : on y retourne tout de suite, la nouvelle boîte y est
+              if (widget.startAdding && !widget.embedded) return Navigator.pop(context);
+              setState(() => _adding = false);
+            },
+          )
+        : ListView(
+            children: [
+              for (final a in accounts)
+                ListTile(
+                  leading: const Icon(Icons.mail_outline),
+                  title: Text(a.email),
+                  subtitle: Text(a.label),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      final ok = await confirm(
+                        context,
+                        'Délier ${a.email} ?',
+                        'Ses e-mails ne s\'afficheront plus dans Messagerie. Rien n\'est supprimé de ta boîte.',
+                        ok: 'Délier',
+                        danger: true,
+                      );
+                      if (!ok) return;
+                      await store.setMailAccounts(store.mailAccounts.where((m) => m['email'] != a.email).toList());
+                      if (mounted) setState(() {});
+                    },
+                    child: const Text('Délier'),
                   ),
-                ]);
+                ),
+              ListTile(
+                leading: const Icon(Icons.add_circle_outline),
+                title: const Text('Ajouter une boîte mail'),
+                onTap: () => setState(() => _adding = true),
+              ),
+            ],
+          );
     if (widget.embedded) return body;
-    return Scaffold(appBar: AppBar(title: const Text('Mes boîtes mail')), body: body);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mes boîtes mail')),
+      body: body,
+    );
   }
 }
 
@@ -559,15 +883,60 @@ Future<bool> mailAct(BuildContext context, List<MailItem> mails, String action) 
           toast(context, '$what dans la corbeille');
         case 'archive':
           toast(context, '$what archivé${n > 1 ? 's' : ''}');
+        case 'spam':
+          toast(context, '$what dans le spam');
+        case 'inbox':
+          toast(context, '$what remis dans la boîte de réception');
+        case 'delete':
+          toast(context, '$what supprimé${n > 1 ? 's' : ''} définitivement');
       }
     }
     return true;
   } catch (_) {
     if (context.mounted) {
-      toast(context, action == 'archive' ? 'Cette boîte ne permet pas d\'archiver' : 'Action impossible pour l\'instant, réessaie');
+      toast(context, switch (action) {
+        'archive' => 'Cette boîte ne permet pas d\'archiver',
+        'spam' => 'Cette boîte n\'a pas de dossier spam',
+        _ => 'Action impossible pour l\'instant, réessaie',
+      });
     }
     return false;
   }
+}
+
+/// Brouillon : rouvert dans la page d'écriture, prêt à finir et envoyer (comme Gmail). Une fois envoyé, il
+/// est effacé des brouillons. Renvoie true s'il a été envoyé.
+Future<bool> openDraft(BuildContext context, MailItem m) async {
+  final a = _account(m.account);
+  if (a == null) return false;
+  if (m.body == null) {
+    toast(context, 'Ouverture du brouillon…');
+    try {
+      await MailService.open(a, m);
+    } catch (_) {
+      if (context.mounted) toast(context, 'Impossible d\'ouvrir ce brouillon, réessaie');
+      return false;
+    }
+  }
+  if (!context.mounted) return false;
+  final sent = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      builder: (_) => ComposeMailPage(
+        to: m.to.join(', '),
+        cc: m.cc,
+        subject: m.subject == '(sans objet)' ? '' : m.subject,
+        body: m.body,
+        from: m.account,
+        files: m.attachments,
+        title: 'Brouillon',
+      ),
+    ),
+  );
+  if (sent != true) return false;
+  try {
+    await MailService.act(a, [m], 'delete');
+  } catch (_) {} // brouillon resté en place : sans gravité, l'e-mail est bien parti
+  return true;
 }
 
 String _quote(MailItem r) =>
@@ -580,7 +949,8 @@ void composeFrom(BuildContext context, MailItem m, String kind) {
   String pre(String p) => subject.toLowerCase().startsWith('${p.toLowerCase()}:') ? subject : '$p: $subject';
   Widget page;
   if (kind == 'forward') {
-    final header = '\n\n---------- E-mail transféré ----------\nDe : ${m.fromName} <${m.fromEmail}>\n'
+    final header =
+        '\n\n---------- E-mail transféré ----------\nDe : ${m.fromName} <${m.fromEmail}>\n'
         'Date : ${_date(m.date)}\nObjet : ${m.subject}\n\n${m.body ?? ''}';
     // un transfert garde les pièces jointes (comme Gmail) ; on peut en retirer avant l'envoi
     page = ComposeMailPage(subject: pre('TR'), body: header, from: m.account, title: 'Transférer', files: m.attachments);
@@ -635,23 +1005,32 @@ class _MailThreadPageState extends State<MailThreadPage> {
           ),
         ],
       ),
-      body: ListView(children: [
-        for (final m in list)
-          ListTile(
-            leading: PlainAvatar(name: m.fromName, radius: 18),
-            title: Row(children: [
-              Expanded(
-                child: Text(m.fromName,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: m.seen ? FontWeight.normal : FontWeight.w700)),
+      body: ListView(
+        children: [
+          for (final m in list)
+            ListTile(
+              leading: PlainAvatar(name: m.fromName, radius: 18),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      m.fromName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: m.seen ? FontWeight.normal : FontWeight.w700),
+                    ),
+                  ),
+                  Text(_date(m.date), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                ],
               ),
-              Text(_date(m.date), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-            ]),
-            subtitle: Text(m.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
-            onTap: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => MailReadPage(item: m)))
-                .then((_) => mounted ? setState(() {}) : null),
-          ),
-      ]),
+              subtitle: Text(m.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () =>
+                  Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => MailReadPage(item: m)))
+                      .then((_) => mounted ? setState(() {}) : null),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -676,124 +1055,292 @@ class _MailReadPageState extends State<MailReadPage> {
       MailService.act(a, [widget.item], 'read').catchError((_) {});
     }
     if (a != null && widget.item.body == null) {
-      MailService.open(a, widget.item).then((_) {
-        if (mounted) setState(() {});
-      }, onError: (_) {
-        if (mounted) setState(() => _failed = true);
-      });
+      MailService.open(a, widget.item).then(
+        (_) {
+          if (mounted) setState(() {});
+        },
+        onError: (_) {
+          if (mounted) setState(() => _failed = true);
+        },
+      );
     }
+  }
+
+  Future<void> _move(String action) async {
+    final m = widget.item;
+    if (action == 'delete') {
+      final ok = await confirm(
+        context,
+        'Supprimer définitivement ?',
+        'Cet e-mail sera effacé pour de bon, sans retour possible.',
+        ok: 'Supprimer',
+        danger: true,
+      );
+      if (!ok || !mounted) return;
+    }
+    if (await mailAct(context, [m], action) && mounted) {
+      // sorti du dossier affiché : la liste le retire à notre retour
+      m.folder = switch (action) {
+        'trash' => 'trash',
+        'spam' => 'spam',
+        'archive' => 'all',
+        'inbox' => 'inbox',
+        _ => '-',
+      };
+      Navigator.pop(context);
+    }
+  }
+
+  void _attachmentsSheet() {
+    final m = widget.item;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [
+              if (m.attachments.length > 1 && !kIsWeb)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () => saveAllBytes(context, [for (final f in m.attachments) (f.name, f.bytes)]),
+                    icon: const Icon(Icons.download_rounded, size: 18),
+                    label: const Text('Tout enregistrer'),
+                  ),
+                ),
+              for (final f in m.attachments) _AttachmentTile(file: f),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final m = widget.item;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Scaffold(
-      appBar: AppBar(actions: [
-        IconButton(
-          tooltip: 'Supprimer',
-          icon: const Icon(Icons.delete_outline),
-          onPressed: () async {
-            if (await mailAct(context, [m], 'trash') && context.mounted) Navigator.pop(context);
-          },
-        ),
-        IconButton(
-          tooltip: 'Archiver',
-          icon: const Icon(Icons.archive_outlined),
-          onPressed: () async {
-            if (await mailAct(context, [m], 'archive') && context.mounted) Navigator.pop(context);
-          },
-        ),
-        PopupMenuButton<String>(
-          onSelected: (v) async {
-            if (v == 'unread') {
-              if (await mailAct(context, [m], 'unread') && context.mounted) Navigator.pop(context);
-            } else if (v == 'plain') {
-              setState(() => _plain = !_plain);
-            } else if (v == 'important') {
-              final on = !store.settings.isImportantSender(m.fromEmail);
-              await setImportantSender(m.fromEmail, on);
-              if (context.mounted) {
-                toast(context, on ? '⭐ ${m.fromName} : expéditeur important' : '${m.fromName} retiré des importants');
-                setState(() {});
-              }
-            } else {
-              composeFrom(context, m, v);
-            }
-          },
-          itemBuilder: (_) => [
-            PopupMenuItem(
-                value: 'important',
-                child: ListTile(
-                    leading: Icon(store.settings.isImportantSender(m.fromEmail) ? Icons.star_rounded : Icons.star_border_rounded),
-                    title: Text(store.settings.isImportantSender(m.fromEmail) ? 'Retirer des importants' : 'Expéditeur important'))),
-            const PopupMenuItem(value: 'all', child: ListTile(leading: Icon(Icons.reply_all), title: Text('Répondre à tous'))),
-            const PopupMenuItem(value: 'forward', child: ListTile(leading: Icon(Icons.forward_outlined), title: Text('Transférer'))),
-            const PopupMenuItem(value: 'unread', child: ListTile(leading: Icon(Icons.mark_email_unread_outlined), title: Text('Marquer non lu'))),
-            if (m.html != null && mailHtmlSupported)
-              PopupMenuItem(
-                  value: 'plain',
-                  child: ListTile(
-                      leading: Icon(_plain ? Icons.web_outlined : Icons.notes_rounded),
-                      title: Text(_plain ? 'Mise en page d\'origine' : 'Texte simple'))),
-          ],
-        ),
-        IconButton(
-          tooltip: 'Ouvrir dans Gmail',
-          icon: const Icon(Icons.open_in_new),
-          onPressed: () => openUrl(context, Uri.parse('https://mail.google.com/mail/u/0/#search/rfc822msgid:${Uri.encodeComponent(m.messageId ?? '')}')),
-        ),
-      ]),
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 100), children: [
-        SelectableText(m.subject, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
-        Row(children: [
+    final bin = m.folder == 'trash' || m.folder == 'spam';
+    final web = !_failed && m.body != null && m.html != null && mailHtmlSupported && !_plain;
+    final header = <Widget>[
+      SelectableText(
+        m.subject,
+        maxLines: web ? 3 : null,
+        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 12),
+      Row(
+        children: [
           PlainAvatar(name: m.fromName, radius: 18),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(m.fromName, style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text(m.fromEmail, style: TextStyle(fontSize: 12, color: muted)),
-            ]),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  m.fromName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  m.to.isEmpty ? m.fromEmail : '${m.fromEmail} → ${m.to.join(', ')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: muted),
+                ),
+              ],
+            ),
           ),
           Text(_date(m.date), style: TextStyle(fontSize: 12, color: muted)),
-        ]),
-        const Divider(height: 28),
-        if (_failed)
-          const Text('Impossible de charger cet e-mail. Ouvre-le dans Gmail avec le bouton en haut.')
-        else if (m.body == null)
-          const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
-        else if (m.html != null && mailHtmlSupported && !_plain)
-          MailHtmlView(
-            key: ValueKey('${m.account}|${m.uid}'),
-            html: m.html!,
-            onMailto: (to) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ComposeMailPage(to: to, from: m.account))),
-            onFailed: () {
-              if (mounted && !_plain) setState(() => _plain = true);
-            },
-          )
-        else
-          SelectableText(m.body!.isEmpty ? '(message vide)' : m.body!, style: const TextStyle(fontSize: 15.5, height: 1.4)),
-        if (m.attachments.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          Row(children: [
-            Icon(Icons.attach_file, size: 18, color: muted),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(m.attachments.length > 1 ? '${m.attachments.length} pièces jointes' : '1 pièce jointe',
-                  style: TextStyle(fontWeight: FontWeight.w600, color: muted)),
-            ),
-            if (m.attachments.length > 1 && !kIsWeb)
-              TextButton.icon(
-                onPressed: () => saveAllBytes(context, [for (final f in m.attachments) (f.name, f.bytes)]),
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('Tout enregistrer'),
-              ),
-          ]),
-          const SizedBox(height: 6),
-          for (final f in m.attachments) _AttachmentTile(file: f),
         ],
-      ]),
+      ),
+    ];
+    final attachRow = m.attachments.isEmpty
+        ? null
+        : Row(
+            children: [
+              Icon(Icons.attach_file, size: 18, color: muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  m.attachments.length > 1 ? '${m.attachments.length} pièces jointes' : '1 pièce jointe',
+                  style: TextStyle(fontWeight: FontWeight.w600, color: muted),
+                ),
+              ),
+              if (web)
+                TextButton(onPressed: _attachmentsSheet, child: const Text('Voir'))
+              else if (m.attachments.length > 1 && !kIsWeb)
+                TextButton.icon(
+                  onPressed: () => saveAllBytes(context, [for (final f in m.attachments) (f.name, f.bytes)]),
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Tout enregistrer'),
+                ),
+            ],
+          );
+    Widget body;
+    if (web) {
+      // mise en page d'origine : la page de l'e-mail défile elle-même, sur toute la hauteur (rien n'est coupé,
+      // même pour les très longues lettres d'information), et se zoome avec deux doigts comme dans Gmail
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: header),
+          ),
+          if (attachRow != null)
+            InkWell(
+              onTap: _attachmentsSheet,
+              child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 8, 4), child: attachRow),
+            ),
+          const Divider(height: 1),
+          Expanded(
+            child: MailHtmlView(
+              key: ValueKey('${m.account}|${m.box}|${m.uid}'),
+              html: m.html!,
+              onMailto: (to) => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ComposeMailPage(to: to, from: m.account),
+                ),
+              ),
+              onFailed: () {
+                if (mounted && !_plain) setState(() => _plain = true);
+              },
+            ),
+          ),
+        ],
+      );
+    } else {
+      body = ListView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 100),
+        children: [
+          ...header,
+          const Divider(height: 28),
+          if (_failed)
+            const Text('Impossible de charger cet e-mail. Vérifie ta connexion puis rouvre-le.')
+          else if (m.body == null)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else
+            SelectableText(m.body!.isEmpty ? '(message vide)' : m.body!, style: const TextStyle(fontSize: 15.5, height: 1.4)),
+          if (attachRow != null) ...[
+            const SizedBox(height: 20),
+            attachRow,
+            const SizedBox(height: 6),
+            for (final f in m.attachments) _AttachmentTile(file: f),
+          ],
+        ],
+      );
+    }
+    final gmail = _account(m.account)?.imapHost.contains('gmail') ?? false;
+    return Scaffold(
+      appBar: AppBar(
+        actions: [
+          IconButton(
+            tooltip: m.starred ? 'Retirer l\'étoile' : 'Suivre (étoile)',
+            icon: Icon(m.starred ? Icons.star_rounded : Icons.star_border_rounded, color: m.starred ? const Color(0xFFF4B400) : null),
+            onPressed: () async {
+              await mailAct(context, [m], m.starred ? 'unstar' : 'star');
+              if (mounted) setState(() {});
+            },
+          ),
+          if (bin)
+            IconButton(
+              tooltip: m.folder == 'spam' ? 'Pas un spam' : 'Restaurer',
+              icon: const Icon(Icons.restore_from_trash_outlined),
+              onPressed: () => _move('inbox'),
+            )
+          else
+            IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: () => _move('trash')),
+          if (m.folder == 'inbox' || m.folder == 'starred')
+            IconButton(tooltip: 'Archiver', icon: const Icon(Icons.archive_outlined), onPressed: () => _move('archive')),
+          PopupMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'unread') {
+                if (await mailAct(context, [m], 'unread') && context.mounted) Navigator.pop(context);
+              } else if (v == 'plain') {
+                setState(() => _plain = !_plain);
+              } else if (v == 'spam' || v == 'delete' || v == 'inbox') {
+                await _move(v);
+              } else if (v == 'gmail') {
+                openUrl(
+                  context,
+                  Uri.parse('https://mail.google.com/mail/u/0/#search/rfc822msgid:${Uri.encodeComponent(m.messageId ?? '')}'),
+                );
+              } else if (v == 'important') {
+                final on = !store.settings.isImportantSender(m.fromEmail);
+                await setImportantSender(m.fromEmail, on);
+                if (context.mounted) {
+                  toast(context, on ? '⭐ ${m.fromName} : expéditeur important' : '${m.fromName} retiré des importants');
+                  setState(() {});
+                }
+              } else {
+                composeFrom(context, m, v);
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'all',
+                child: ListTile(leading: Icon(Icons.reply_all), title: Text('Répondre à tous')),
+              ),
+              const PopupMenuItem(
+                value: 'forward',
+                child: ListTile(leading: Icon(Icons.forward_outlined), title: Text('Transférer')),
+              ),
+              const PopupMenuItem(
+                value: 'unread',
+                child: ListTile(leading: Icon(Icons.mark_email_unread_outlined), title: Text('Marquer non lu')),
+              ),
+              PopupMenuItem(
+                value: 'important',
+                child: ListTile(
+                  leading: Icon(
+                    store.settings.isImportantSender(m.fromEmail) ? Icons.notifications_off_outlined : Icons.notifications_active_outlined,
+                  ),
+                  title: Text(store.settings.isImportantSender(m.fromEmail) ? 'Retirer des importants' : 'Expéditeur important'),
+                ),
+              ),
+              if (!bin && m.folder != 'sent' && m.folder != 'drafts')
+                const PopupMenuItem(
+                  value: 'spam',
+                  child: ListTile(leading: Icon(Icons.report_outlined), title: Text('Signaler comme spam')),
+                ),
+              if (m.folder == 'all' || m.folder == 'starred')
+                const PopupMenuItem(
+                  value: 'inbox',
+                  child: ListTile(leading: Icon(Icons.move_to_inbox_outlined), title: Text('Remettre dans la boîte de réception')),
+                ),
+              if (bin)
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(leading: Icon(Icons.delete_forever_outlined), title: Text('Supprimer définitivement')),
+                ),
+              if (m.html != null && mailHtmlSupported)
+                PopupMenuItem(
+                  value: 'plain',
+                  child: ListTile(
+                    leading: Icon(_plain ? Icons.web_outlined : Icons.notes_rounded),
+                    title: Text(_plain ? 'Mise en page d\'origine' : 'Texte simple'),
+                  ),
+                ),
+              if (gmail)
+                const PopupMenuItem(
+                  value: 'gmail',
+                  child: ListTile(leading: Icon(Icons.open_in_new), title: Text('Ouvrir dans Gmail')),
+                ),
+            ],
+          ),
+        ],
+      ),
+      body: body,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => composeFrom(context, m, 'reply'),
         icon: const Icon(Icons.reply),
@@ -845,8 +1392,12 @@ class _AttachmentTile extends StatelessWidget {
           child: preview
               ? ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: Image.memory(file.bytes,
-                      fit: BoxFit.cover, cacheWidth: 132, errorBuilder: (_, _, _) => Icon(_icon, color: scheme.primary)),
+                  child: Image.memory(
+                    file.bytes,
+                    fit: BoxFit.cover,
+                    cacheWidth: 132,
+                    errorBuilder: (_, _, _) => Icon(_icon, color: scheme.primary),
+                  ),
                 )
               : Icon(_icon, color: scheme.primary, size: 30),
         ),
@@ -871,8 +1422,17 @@ class ComposeMailPage extends StatefulWidget {
   final String? title;
   final MailItem? replyTo;
   final List<MailAttachment> files; // déjà jointes (transfert : celles de l'e-mail d'origine)
-  const ComposeMailPage(
-      {super.key, this.to, this.cc = const [], this.subject, this.body, this.from, this.title, this.replyTo, this.files = const []});
+  const ComposeMailPage({
+    super.key,
+    this.to,
+    this.cc = const [],
+    this.subject,
+    this.body,
+    this.from,
+    this.title,
+    this.replyTo,
+    this.files = const [],
+  });
   @override
   State<ComposeMailPage> createState() => _ComposeMailPageState();
 }
@@ -912,7 +1472,7 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
       await MailService.send(a, to: to, cc: cc, subject: _subject.text, body: body, files: _files, replyTo: widget.replyTo);
       if (!mounted) return;
       toast(context, 'E-mail envoyé');
-      Navigator.pop(context);
+      Navigator.pop(context, true);
     } catch (_) {
       if (mounted) {
         if (mounted) setState(() => _sending = false);
@@ -939,33 +1499,47 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
           ),
         ],
       ),
-      body: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-        if (_accounts().length > 1)
-          DropdownButtonFormField<String>(
-            initialValue: _from,
-            decoration: const InputDecoration(labelText: 'De'),
-            items: [for (final a in _accounts()) DropdownMenuItem(value: a.email, child: Text(a.email))],
-            onChanged: (v) => setState(() => _from = v),
+      body: ListView(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        children: [
+          if (_accounts().length > 1)
+            DropdownButtonFormField<String>(
+              initialValue: _from,
+              decoration: const InputDecoration(labelText: 'De'),
+              items: [for (final a in _accounts()) DropdownMenuItem(value: a.email, child: Text(a.email))],
+              onChanged: (v) => setState(() => _from = v),
+            ),
+          TextField(
+            controller: _to,
+            decoration: const InputDecoration(labelText: 'À'),
+            keyboardType: TextInputType.emailAddress,
           ),
-        TextField(controller: _to, decoration: const InputDecoration(labelText: 'À'), keyboardType: TextInputType.emailAddress),
-        if (widget.cc.isNotEmpty)
-          TextField(controller: _cc, decoration: const InputDecoration(labelText: 'Cc'), keyboardType: TextInputType.emailAddress),
-        TextField(controller: _subject, decoration: const InputDecoration(labelText: 'Objet')),
-        for (final f in _files)
-          Chip(
-            avatar: const Icon(Icons.insert_drive_file_outlined, size: 18),
-            label: Text(f.name),
-            onDeleted: () => setState(() => _files.remove(f)),
+          if (widget.cc.isNotEmpty)
+            TextField(
+              controller: _cc,
+              decoration: const InputDecoration(labelText: 'Cc'),
+              keyboardType: TextInputType.emailAddress,
+            ),
+          TextField(
+            controller: _subject,
+            decoration: const InputDecoration(labelText: 'Objet'),
           ),
-        TextField(
-          controller: _body,
-          autofocus: widget.to != null || widget.body != null,
-          minLines: 10,
-          maxLines: null,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(hintText: 'Ton message', border: InputBorder.none),
-        ),
-      ]),
+          for (final f in _files)
+            Chip(
+              avatar: const Icon(Icons.insert_drive_file_outlined, size: 18),
+              label: Text(f.name),
+              onDeleted: () => setState(() => _files.remove(f)),
+            ),
+          TextField(
+            controller: _body,
+            autofocus: widget.to != null || widget.body != null,
+            minLines: 10,
+            maxLines: null,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(hintText: 'Ton message', border: InputBorder.none),
+          ),
+        ],
+      ),
     );
   }
 }
