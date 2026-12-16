@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.2
+- Les e-mails s'affichent comme dans Gmail : mise en page, couleurs, logos et images au lieu de liens illisibles.
+- Les images placées dans le texte d'un e-mail y restent, au lieu d'apparaître en pièce jointe.
+- Besoin du texte brut ? ⋮ → « Texte simple ».
+
 ## 2.10.1
 - Sur PC, élargis ou rétrécis la liste des conversations en faisant glisser la bande verticale (double-clic pour revenir à la taille d'origine).
 - Les étiquettes défilent en carrousel : flèches ‹ ›, molette ou glisser, toutes sont accessibles. La recherche reste en haut quand tu fais défiler.

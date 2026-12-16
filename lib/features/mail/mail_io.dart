@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:enough_mail/enough_mail.dart' hide MailAccount;
 
+import 'mail_html.dart';
 import 'mail_models.dart';
 
 /// Gmail en IMAP/SMTP avec un mot de passe d'application. Une connexion courte par action : simple et robuste.
@@ -175,30 +177,13 @@ class MailService {
         final r = await c.uidFetchMessage(m.uid, 'BODY.PEEK[]');
         final mm = r.messages.firstOrNull;
         if (mm == null) return m..body = '';
-        var text = mm.decodeTextPlainPart();
-        if (text == null || text.trim().isEmpty) {
-          final html = mm.decodeTextHtmlPart() ?? '';
-          text = html
-              .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
-              .replaceAll(RegExp(r'<br\s*/?>|</p>|</div>|</tr>', caseSensitive: false), '\n')
-              .replaceAll(RegExp(r'<[^>]+>'), '')
-              .replaceAll('&nbsp;', ' ')
-              .replaceAll('&amp;', '&')
-              .replaceAll('&lt;', '<')
-              .replaceAll('&gt;', '>')
-              .replaceAll('&#39;', "'")
-              .replaceAll('&quot;', '"')
-              .replaceAll(RegExp(r'\n\s*\n\s*\n+'), '\n\n');
-        }
-        m.body = text.trim();
-        m.attachments = attachmentsOf(mm);
-        return m;
+        return applyContent(m, mm);
       });
 
   /// Toutes les pièces jointes d'un e-mail, déjà décodées : fichiers « joints », mais aussi images ou
   /// documents nommés placés dans le corps (Apple Mail, Outlook…) et e-mails transférés en pièce jointe.
   /// Les petites images sans nom (logos de signature) sont laissées de côté.
-  static List<MailAttachment> attachmentsOf(MimePart root) {
+  static List<MailAttachment> attachmentsOf(MimePart root, {bool includeLogos = false}) {
     final out = <MailAttachment>[];
     void walk(MimePart p, {bool top = false}) {
       final children = p.parts;
@@ -230,18 +215,55 @@ class MailService {
         bytes = p.decodeContentBinary();
       } catch (_) {}
       if (bytes == null || bytes.isEmpty) return;
+      final cid = p.getHeaderValue('content-id')?.trim().replaceAll(RegExp(r'^<|>$'), '').toLowerCase();
+      var logo = false;
       if (name == null || name.isEmpty) {
         // sans nom : on garde seulement ce qui est vraiment joint, ou une vraie photo (pas un logo)
-        if (disposition != ContentDisposition.attachment && !(type.top == MediaToptype.image && bytes.length > 30 * 1024)) return;
+        logo = disposition != ContentDisposition.attachment && !(type.top == MediaToptype.image && bytes.length > 30 * 1024);
+        if (logo && !(includeLogos && cid != null && type.top == MediaToptype.image)) return;
         name = 'piece-jointe-${out.length + 1}';
       }
-      out.add(MailAttachment(name, bytes, type.text));
+      out.add(MailAttachment(name, bytes, type.text, cid: (cid == null || cid.isEmpty) ? null : cid, logo: logo));
     }
 
     try {
       walk(root, top: true);
     } catch (_) {}
     return out;
+  }
+
+  /// Remplit un e-mail à partir de son contenu complet : texte, mise en page d'origine, pièces jointes.
+  static MailItem applyContent(MailItem m, MimeMessage mm) {
+    var text = mm.decodeTextPlainPart();
+    if (text == null || text.trim().isEmpty) {
+      final html = mm.decodeTextHtmlPart() ?? '';
+      text = html
+          .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
+          .replaceAll(RegExp(r'<br\s*/?>|</p>|</div>|</tr>', caseSensitive: false), '\n')
+          .replaceAll(RegExp(r'<[^>]+>'), '')
+          .replaceAll('&nbsp;', ' ')
+          .replaceAll('&amp;', '&')
+          .replaceAll('&lt;', '<')
+          .replaceAll('&gt;', '>')
+          .replaceAll('&#39;', "'")
+          .replaceAll('&quot;', '"')
+          .replaceAll(RegExp(r'\n\s*\n\s*\n+'), '\n\n');
+    }
+    m.body = text.trim();
+    final all = attachmentsOf(mm, includeLogos: true);
+    final rawHtml = mm.decodeTextHtmlPart();
+    if (rawHtml != null && rawHtml.trim().isNotEmpty) {
+      // images placées dans le texte (logos, photos collées) : affichées dedans, pas en pièce jointe (comme Gmail)
+      final used = referencedCids(rawHtml);
+      m.html = mailHtmlDocument(rawHtml, cids: {
+        for (final f in all)
+          if (f.cid != null && used.contains(f.cid)) f.cid!: 'data:${f.mime};base64,${base64Encode(f.bytes)}',
+      });
+      m.attachments = [for (final f in all) if (f.cid == null || !used.contains(f.cid)) if (!f.logo) f];
+    } else {
+      m.attachments = [for (final f in all) if (!f.logo) f];
+    }
+    return m;
   }
 
   /// Actions sur des e-mails d'une même boîte : « trash » (corbeille), « archive », « read », « unread ».

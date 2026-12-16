@@ -9,6 +9,7 @@ import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import '../media/open_file.dart';
 import '../media/save.dart';
+import 'mail_html_view.dart';
 import 'mail_notify.dart';
 import 'mail_service.dart';
 
@@ -664,6 +665,7 @@ class MailReadPage extends StatefulWidget {
 
 class _MailReadPageState extends State<MailReadPage> {
   bool _failed = false;
+  bool _plain = false; // texte simple demandé, ou mise en page impossible à afficher
 
   @override
   void initState() {
@@ -706,6 +708,8 @@ class _MailReadPageState extends State<MailReadPage> {
           onSelected: (v) async {
             if (v == 'unread') {
               if (await mailAct(context, [m], 'unread') && context.mounted) Navigator.pop(context);
+            } else if (v == 'plain') {
+              setState(() => _plain = !_plain);
             } else if (v == 'important') {
               final on = !store.settings.isImportantSender(m.fromEmail);
               await setImportantSender(m.fromEmail, on);
@@ -726,6 +730,12 @@ class _MailReadPageState extends State<MailReadPage> {
             const PopupMenuItem(value: 'all', child: ListTile(leading: Icon(Icons.reply_all), title: Text('Répondre à tous'))),
             const PopupMenuItem(value: 'forward', child: ListTile(leading: Icon(Icons.forward_outlined), title: Text('Transférer'))),
             const PopupMenuItem(value: 'unread', child: ListTile(leading: Icon(Icons.mark_email_unread_outlined), title: Text('Marquer non lu'))),
+            if (m.html != null && mailHtmlSupported)
+              PopupMenuItem(
+                  value: 'plain',
+                  child: ListTile(
+                      leading: Icon(_plain ? Icons.web_outlined : Icons.notes_rounded),
+                      title: Text(_plain ? 'Mise en page d\'origine' : 'Texte simple'))),
           ],
         ),
         IconButton(
@@ -753,6 +763,15 @@ class _MailReadPageState extends State<MailReadPage> {
           const Text('Impossible de charger cet e-mail. Ouvre-le dans Gmail avec le bouton en haut.')
         else if (m.body == null)
           const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+        else if (m.html != null && mailHtmlSupported && !_plain)
+          MailHtmlView(
+            key: ValueKey('${m.account}|${m.uid}'),
+            html: m.html!,
+            onMailto: (to) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ComposeMailPage(to: to, from: m.account))),
+            onFailed: () {
+              if (mounted && !_plain) setState(() => _plain = true);
+            },
+          )
         else
           SelectableText(m.body!.isEmpty ? '(message vide)' : m.body!, style: const TextStyle(fontSize: 15.5, height: 1.4)),
         if (m.attachments.isNotEmpty) ...[

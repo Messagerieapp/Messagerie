@@ -16,6 +16,7 @@ class MailItem {
   final bool inAll; // listé depuis « Tous les messages » (recherche)
   String account = ''; // adresse de la boîte d'où vient l'e-mail
   String? body; // chargé à l'ouverture
+  String? html; // mise en page d'origine (images intégrées comprises), chargée à l'ouverture
   List<MailAttachment> attachments = []; // pièces jointes, chargées à l'ouverture
   MailItem({
     required this.uid,
@@ -96,7 +97,9 @@ class MailAttachment {
   final String name;
   final Uint8List bytes;
   final String mime;
-  MailAttachment(this.name, this.bytes, this.mime);
+  final String? cid; // identifiant d'une image placée dans le texte (« cid: »)
+  final bool logo; // petite image sans nom (logo de signature) : jamais montrée en pièce jointe
+  MailAttachment(this.name, this.bytes, this.mime, {this.cid, this.logo = false});
   int get size => bytes.length;
   bool get isImage => mime.toLowerCase().startsWith('image/');
 }
