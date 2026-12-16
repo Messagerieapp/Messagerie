@@ -428,8 +428,20 @@ class _MailPageState extends State<MailPage> {
     );
   }
 
+  /// Retour (bouton de la souris, geste du téléphone) : quitte d'abord la sélection, puis revient
+  /// à la boîte de réception depuis un autre dossier, comme Gmail ; seulement ensuite il quitte la page.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    canPop: _picked.isEmpty && (_folder == 'inbox' || widget.withEmail != null),
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop) return;
+      if (_picked.isNotEmpty) return setState(_picked.clear);
+      _openFolder('inbox');
+    },
+    child: _screen(context),
+  );
+
+  Widget _screen(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final folderName = mailFolders.firstWhere((f) => f.id == _folder).label;
     final title = widget.name != null

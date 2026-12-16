@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.6
+- Sur PC, le bouton « page précédente » de la souris revient à l'écran précédent, partout dans l'appli.
+- Dans les e-mails, ce bouton (ou le retour du téléphone) ramène d'un dossier à la boîte de réception.
+
 ## 2.10.5
 - Correction : la liste des e-mails et le nom des dossiers s'affichent de nouveau (page vide en 2.10.4).
 

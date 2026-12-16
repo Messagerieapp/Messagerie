@@ -6,6 +6,7 @@ import 'features/chat/conversation.dart';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kBackMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -157,7 +158,7 @@ class _MessagerieAppState extends State<MessagerieApp> {
         builder: (context, child) => ColoredBox(
           color: Theme.of(context).colorScheme.surface,
           // mini-fenêtre flottante (message ou liste) par-dessus toute l'appli
-          child: SafeArea(top: false, child: FloatingNoteLayer(child: child ?? const SizedBox.shrink())),
+          child: SafeArea(top: false, child: MouseBackButton(child: FloatingNoteLayer(child: child ?? const SizedBox.shrink()))),
         ),
         home: ListenableBuilder(
           listenable: store,
@@ -169,6 +170,23 @@ class _MessagerieAppState extends State<MessagerieApp> {
       ),
     );
   }
+}
+
+/// Bouton « page précédente » de la souris (sur le côté) : revient à l'écran précédent, partout dans l'appli,
+/// comme la flèche ← en haut à gauche ou le geste retour du téléphone.
+class MouseBackButton extends StatelessWidget {
+  final Widget child;
+  const MouseBackButton({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (e) {
+      if (e.kind == PointerDeviceKind.mouse && (e.buttons & kBackMouseButton) != 0) {
+        appNavigatorKey.currentState?.maybePop();
+      }
+    },
+    child: child,
+  );
 }
 
 /// Thème de l'appli (clair ou sombre), aussi utilisé par la mini-fenêtre.
