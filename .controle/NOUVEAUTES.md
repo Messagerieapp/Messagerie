@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.3
+- La mise à jour sur PC télécharge enfin la bonne version (elle restait bloquée en 2.9.99).
+
 ## 2.10.2
 - Les e-mails s'affichent comme dans Gmail : mise en page, couleurs, logos et images au lieu de liens illisibles.
 - Les images placées dans le texte d'un e-mail y restent, au lieu d'apparaître en pièce jointe.

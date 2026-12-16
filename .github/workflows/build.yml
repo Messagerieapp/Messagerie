@@ -83,10 +83,22 @@ jobs:
           fi
       - run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_VERSION=$APP_VERSION --dart-define=DEFAULT_HS=${{ secrets.DEFAULT_HS }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk Messagerie.apk
+      # APK allégé (téléphones 64 bits seulement, ~65 Mo au lieu de ~165) pour le serveur : l'envoi complet
+      # (APK + web + .exe) dépassait la taille acceptée par le serveur (erreur 413 en 2.10.0).
+      # En cas d'échec, on garde l'APK complet.
+      - name: APK allégé pour le serveur
+        continue-on-error: true
+        run: |
+          flutter build apk --release --split-per-abi --target-platform android-arm64 --build-number=${{ github.run_number }} --dart-define=APP_VERSION=$APP_VERSION --dart-define=DEFAULT_HS=${{ secrets.DEFAULT_HS }}
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Messagerie-arm64.apk
+          ls -la Messagerie.apk Messagerie-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: Messagerie.apk
+          path: |
+            Messagerie.apk
+            Messagerie-arm64.apk
+          if-no-files-found: warn
 
   windows:
     runs-on: windows-latest
@@ -214,15 +226,20 @@ jobs:
         run: |
           if [ -z "$HS" ]; then echo "Adresse du serveur inconnue : rien envoyé"; exit 0; fi
           args=(-F "version=$APP_VERSION" -F "notes=<notes.txt")
-          [ -f Messagerie.apk ] && args+=(-F "apk=@Messagerie.apk")
+          # le serveur accepte environ 200 Mo par envoi (erreur 413 au-delà) : APK allégé 64 bits s'il existe
+          apk=Messagerie.apk
+          [ -f Messagerie-arm64.apk ] && apk=Messagerie-arm64.apk
+          [ -f "$apk" ] && args+=(-F "apk=@$apk")
           [ -f Messagerie-Web.zip ] && args+=(-F "web=@Messagerie-Web.zip")
-          # pas d'envoi du .exe : le serveur ne s'en sert pas (le PC se met à jour depuis GitHub),
-          # et il faisait dépasser la taille maximale acceptée par le serveur (erreur 413 en 2.10.0)
+          # le .exe est indispensable : l'appli PC se met à jour depuis /app/Messagerie-Installation.exe
+          [ -f Messagerie-Installation.exe ] && args+=(-F "exe=@Messagerie-Installation.exe")
+          ls -la Messagerie*.apk Messagerie-Web.zip Messagerie-Installation.exe 2>/dev/null || true
           for i in 1 2 3; do
-            # dernier essai : l'APK seul (la version web en ligne est gardée), plutôt que rien
+            # dernier essai : sans la version web (celle en ligne est gardée), plutôt que rien
             if [ $i -eq 3 ]; then
               args=(-F "version=$APP_VERSION" -F "notes=<notes.txt")
-              [ -f Messagerie.apk ] && args+=(-F "apk=@Messagerie.apk")
+              [ -f "$apk" ] && args+=(-F "apk=@$apk")
+              [ -f Messagerie-Installation.exe ] && args+=(-F "exe=@Messagerie-Installation.exe")
             fi
             # nouveau jeton à chaque essai (le serveur refuse un jeton déjà utilisé)
             tok=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
