@@ -216,8 +216,14 @@ jobs:
           args=(-F "version=$APP_VERSION" -F "notes=<notes.txt")
           [ -f Messagerie.apk ] && args+=(-F "apk=@Messagerie.apk")
           [ -f Messagerie-Web.zip ] && args+=(-F "web=@Messagerie-Web.zip")
-          [ -f Messagerie-Installation.exe ] && args+=(-F "exe=@Messagerie-Installation.exe")
+          # pas d'envoi du .exe : le serveur ne s'en sert pas (le PC se met à jour depuis GitHub),
+          # et il faisait dépasser la taille maximale acceptée par le serveur (erreur 413 en 2.10.0)
           for i in 1 2 3; do
+            # dernier essai : l'APK seul (la version web en ligne est gardée), plutôt que rien
+            if [ $i -eq 3 ]; then
+              args=(-F "version=$APP_VERSION" -F "notes=<notes.txt")
+              [ -f Messagerie.apk ] && args+=(-F "apk=@Messagerie.apk")
+            fi
             # nouveau jeton à chaque essai (le serveur refuse un jeton déjà utilisé)
             tok=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
               "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=messagerie-deploy" | jq -r .value)
