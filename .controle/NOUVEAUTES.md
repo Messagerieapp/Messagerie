@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.5
+- Correction : la liste des e-mails et le nom des dossiers s'affichent de nouveau (page vide en 2.10.4).
+
 ## 2.10.4
 - E-mails : dossiers Réception, Suivis, Envoyés, Brouillons, Tous, Spam et Corbeille, en un geste sous la recherche.
 - Les e-mails plus anciens se chargent tout seuls en descendant, et le bouton « @ » passe d'une boîte mail à l'autre (ou toutes ensemble).

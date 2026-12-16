@@ -361,66 +361,70 @@ class _MailPageState extends State<MailPage> {
     final boxLabel = _box == null || accounts.length == 1
         ? (accounts.length > 1 ? 'Toutes les boîtes' : accounts.first.email.split('@').first)
         : _box!.split('@').first;
-    return ChipCarousel(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: ActionChip(
-            avatar: const Icon(Icons.alternate_email, size: 18),
-            label: Row(mainAxisSize: MainAxisSize.min, children: [Text(boxLabel), const Icon(Icons.arrow_drop_down, size: 18)]),
-            onPressed: () async {
-              final accounts = _accounts();
-              final v = await showModalBottomSheet<String>(
-                context: context,
-                showDragHandle: true,
-                builder: (ctx) => SafeArea(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (accounts.length > 1)
-                          ListTile(
-                            leading: const Icon(Icons.all_inbox_outlined),
-                            title: const Text('Toutes les boîtes'),
-                            trailing: _box == null ? const Icon(Icons.check) : null,
-                            onTap: () => Navigator.pop(ctx, '*'),
-                          ),
-                        for (final a in accounts)
-                          ListTile(
-                            leading: const Icon(Icons.mail_outline),
-                            title: Text(a.email),
-                            subtitle: Text(a.label),
-                            trailing: _box == a.email || accounts.length == 1 ? const Icon(Icons.check) : null,
-                            onTap: () => Navigator.pop(ctx, a.email),
-                          ),
-                        const Divider(height: 1),
-                        ListTile(
-                          leading: const Icon(Icons.add_circle_outline),
-                          title: const Text('Ajouter une boîte mail'),
-                          onTap: () => Navigator.pop(ctx, '+'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-              await _boxPicked(v);
-            },
-          ),
-        ),
-        for (final f in mailFolders)
+    // une rangée horizontale dans une liste verticale doit avoir une hauteur fixe (sinon rien ne s'affiche)
+    return SizedBox(
+      height: 48,
+      child: ChipCarousel(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        children: [
           Padding(
             padding: const EdgeInsets.only(right: 6),
-            child: ChoiceChip(
-              avatar: Icon(_folderIcon(f.id), size: 18),
-              label: Text(f.label),
-              selected: _folder == f.id,
-              showCheckmark: false,
-              onSelected: (_) => _openFolder(f.id),
+            child: ActionChip(
+              avatar: const Icon(Icons.alternate_email, size: 18),
+              label: Row(mainAxisSize: MainAxisSize.min, children: [Text(boxLabel), const Icon(Icons.arrow_drop_down, size: 18)]),
+              onPressed: () async {
+                final accounts = _accounts();
+                final v = await showModalBottomSheet<String>(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (ctx) => SafeArea(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (accounts.length > 1)
+                            ListTile(
+                              leading: const Icon(Icons.all_inbox_outlined),
+                              title: const Text('Toutes les boîtes'),
+                              trailing: _box == null ? const Icon(Icons.check) : null,
+                              onTap: () => Navigator.pop(ctx, '*'),
+                            ),
+                          for (final a in accounts)
+                            ListTile(
+                              leading: const Icon(Icons.mail_outline),
+                              title: Text(a.email),
+                              subtitle: Text(a.label),
+                              trailing: _box == a.email || accounts.length == 1 ? const Icon(Icons.check) : null,
+                              onTap: () => Navigator.pop(ctx, a.email),
+                            ),
+                          const Divider(height: 1),
+                          ListTile(
+                            leading: const Icon(Icons.add_circle_outline),
+                            title: const Text('Ajouter une boîte mail'),
+                            onTap: () => Navigator.pop(ctx, '+'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+                await _boxPicked(v);
+              },
             ),
           ),
-      ],
+          for (final f in mailFolders)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                avatar: Icon(_folderIcon(f.id), size: 18),
+                label: Text(f.label),
+                selected: _folder == f.id,
+                showCheckmark: false,
+                onSelected: (_) => _openFolder(f.id),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -677,10 +681,10 @@ class _MailSetupState extends State<MailSetup> {
     } catch (_) {
       if (mounted) {
         setState(
-            () => _error = _preset?.appPasswordUrl != null
-                ? 'Connexion refusée. Vérifie l\'adresse et recopie le code d\'application.'
-                : 'Connexion refusée. Vérifie l\'adresse et le mot de passe.',
-          );
+          () => _error = _preset?.appPasswordUrl != null
+              ? 'Connexion refusée. Vérifie l\'adresse et recopie le code d\'application.'
+              : 'Connexion refusée. Vérifie l\'adresse et le mot de passe.',
+        );
       }
     }
     if (mounted) setState(() => _busy = false);
