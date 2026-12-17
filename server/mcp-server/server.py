@@ -97,7 +97,7 @@ def _apply_state(info: dict, ev: dict) -> None:
         info["members"].add(ev["state_key"])
         if c.get("displayname"):
             info["names"][ev["state_key"]] = c["displayname"]
-    elif t == "m.room.create" and c.get("type") == "fr.louis.messagerie.cloud":
+    elif t == "m.room.create" and c.get("type") in ("fr.louis.messagerie.cloud", "fr.louis.messagerie.sharedlist"):
         info["cloud"] = True
     elif t == "m.room.name" and c.get("name"):
         info["name"] = c["name"]

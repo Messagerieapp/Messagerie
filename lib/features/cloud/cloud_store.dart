@@ -7,6 +7,9 @@ import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app.dart';
+import '../../core/matrix_api.dart' show MatrixException;
+
+part 'shared_lists.dart';
 
 /// Cloud de la maison : fichiers, photos, vidéos, dossiers et listes (courses…), rangés sur le serveur
 /// de la maison (le Raspberry), jamais chez un géant du web.
@@ -88,7 +91,15 @@ class CloudItem {
 class ListEntry {
   String text;
   bool done;
-  ListEntry(this.text, [this.done = false]);
+  /// Liste partagée seulement : identifiant de l'article, place (o), et qui a fait quoi.
+  String id;
+  double o;
+  String? by; // ajouté par
+  String? dby; // coché par
+  int? dat; // coché quand
+  String? eby; // texte modifié par
+  int? eat;
+  ListEntry(this.text, [this.done = false, String? id, this.o = 0]) : id = id ?? CloudStore.newId();
 }
 
 class CloudList {
@@ -100,6 +111,13 @@ class CloudList {
   int? trashed;
   String? photo; // photo d'origine (liste lue sur une photo)
   int? pos; // place choisie à la main (appui long → Déplacer) ; sans place : les plus récentes en haut
+  /// Liste partagée : son salon (null = liste privée, dans mon Cloud), les personnes et qui l'a créée.
+  String? room;
+  final Map<String, String> members = {}; // compte -> nom (a rejoint)
+  final Map<String, String> invited = {}; // invité, pas encore arrivé
+  String? creator;
+  int lastOther = 0; // dernière modification faite par quelqu'un d'autre (pastille « nouveau »)
+  bool get isShared => room != null;
 
   CloudList(
       {required this.id, this.title = '', this.emoji = '', List<ListEntry>? items, int? updated, this.trashed, this.photo, this.pos})
@@ -200,12 +218,15 @@ String formatSize(int bytes) {
 
 final cloud = CloudStore();
 
-class CloudStore extends ChangeNotifier {
+class CloudStore extends ChangeNotifier with _SharedLists {
   final Map<String, CloudItem> items = {};
+  @override
   final Map<String, CloudList> lists = {};
+  CloudList? listById(String id) => lists[id] ?? shared[id];
   final List<CloudUpload> uploads = [];
   bool loading = false;
   bool loaded = false;
+  @override
   String? error; // dernier souci (affiché discrètement dans la page)
   bool? admin;
   int? diskFree, diskTotal;
@@ -270,7 +291,7 @@ class CloudStore extends ChangeNotifier {
 
   List<CloudItem> get trash => items.values.where((i) => i.trashed != null).toList()..sort((a, b) => b.trashed!.compareTo(a.trashed!));
   /// Listes dans l'ordre choisi ; une liste nouvelle (sans place) arrive en haut.
-  List<CloudList> get activeLists => lists.values.where((l) => l.trashed == null).toList()
+  List<CloudList> get activeLists => [...lists.values.where((l) => l.trashed == null), ...shared.values]
     ..sort((a, b) {
       if (a.pos != null && b.pos != null) return a.pos!.compareTo(b.pos!);
       if (a.pos == null && b.pos == null) return b.updated.compareTo(a.updated);
@@ -287,7 +308,8 @@ class CloudStore extends ChangeNotifier {
       }
     }
     notifyListeners();
-    for (final l in changed) {
+    if (changed.any((l) => l.isShared)) await _saveSharedOrder();
+    for (final l in changed.where((l) => !l.isShared)) {
       await _putList(l);
     }
   }
@@ -323,11 +345,14 @@ class CloudStore extends ChangeNotifier {
     if (_owner != me) {
       items.clear();
       lists.clear();
+      shared.clear();
       loaded = false;
       admin = null;
       _owner = me;
       await _loadCache();
+      await _loadSharedCache();
     }
+    _hookShared();
   }
 
   Future<void> _loadCache() async {
@@ -367,6 +392,7 @@ class CloudStore extends ChangeNotifier {
   }
 
   /// Salon du Cloud : retrouvé (données du compte), sinon créé la première fois.
+  @override
   Future<String> _room({bool create = true}) async {
     final api = store.api;
     if (api == null) throw StateError('pas connecté');
@@ -400,6 +426,7 @@ class CloudStore extends ChangeNotifier {
       final api = store.api!;
       admin ??= await api.isAdmin();
       unawaited(_refreshDisk());
+      unawaited(refreshShared());
       String room;
       try {
         room = await _room(create: false);
@@ -664,7 +691,9 @@ class CloudStore extends ChangeNotifier {
 
   /// Modification d'une liste : affichée tout de suite, enregistrée sur le serveur un instant après
   /// (plusieurs coches d'affilée = un seul envoi). Échec = nouvel essai à la prochaine modification.
+  @override
   void listChanged(CloudList l) {
+    if (l.isShared) return metaChanged(l);
     l.updated = DateTime.now().millisecondsSinceEpoch;
     notifyListeners();
     _listTimers[l.id]?.cancel();
@@ -681,6 +710,7 @@ class CloudStore extends ChangeNotifier {
   }
 
   Future<void> flushLists() async {
+    await _flushEntries();
     final pending = _listTimers.keys.toList();
     for (final id in pending) {
       _listTimers.remove(id)?.cancel();
@@ -694,6 +724,7 @@ class CloudStore extends ChangeNotifier {
   }
 
   Future<void> trashList(CloudList l) async {
+    if (l.isShared) return leaveShared(l);
     l.trashed = DateTime.now().millisecondsSinceEpoch;
     await _putList(l);
   }

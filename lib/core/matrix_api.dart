@@ -463,6 +463,24 @@ class MatrixApi {
     await _request('POST', '/_matrix/client/v3/join/${_enc(roomId)}', body: {});
   }
 
+  Future<void> inviteUser(String roomId, String userId) async {
+    await _request('POST', '/_matrix/client/v3/rooms/${_enc(roomId)}/invite', body: {'user_id': userId});
+  }
+
+  Future<void> kickUser(String roomId, String userId, {String? reason}) async {
+    await _request('POST', '/_matrix/client/v3/rooms/${_enc(roomId)}/kick',
+        body: {'user_id': userId, if (reason != null) 'reason': reason});
+  }
+
+  /// Profil public d'un compte (nom affiché) ; erreur 404 si le compte n'existe pas.
+  Future<Map<String, dynamic>> profile(String userId) => _request('GET', '/_matrix/client/v3/profile/${_enc(userId)}');
+
+  /// Annuaire du serveur (comptes avec qui je partage un salon, ou tous selon le serveur).
+  Future<List<Map<String, dynamic>>> searchUsers(String term) async {
+    final r = await _request('POST', '/_matrix/client/v3/user_directory/search', body: {'search_term': term, 'limit': 30});
+    return [for (final u in (r['results'] is List ? r['results'] as List : const [])) if (u is Map<String, dynamic>) u];
+  }
+
   Future<void> leaveAndForget(String roomId) async {
     await _request('POST', '/_matrix/client/v3/rooms/${_enc(roomId)}/leave', body: {});
     try {

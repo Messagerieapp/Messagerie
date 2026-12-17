@@ -217,7 +217,7 @@ class AppStore extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.remove('token');
     // rien du compte ne reste sur le téléphone : brouillons, widget, envois en attente
-    for (final k in const ['drafts', 'widgetData', 'outboxNext', 'outboxFailed', 'bgSince', 'transcripts', 'cloudCache']) {
+    for (final k in const ['drafts', 'widgetData', 'outboxNext', 'outboxFailed', 'bgSince', 'transcripts', 'cloudCache', 'sharedListsCache', 'listSeen']) {
       await p.remove(k);
     }
     drafts.clear();
@@ -230,6 +230,7 @@ class AppStore extends ChangeNotifier {
     data = ContactsData();
     mailConfig = null;
     cloudRoomId = null;
+    sharedListRooms.clear();
     settings = AppSettings();
     _since = null;
     initialSyncDone = false;
@@ -389,6 +390,17 @@ class AppStore extends ChangeNotifier {
           rooms.remove(id);
           return;
         }
+        // liste partagée (features/cloud) : pas une conversation, elle va à l'onglet Listes
+        if (sharedListRooms.contains(id) || _hasCreateType(d, sharedListRoomType)) {
+          final isNew = sharedListRooms.add(id);
+          rooms.remove(id);
+          try {
+            onSharedListSync?.call(id, d, isNew);
+          } catch (e, st) {
+            Diag.error('synchro_liste_partagee', e, st);
+          }
+          return;
+        }
         try {
           _processJoinedRoom(id, d, incoming);
         } catch (e, st) {
@@ -404,11 +416,21 @@ class AppStore extends ChangeNotifier {
   static const cloudRoomType = 'fr.louis.messagerie.cloud';
   String? cloudRoomId;
 
-  static bool _isCloudRoom(Map d) {
+  /// Listes partagées avec d'autres comptes du serveur : un salon par liste (features/cloud/shared_lists.dart).
+  static const sharedListRoomType = 'fr.louis.messagerie.sharedlist';
+  static const sharedListsType = 'fr.louis.messagerie.sharedlists';
+  final Set<String> sharedListRooms = {};
+  /// Branché par l'onglet Listes : nouveautés d'une liste partagée (isNew = liste tout juste rejointe).
+  void Function(String roomId, Map d, bool isNew)? onSharedListSync;
+  void Function(String roomId)? onSharedListLeft;
+
+  static bool _isCloudRoom(Map d) => _hasCreateType(d, cloudRoomType);
+
+  static bool _hasCreateType(Map d, String type) {
     for (final part in [d['state']?['events'], d['timeline']?['events']]) {
       if (part is! List) continue;
       for (final ev in part) {
-        if (ev is Map && ev['type'] == 'm.room.create' && ev['content'] is Map && ev['content']['type'] == cloudRoomType) {
+        if (ev is Map && ev['type'] == 'm.room.create' && ev['content'] is Map && ev['content']['type'] == type) {
           return true;
         }
       }
@@ -434,6 +456,15 @@ class AppStore extends ChangeNotifier {
         if (r is String && r.isNotEmpty) {
           cloudRoomId = r;
           rooms.remove(r);
+        }
+      }
+      if (ev['type'] == sharedListsType && ev['content'] is Map) {
+        final r = ev['content']['rooms'];
+        if (r is List) {
+          for (final id in r.whereType<String>()) {
+            sharedListRooms.add(id);
+            rooms.remove(id);
+          }
         }
       }
       if (ev['type'] == mailType && ev['content'] is Map) {
@@ -592,6 +623,11 @@ class AppStore extends ChangeNotifier {
     if (leave is Map) {
       for (final id in leave.keys) {
         rooms.remove(id);
+        if (id is String && sharedListRooms.remove(id)) {
+          try {
+            onSharedListLeft?.call(id);
+          } catch (_) {}
+        }
       }
     }
     if (incoming.isEmpty) return;

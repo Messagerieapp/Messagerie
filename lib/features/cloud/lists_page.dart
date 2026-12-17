@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../chat/checklist.dart' show checklistText;
 import '../share/share_in.dart';
 import 'cloud_page.dart' show askName, CloudTrashPage;
 import 'cloud_store.dart';
 import 'photo_list.dart';
+import 'shared_list_pages.dart';
 import '../media/images.dart' show GalleryPage;
 import 'package:image_picker/image_picker.dart' show XFile;
 
@@ -41,6 +43,11 @@ class _ListsPageState extends State<ListsPage> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(l.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             ),
+            ListTile(
+                leading: Icon(l.isShared ? Icons.group_outlined : Icons.group_add_outlined),
+                title: Text(l.isShared ? 'Personnes' : 'Partager'),
+                subtitle: Text(l.isShared ? 'Voir, ajouter ou retirer des personnes' : 'Avec des personnes qui ont l\'appli'),
+                onTap: () => Navigator.pop(ctx, 'share')),
             ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Renommer'), onTap: () => Navigator.pop(ctx, 'rename')),
             ListTile(
                 leading: const Icon(Icons.swap_vert_rounded),
@@ -48,8 +55,8 @@ class _ListsPageState extends State<ListsPage> {
                 subtitle: const Text('Changer l\'ordre des listes'),
                 onTap: () => Navigator.pop(ctx, 'move')),
             ListTile(
-              leading: Icon(Icons.delete_outline, color: red),
-              title: Text('Supprimer', style: TextStyle(color: red)),
+              leading: Icon(l.isShared ? Icons.logout : Icons.delete_outline, color: red),
+              title: Text(l.isShared ? 'Quitter la liste' : 'Supprimer', style: TextStyle(color: red)),
               onTap: () => Navigator.pop(ctx, 'delete'),
             ),
           ]),
@@ -65,8 +72,12 @@ class _ListsPageState extends State<ListsPage> {
             l.title = t;
             cloud.listChanged(l);
           }
+        case 'share':
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShareListPage(list: l)));
         case 'move':
           setState(() => _reorder = true);
+        case 'delete' when l.isShared:
+          if (await confirmLeaveList(context, l) == true) await cloud.leaveShared(l);
         case 'delete':
           await cloud.trashList(l);
           if (mounted) {
@@ -232,6 +243,16 @@ class _ListsPageState extends State<ListsPage> {
 }
 
 class _ListCard extends StatelessWidget {
+  /// « Avec Marie, Jean » (les autres personnes de la liste partagée).
+  static String _with(CloudList l) {
+    final me = store.myUserId;
+    final names = [
+      for (final e in l.members.entries) if (e.key != me) e.value,
+      for (final e in l.invited.entries) if (e.key != me) e.value,
+    ];
+    return names.isEmpty ? '' : 'Avec ${names.join(', ')}';
+  }
+
   final CloudList list;
   final VoidCallback? onLongPress;
   final bool moving;
@@ -255,8 +276,20 @@ class _ListCard extends StatelessWidget {
               ? Text(list.emoji, style: const TextStyle(fontSize: 20))
               : Icon(Icons.checklist_rounded, color: scheme.onPrimaryContainer),
         ),
-        title: Text(list.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        title: Row(children: [
+          Flexible(child: Text(list.title, style: const TextStyle(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
+          if (list.isShared) ...[
+            const SizedBox(width: 6),
+            Icon(Icons.group_outlined, size: 16, color: scheme.onSurfaceVariant),
+          ],
+          if (cloud.hasNews(list)) ...[
+            const SizedBox(width: 6),
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle)),
+          ],
+        ]),
         subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (list.isShared && _with(list).isNotEmpty)
+            Text(_with(list), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.primary)),
           Text(n == 0 ? 'Vide' : (left.isEmpty ? 'Tout est coché 🎉' : left), maxLines: 1, overflow: TextOverflow.ellipsis),
           if (n > 0)
             Padding(
@@ -288,14 +321,33 @@ class ListPage extends StatefulWidget {
 class _ListPageState extends State<ListPage> {
   final _add = TextEditingController();
   final _addFocus = FocusNode();
-  final Map<ListEntry, TextEditingController> _ctrl = {};
+  final Map<String, TextEditingController> _ctrl = {};
   bool _showDone = true;
+  late String _id = widget.list.id; // change quand une liste privée devient partagée
 
-  CloudList get l => cloud.lists[widget.list.id] ?? widget.list;
+  CloudList get l => cloud.listById(_id) ?? widget.list;
+
+  @override
+  void initState() {
+    super.initState();
+    cloud.addListener(_fromServer);
+    unawaited(cloud.markSeen(l));
+  }
+
+  /// Quelqu'un d'autre a changé un article : le texte affiché suit (hors de la construction de la page).
+  void _fromServer() {
+    for (final e in l.items) {
+      final c = _ctrl[e.id];
+      if (c != null && c.text != e.text) c.text = e.text;
+    }
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
+    cloud.removeListener(_fromServer);
     unawaited(cloud.flushLists());
+    unawaited(cloud.markSeen(l));
     _add.dispose();
     _addFocus.dispose();
     for (final c in _ctrl.values) {
@@ -304,7 +356,7 @@ class _ListPageState extends State<ListPage> {
     super.dispose();
   }
 
-  TextEditingController _c(ListEntry e) => _ctrl.putIfAbsent(e, () => TextEditingController(text: e.text));
+  TextEditingController _c(ListEntry e) => _ctrl.putIfAbsent(e.id, () => TextEditingController(text: e.text));
 
   void _changed() {
     cloud.listChanged(l);
@@ -315,10 +367,20 @@ class _ListPageState extends State<ListPage> {
     // plusieurs lignes collées d'un coup : une case chacune
     final parts = v.split('\n').map((s) => s.replaceFirst(RegExp(r'^\s*([-*•]|☐|☑|\d+[.)])\s*'), '').trim()).where((s) => s.isNotEmpty);
     if (parts.isEmpty) return;
-    l.items.addAll(parts.map(ListEntry.new));
+    cloud.entriesAdded(l, parts);
     _add.clear();
-    _changed();
+    setState(() {});
     _addFocus.requestFocus();
+  }
+
+  Future<void> _share() async {
+    final id = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ShareListPage(list: l)));
+    if (!mounted || id == null) return;
+    if (id.isEmpty) {
+      Navigator.of(context).pop(); // j'ai quitté la liste
+      return;
+    }
+    setState(() => _id = id);
   }
 
   Future<void> _menu(String v) async {
@@ -361,16 +423,23 @@ class _ListPageState extends State<ListPage> {
         await Clipboard.setData(ClipboardData(text: checklistText(l.title, [for (final e in l.items) (e.text, e.done)])));
         if (mounted) toast(context, 'Liste copiée');
       case 'uncheck':
-        for (final e in l.items) {
-          e.done = false;
-        }
-        _changed();
+        cloud.uncheckAll(l);
+        setState(() {});
       case 'clear':
-        l.items.removeWhere((e) => e.done);
-        _changed();
+        cloud.entriesRemoved(l, l.items.where((e) => e.done));
+        setState(() {});
+      case 'share':
+        await _share();
+      case 'history':
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ListHistoryPage(list: l)));
       case 'trash':
         try {
-          await cloud.trashList(l);
+          if (l.isShared) {
+            if (await confirmLeaveList(context, l) != true) return;
+            await cloud.leaveShared(l);
+          } else {
+            await cloud.trashList(l);
+          }
           if (mounted) Navigator.of(context).pop();
         } catch (_) {
           if (mounted) toast(context, 'Pas fait (connexion ?). Réessaie.');
@@ -380,40 +449,45 @@ class _ListPageState extends State<ListPage> {
 
   Widget _row(ListEntry e, {int? index}) {
     final scheme = Theme.of(context).colorScheme;
+    final byline = entryByline(l, e, store.myUserId);
     return Padding(
-      key: ObjectKey(e),
+      key: ValueKey(e.id),
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(children: [
         IconButton(
           tooltip: e.done ? 'Décocher' : 'Cocher',
           onPressed: () {
             HapticFeedback.selectionClick();
-            e.done = !e.done;
-            _changed();
+            cloud.entryToggled(l, e);
+            setState(() {});
           },
           icon: Icon(e.done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
               color: e.done ? scheme.primary : scheme.outline, size: 26),
         ),
         Expanded(
-          child: TextField(
-            controller: _c(e),
-            textCapitalization: TextCapitalization.sentences,
-            style: e.done ? TextStyle(color: scheme.onSurfaceVariant, decoration: TextDecoration.lineThrough) : null,
-            decoration: const InputDecoration(border: InputBorder.none, isDense: true),
-            onChanged: (v) {
-              e.text = v;
-              cloud.listChanged(l);
-            },
-            onSubmitted: (_) => _addFocus.requestFocus(),
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: _c(e),
+              textCapitalization: TextCapitalization.sentences,
+              style: e.done ? TextStyle(color: scheme.onSurfaceVariant, decoration: TextDecoration.lineThrough) : null,
+              decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+              onChanged: (v) => cloud.entryEdited(l, e, v),
+              onSubmitted: (_) => _addFocus.requestFocus(),
+            ),
+            if (byline != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(byline, style: TextStyle(fontSize: 11.5, color: e.done ? scheme.primary : scheme.onSurfaceVariant)),
+              ),
+          ]),
         ),
         IconButton(
           tooltip: 'Retirer',
           icon: Icon(Icons.close, size: 18, color: scheme.outline),
           onPressed: () {
-            l.items.remove(e);
-            _ctrl.remove(e)?.dispose();
-            _changed();
+            cloud.entriesRemoved(l, [e]);
+            _ctrl.remove(e.id)?.dispose();
+            setState(() {});
           },
         ),
         if (index != null)
@@ -440,17 +514,25 @@ class _ListPageState extends State<ListPage> {
               icon: const Icon(Icons.image_outlined),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => GalleryPage(mxcs: [l.photo!]))),
             ),
-          IconButton(tooltip: 'Envoyer dans une conversation', icon: const Icon(Icons.send_outlined), onPressed: () => _menu('send')),
+          IconButton(
+            tooltip: l.isShared ? 'Personnes de la liste' : 'Partager avec quelqu\'un',
+            icon: Icon(l.isShared ? Icons.group_outlined : Icons.group_add_outlined),
+            onPressed: _share,
+          ),
+          if (!l.isShared)
+            IconButton(tooltip: 'Envoyer dans une conversation', icon: const Icon(Icons.send_outlined), onPressed: () => _menu('send')),
           PopupMenuButton<String>(
             tooltip: 'Plus',
             onSelected: _menu,
             itemBuilder: (_) => [
+              if (l.isShared) const PopupMenuItem(value: 'history', child: Text('Historique (qui a fait quoi)')),
+              if (l.isShared) const PopupMenuItem(value: 'send', child: Text('Envoyer dans une conversation')),
               const PopupMenuItem(value: 'rename', child: Text('Renommer')),
               const PopupMenuItem(value: 'emoji', child: Text('Choisir une icône')),
               const PopupMenuItem(value: 'copy', child: Text('Copier en texte')),
               if (done.isNotEmpty) const PopupMenuItem(value: 'uncheck', child: Text('Tout décocher')),
               if (done.isNotEmpty) const PopupMenuItem(value: 'clear', child: Text('Retirer les cochés')),
-              const PopupMenuItem(value: 'trash', child: Text('Mettre à la corbeille')),
+              PopupMenuItem(value: 'trash', child: Text(l.isShared ? 'Quitter la liste' : 'Mettre à la corbeille')),
             ],
           ),
         ],
@@ -462,12 +544,8 @@ class _ListPageState extends State<ListPage> {
             padding: const EdgeInsets.only(top: 4, bottom: 24),
             itemCount: todo.length,
             onReorderItem: (from, to) {
-              final moved = todo.removeAt(from);
-              todo.insert(to, moved);
-              l.items
-                ..clear()
-                ..addAll([...todo, ...done]);
-              _changed();
+              cloud.entryMoved(l, todo, from, to);
+              setState(() {});
             },
             itemBuilder: (_, i) => _row(todo[i], index: i),
             footer: done.isEmpty

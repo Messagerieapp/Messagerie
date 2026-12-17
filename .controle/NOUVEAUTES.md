@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.7
+- Listes partagées : appui long sur une liste → « Partager », choisis les personnes qui ont l'appli. Tout le monde peut cocher, ajouter, modifier et supprimer.
+- Sous chaque article, on voit qui l'a coché, ajouté ou modifié ; menu ⋮ → « Historique » pour tout ce qui s'est passé.
+- Une pastille signale une liste changée par quelqu'un d'autre.
+
 ## 2.10.6
 - Sur PC, le bouton « page précédente » de la souris revient à l'écran précédent, partout dans l'appli.
 - Dans les e-mails, ce bouton (ou le retour du téléphone) ramène d'un dossier à la boîte de réception.

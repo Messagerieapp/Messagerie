@@ -229,6 +229,17 @@ class FakeMatrix {
       final id = '!cree${created.length + 1}:test.local';
       created[id] = Map<String, dynamic>.from(jsonDecode(body) as Map);
       state[id] = {};
+      // liste partagée : son état de départ (titre, articles) est posé à la création
+      if (created[id]!['creation_content']?['type'] == 'fr.louis.messagerie.sharedlist') {
+        for (final e in (created[id]!['initial_state'] as List? ?? const [])) {
+          state[id]!['${e['type']}|${e['state_key']}'] = Map<String, dynamic>.from(e['content'] as Map);
+        }
+        state[id]!['m.room.create|'] = {'type': 'fr.louis.messagerie.sharedlist', 'creator': me};
+        state[id]!['m.room.member|$me'] = {'membership': 'join', 'displayname': 'Moi'};
+        for (final u in (created[id]!['invite'] as List? ?? const [])) {
+          state[id]!['m.room.member|$u'] = {'membership': 'invite'};
+        }
+      }
       out = {'room_id': id};
     } else if (path == '/_cloud/espace') {
       if (cloudSpace == null) {
