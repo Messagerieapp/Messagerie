@@ -331,7 +331,9 @@ class _ListPageState extends State<ListPage> {
   void initState() {
     super.initState();
     cloud.addListener(_fromServer);
+    cloud.openList = _id;
     unawaited(cloud.markSeen(l));
+    unawaited(cloud.markNoticesRead(l));
   }
 
   /// Quelqu'un d'autre a changé un article : le texte affiché suit (hors de la construction de la page).
@@ -346,6 +348,7 @@ class _ListPageState extends State<ListPage> {
   @override
   void dispose() {
     cloud.removeListener(_fromServer);
+    if (cloud.openList == _id) cloud.openList = null;
     unawaited(cloud.flushLists());
     unawaited(cloud.markSeen(l));
     _add.dispose();
@@ -381,6 +384,7 @@ class _ListPageState extends State<ListPage> {
       return;
     }
     setState(() => _id = id);
+    cloud.openList = id;
   }
 
   Future<void> _menu(String v) async {

@@ -40,21 +40,30 @@ class Updater {
       final v = await serverVersion();
       final hs = (store.api?.homeserver ?? '').replaceAll(RegExp(r'/+$'), '');
       if (v != null && _newer(v, current)) return (version: v, url: '$hs/app/Messagerie.apk');
-      if (v != null) return null;
+      // serveur à jour ou en retard : GitHub sert de filet si une version y attend depuis plus d'une heure
+      // (dépôt sur le serveur raté, ex. porte d'entrée injoignable ce jour-là)
+      return _fromGitHub(minAge: v != null ? const Duration(hours: 1) : Duration.zero);
     }
     // PC Windows : l'installateur est publié sur le serveur à côté de l'APK
     if (Platform.isWindows) {
       final v = await serverVersion();
       final hs = (store.api?.homeserver ?? '').replaceAll(RegExp(r'/+$'), '');
       if (v != null && _newer(v, current)) return (version: v, url: '$hs/app/Messagerie-Installation.exe');
-      if (v != null) return null;
+      return _fromGitHub(minAge: v != null ? const Duration(hours: 1) : Duration.zero);
     }
+    return _fromGitHub();
+  }
+
+  /// Dernière version publiée sur GitHub (dépôt public), si elle est plus récente que celle installée.
+  static Future<({String version, String url})?> _fromGitHub({Duration minAge = Duration.zero}) async {
     try {
       final r = await http.get(Uri.parse(_latest), headers: {'Accept': 'application/vnd.github+json'}).timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) return null;
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       final v = (j['tag_name'] as String? ?? '').replaceFirst('v', '');
       if (!_newer(v, current)) return null;
+      final at = DateTime.tryParse('${j['published_at'] ?? ''}');
+      if (minAge > Duration.zero && (at == null || DateTime.now().difference(at) < minAge)) return null;
       final wanted = Platform.isAndroid ? 'Messagerie.apk' : 'Messagerie-Installation.exe';
       final asset = (j['assets'] as List).cast<Map>().where((a) => a['name'] == wanted).firstOrNull;
       if (asset == null) return null;

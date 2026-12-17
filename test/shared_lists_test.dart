@@ -76,6 +76,12 @@ void main() {
     });
   });
 
+  test('avis aux autres : court, regroupé', () {
+    expect(listNoticeText(['a coché « Lait »']), 'a coché « Lait »');
+    expect(listNoticeText(['a coché « Lait »', 'a ajouté « Beurre »']), 'a coché « Lait » et ajouté « Beurre »');
+    expect(listNoticeText(['a coché « A »', 'a coché « B »', 'a coché « C »']), 'a coché « A » et coché « B » (+1)');
+  });
+
   group('partage sur le serveur', () {
     late FakeMatrix hs;
 
@@ -118,6 +124,17 @@ void main() {
       final sent = hs.state[s.room]!['fr.louis.messagerie.list.item|${lait.id}']!;
       expect(sent['d'], true);
       expect(sent['dby'], me);
+      // un seul avis aux autres (il réveille leur téléphone : notification)
+      await Future.delayed(const Duration(milliseconds: 100));
+      final notice = hs.sent.where((m) => '${m['_path']}'.contains(AppStore.listNoticeType)).toList();
+      expect(notice.length, 1);
+      expect(notice.single['says'], 'a coché « Lait »');
+      expect(notice.single['title'], 'Courses');
+
+      // un avis de Marie arrive : notification « Marie a … »
+      final heard = <String>[];
+      void listen(String r, String t, String x) => heard.add('$t|$x');
+      cloud.noticeListeners.add(listen);
 
       // Marie ajoute « Beurre » depuis son téléphone : arrive par la synchro, jamais dans les conversations
       hs.pushRoom(s.room!, {
@@ -129,7 +146,14 @@ void main() {
               'sender': marie,
               'origin_server_ts': DateTime.now().millisecondsSinceEpoch + 1000,
               'content': {'t': 'Beurre', 'o': 9, 'by': marie},
-            }
+            },
+            {
+              'type': AppStore.listNoticeType,
+              'sender': marie,
+              'event_id': '\$avis1',
+              'origin_server_ts': DateTime.now().millisecondsSinceEpoch + 1000,
+              'content': {'title': 'Courses', 'says': 'a ajouté « Beurre »'},
+            },
           ]
         },
       });
@@ -140,6 +164,8 @@ void main() {
       expect(live.items.map((e) => e.text), contains('Beurre'));
       expect(entryByline(live, live.items.firstWhere((e) => e.text == 'Beurre'), me), 'Ajouté par Marie');
       expect(cloud.hasNews(live), true);
+      cloud.noticeListeners.remove(listen);
+      expect(heard, ['Courses|${live.members[marie] ?? 'Marie'} a ajouté « Beurre »']);
       expect(store.rooms.containsKey(s.room), false);
       expect(store.contacts().any((c) => c.name == 'Courses'), false);
 

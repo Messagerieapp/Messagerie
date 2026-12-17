@@ -112,6 +112,16 @@ final kPushRules = <(String, Map<String, dynamic>)>[
       'actions': _notifyAction,
     }
   ),
+  // liste partagée changée par quelqu'un (« Marie a coché « Lait » ») : notification, comme un message
+  (
+    'fr.louis.listes',
+    {
+      'conditions': [
+        {'kind': 'event_match', 'key': 'type', 'pattern': 'fr.louis.messagerie.list.notice'},
+      ],
+      'actions': _notifyAction,
+    }
+  ),
   (
     'fr.louis.polls2',
     {
@@ -419,6 +429,8 @@ class AppStore extends ChangeNotifier {
   /// Listes partagées avec d'autres comptes du serveur : un salon par liste (features/cloud/shared_lists.dart).
   static const sharedListRoomType = 'fr.louis.messagerie.sharedlist';
   static const sharedListsType = 'fr.louis.messagerie.sharedlists';
+  /// Avis « Marie a coché « Lait » » envoyé dans le salon de la liste (réveille le téléphone des autres).
+  static const listNoticeType = 'fr.louis.messagerie.list.notice';
   final Set<String> sharedListRooms = {};
   /// Branché par l'onglet Listes : nouveautés d'une liste partagée (isNew = liste tout juste rejointe).
   void Function(String roomId, Map d, bool isNew)? onSharedListSync;

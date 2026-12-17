@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.8
+- Listes partagées : une notification prévient quand quelqu'un coche, ajoute, modifie ou supprime un article (« Marie a coché « Lait » »). Toucher la notification ouvre la liste.
+- Mises à jour plus sûres : si une nouvelle version n'arrive pas sur ton serveur, l'appli la prend directement sur GitHub.
+
 ## 2.10.7
 - Listes partagées : appui long sur une liste → « Partager », choisis les personnes qui ont l'appli. Tout le monde peut cocher, ajouter, modifier et supprimer.
 - Sous chaque article, on voit qui l'a coché, ajouté ou modifié ; menu ⋮ → « Historique » pour tout ce qui s'est passé.

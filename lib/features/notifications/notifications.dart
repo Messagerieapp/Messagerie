@@ -15,6 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/app.dart';
 import '../../core/diag.dart';
 import '../chat/conversation.dart';
+import '../cloud/cloud_store.dart' show cloud;
+import '../cloud/lists_page.dart' show ListPage;
 import '../desktop/desktop.dart';
 import '../mail/mail_notify.dart';
 import '../mail/mail_page.dart';
@@ -59,6 +61,7 @@ class Notifications with WidgetsBindingObserver {
     } catch (_) {}
     store.incomingListeners.add(_onIncoming);
     store.reactionListeners.add(_onReaction);
+    cloud.noticeListeners.add(_onListNotice);
     store.addListener(_scheduleCleanup);
     _scheduleCleanup();
     if (isAndroid) {
@@ -404,8 +407,40 @@ class Notifications with WidgetsBindingObserver {
     await openRoom(roomId);
   }
 
+  /// « Marie a coché « Lait » » dans une liste partagée (appli ouverte ; fermée, l'arrière-plan s'en charge).
+  Future<void> _onListNotice(String roomId, String title, String text) async {
+    if (!_ready) return;
+    if (isAndroid && !_foreground && await backgroundEnabled()) return;
+    if (await Dnd.blocks(favorite: false)) return;
+    await showMessageNotification(
+      _plugin,
+      id: roomId.hashCode,
+      title: '📝 $title · Liste partagée',
+      body: text,
+      roomId: roomId,
+      eventId: null,
+      canReply: false,
+      lines: const [],
+      network: 'Liste',
+      unread: 0,
+    );
+  }
+
   /// Ouvre la conversation d'un salon (attend la première synchro si l'appli vient de démarrer).
+  /// Une liste partagée s'ouvre dans l'onglet Listes.
   Future<void> openRoom(String roomId) async {
+    if (store.sharedListRooms.contains(roomId)) {
+      for (var i = 0; i < 40 && (cloud.listById(roomId) == null || appNavigatorKey.currentState == null); i++) {
+        if (i == 4) unawaited(cloud.refresh());
+        await Future.delayed(const Duration(milliseconds: 250));
+      }
+      final l = cloud.listById(roomId);
+      final nav = appNavigatorKey.currentState;
+      if (l == null || nav == null) return;
+      nav.popUntil((r) => r.isFirst);
+      nav.push(MaterialPageRoute(builder: (_) => ListPage(list: l)));
+      return;
+    }
     for (var i = 0; i < 60 && (store.rooms[roomId] == null || appNavigatorKey.currentState == null); i++) {
       await Future.delayed(const Duration(milliseconds: 250));
     }
@@ -1126,7 +1161,10 @@ class _BackgroundSync extends TaskHandler {
     final since = p.getString('bgSince');
     final filter = jsonEncode({
       'room': {
-        'timeline': {'limit': since == null ? 0 : 20, 'types': ['m.room.message', 'm.sticker', 'org.matrix.msc3381.poll.start', 'm.poll.start', 'm.reaction']},
+        'timeline': {
+          'limit': since == null ? 0 : 20,
+          'types': ['m.room.message', 'm.sticker', 'org.matrix.msc3381.poll.start', 'm.poll.start', 'm.reaction', AppStore.listNoticeType]
+        },
         'state': {'lazy_load_members': true, 'types': ['m.room.member', 'm.room.name', 'm.bridge']},
         'ephemeral': {'types': ['m.receipt']},
         'account_data': {'not_types': ['*']},
@@ -1442,6 +1480,29 @@ class _BackgroundSync extends TaskHandler {
         if (ev['type'] == 'm.bridge' && c['protocol'] is Map) protocol = c['protocol']['id']?.toString();
       }
       final events = fresh[entry.key]!;
+      // liste partagée : « Marie a coché « Lait » »
+      final notices = events
+          .where((e) => e['type'] == AppStore.listNoticeType && e['sender'] != me && e['sender'] is String && e['content'] is Map)
+          .toList();
+      if (notices.isNotEmpty) {
+        final n = notices.last;
+        final c = n['content'] as Map;
+        final who = await _personName(entry.key as String, n['sender'] as String, names);
+        await showMessageNotification(
+          _plugin,
+          id: (entry.key as String).hashCode,
+          title: '📝 ${c['title'] ?? roomName ?? 'Liste'} · Liste partagée',
+          body: '$who ${c['says'] ?? 'a modifié la liste'}${notices.length > 1 ? '  (+${notices.length - 1})' : ''}',
+          roomId: entry.key as String,
+          eventId: null,
+          canReply: false,
+          lines: const [],
+          network: 'Liste',
+          unread: 0,
+        );
+        shown++;
+        return;
+      }
       final msgs = events.where((e) =>
           (e['type'] == 'm.room.message' ||
               e['type'] == 'm.sticker' ||

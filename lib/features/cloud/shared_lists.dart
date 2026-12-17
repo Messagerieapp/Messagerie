@@ -30,12 +30,23 @@ CloudList buildSharedList(String id, List state, {String? me}) => _SharedLists.b
 ListChange? describeListChange(CloudList l, Map e, {String? me, required String Function(String?) nameOf}) =>
     _SharedLists.describeChange(l, e, me: me, nameOf: nameOf);
 
+/// Phrase courte d'un avis : « a coché « Lait » et ajouté « Beurre » (+2) ».
+String listNoticeText(List<String> phrases) => _SharedLists.noticeText(phrases);
+
 mixin _SharedLists on ChangeNotifier {
   final Map<String, CloudList> shared = {};
   final Map<String, Timer> _entryTimers = {}; // 'salon|article' -> envoi prévu
   final Set<String> _entryInFlight = {};
   final Map<String, int> _sharedOrder = {}; // ordre des listes partagées (à moi, entre mes appareils)
   bool _hooked = false;
+  /// Avis aux autres (« a coché « Lait » ») en attente, par liste : article -> (genre, phrase).
+  final Map<String, Map<String, (String, String)>> _notes = {};
+  final Map<String, Timer> _noteTimers = {};
+  /// Avis reçus des autres (notification) : salon, titre, « Marie a coché « Lait » ».
+  final List<void Function(String room, String title, String text)> noticeListeners = [];
+  /// Liste ouverte à l'écran (pas de notification pour elle).
+  String? openList;
+  final Map<String, String> _lastNotice = {}; // salon -> dernier avis reçu (accusé de lecture)
   Timer? _cacheTimer, _roomsTimer;
 
   // fournis par CloudStore
@@ -191,6 +202,25 @@ mixin _SharedLists on ChangeNotifier {
     if (l == null || limited) {
       unawaited(_loadShared(id).then((_) => notifyListeners()));
       return;
+    }
+    for (final e in (d['timeline']?['events'] is List ? d['timeline']['events'] as List : const [])) {
+      if (e is! Map || e['type'] != AppStore.listNoticeType || e['content'] is! Map) continue;
+      if (e['event_id'] is String) _lastNotice[id] = e['event_id'] as String;
+      final sender = e['sender'];
+      if (sender is! String || sender == _me) continue;
+      final c = e['content'] as Map;
+      final says = c['says'] is String ? (c['says'] as String).trim() : '';
+      if (says.isEmpty) continue;
+      if (openList == id) {
+        unawaited(markNoticesRead(l));
+        continue;
+      }
+      final text = '${nameIn(l, sender)} $says';
+      for (final f in noticeListeners) {
+        try {
+          f(id, l.title, text);
+        } catch (_) {}
+      }
     }
     var changed = false;
     final pending = {for (final e in l.items) if (_isPending(id, e.id)) e.id};
@@ -363,6 +393,7 @@ mixin _SharedLists on ChangeNotifier {
   }
 
   Future<void> _flushEntries() async {
+    unawaited(_flushNotes());
     final keys = _entryTimers.keys.toList();
     for (final k in keys) {
       final t = _entryTimers[k];
@@ -378,12 +409,77 @@ mixin _SharedLists on ChangeNotifier {
 
   void listChanged(CloudList l);
 
+  // ---------- Avis aux autres personnes de la liste ----------
+
+  /// Retient un changement à annoncer ; envoyé quelques secondes après le dernier (un seul avis pour
+  /// plusieurs coches d'affilée). Cocher puis décocher le même article tout de suite = rien à annoncer.
+  void _note(CloudList l, String key, String kind, String phrase) {
+    final room = l.room!;
+    final notes = _notes.putIfAbsent(room, () => {});
+    final old = notes[key];
+    const opposite = {'check': 'uncheck', 'uncheck': 'check'};
+    if (old != null && opposite[old.$1] == kind) {
+      notes.remove(key);
+    } else if (old != null && old.$1 == 'add' && kind == 'remove') {
+      notes.remove(key);
+    } else if (old != null && old.$1 == 'add' && kind == 'edit') {
+      notes[key] = ('add', phrase.replaceFirst('a modifié', 'a ajouté'));
+    } else {
+      notes[key] = (kind, phrase);
+    }
+    _noteTimers[room]?.cancel();
+    _noteTimers[room] = Timer(const Duration(seconds: 8), () => _sendNotes(room));
+  }
+
+  /// Phrase courte de l'avis : « a coché « Lait » et ajouté « Beurre » (+2) ».
+  static String noticeText(List<String> phrases) {
+    if (phrases.isEmpty) return '';
+    final shown = phrases.take(2).toList();
+    final rest = phrases.length - shown.length;
+    final joined = shown.length == 2 ? '${shown[0]} et ${shown[1].replaceFirst(RegExp(r'^a '), '')}' : shown[0];
+    return rest > 0 ? '$joined (+$rest)' : joined;
+  }
+
+  Future<void> _sendNotes(String room) async {
+    _noteTimers.remove(room)?.cancel();
+    final notes = _notes.remove(room);
+    final l = shared[room];
+    if (notes == null || notes.isEmpty || l == null) return;
+    // personne d'autre dans la liste : rien à annoncer
+    if ({...l.members.keys, ...l.invited.keys}.every((u) => u == _me)) return;
+    try {
+      await store.api!.sendEvent(room, AppStore.listNoticeType, {
+        'title': l.title,
+        'says': noticeText([for (final n in notes.values) n.$2]),
+        'n': notes.length,
+      });
+    } catch (_) {
+      // pas d'avis cette fois : la liste, elle, est bien enregistrée
+    }
+  }
+
+  Future<void> _flushNotes() async {
+    for (final room in _noteTimers.keys.toList()) {
+      await _sendNotes(room);
+    }
+  }
+
+  /// Liste ouverte : ses avis sont lus (la notification disparaît partout).
+  Future<void> markNoticesRead(CloudList l) async {
+    final id = l.room == null ? null : _lastNotice[l.room];
+    if (id == null) return;
+    try {
+      await store.api!.sendReadReceipt(l.room!, id);
+    } catch (_) {}
+  }
+
   /// Coche ou décoche (et retient qui l'a fait).
   void entryToggled(CloudList l, ListEntry e) {
     e.done = !e.done;
     if (!l.isShared) return listChanged(l);
     e.dby = e.done ? _me : null;
     e.dat = e.done ? DateTime.now().millisecondsSinceEpoch : null;
+    _note(l, e.id, e.done ? 'check' : 'uncheck', '${e.done ? 'a coché' : 'a décoché'} « ${e.text} »');
     notifyListeners();
     _putEntrySoon(l, e, delay: const Duration(milliseconds: 300));
   }
@@ -393,6 +489,7 @@ mixin _SharedLists on ChangeNotifier {
     if (!l.isShared) return listChanged(l);
     e.eby = _me;
     e.eat = DateTime.now().millisecondsSinceEpoch;
+    if (text.trim().isNotEmpty) _note(l, e.id, 'edit', 'a modifié « ${text.trim()} »');
     _putEntrySoon(l, e, delay: const Duration(milliseconds: 900));
   }
 
@@ -407,6 +504,7 @@ mixin _SharedLists on ChangeNotifier {
     if (!l.isShared) return listChanged(l);
     notifyListeners();
     for (final e in added) {
+      _note(l, e.id, 'add', 'a ajouté « ${e.text} »');
       _putEntrySoon(l, e, delay: Duration.zero);
     }
   }
@@ -417,6 +515,7 @@ mixin _SharedLists on ChangeNotifier {
     if (!l.isShared) return listChanged(l);
     notifyListeners();
     for (final e in list) {
+      _note(l, e.id, 'remove', 'a supprimé « ${e.text} »');
       _entryTimers.remove('${l.room}|${e.id}')?.cancel();
       unawaited(_sendEntry(l, e, deleted: true));
     }
@@ -431,6 +530,7 @@ mixin _SharedLists on ChangeNotifier {
     }
     if (!l.isShared) return listChanged(l);
     notifyListeners();
+    if (changed.isNotEmpty) _note(l, '*uncheck', 'uncheck-all', 'a tout décoché');
     for (final e in changed) {
       _putEntrySoon(l, e, delay: Duration.zero);
     }
@@ -464,6 +564,7 @@ mixin _SharedLists on ChangeNotifier {
 
   /// Titre ou icône d'une liste partagée.
   void metaChanged(CloudList l) {
+    _note(l, '*meta', 'meta', 'a renommé la liste en « ${l.title} »');
     notifyListeners();
     final room = l.room!;
     unawaited(() async {
