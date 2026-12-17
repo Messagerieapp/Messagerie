@@ -225,6 +225,14 @@ class FakeMatrix {
     final body = const Utf8Decoder(allowMalformed: true).convert(raw);
     Object? out = {};
     var status = 200;
+    // comme Synapse : un nombre à virgule dans un évènement est refusé (M_BAD_JSON)
+    if (req.method != 'GET' && body.isNotEmpty && _hasFloat(_tryJson(body))) {
+      req.response.statusCode = 400;
+      req.response.headers.contentType = ContentType.json;
+      req.response.write(jsonEncode({'errcode': 'M_BAD_JSON', 'error': 'Bad JSON value: float'}));
+      await req.response.close();
+      return;
+    }
     if (path == '/_matrix/client/v3/createRoom') {
       final id = '!cree${created.length + 1}:test.local';
       created[id] = Map<String, dynamic>.from(jsonDecode(body) as Map);
@@ -361,6 +369,21 @@ class FakeMatrix {
     req.response.headers.contentType = ContentType.json;
     req.response.write(jsonEncode(out));
     await req.response.close();
+  }
+
+  static Object? _tryJson(String s) {
+    try {
+      return jsonDecode(s);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _hasFloat(Object? v) {
+    if (v is double) return true;
+    if (v is Map) return v.values.any(_hasFloat);
+    if (v is List) return v.any(_hasFloat);
+    return false;
   }
 
   /// Le serveur renvoie un salon dans la synchro (ex. le salon du Cloud vu depuis un autre appareil).

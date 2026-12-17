@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.9
+- Correction : le partage d'une liste échouait (« Partage pas fait »). Il marche maintenant.
+- Le compte « Messagerie » (celui qui annonce les nouvelles versions) n'est plus proposé pour partager une liste.
+
 ## 2.10.8
 - Listes partagées : une notification prévient quand quelqu'un coche, ajoute, modifie ou supprime un article (« Marie a coché « Lait » »). Toucher la notification ouvre la liste.
 - Mises à jour plus sûres : si une nouvelle version n'arrive pas sur ton serveur, l'appli la prend directement sur GitHub.

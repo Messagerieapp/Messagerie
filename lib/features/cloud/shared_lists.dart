@@ -13,6 +13,8 @@ part of 'cloud_store.dart';
 const _metaType = 'fr.louis.messagerie.list.meta';
 const _entryType = 'fr.louis.messagerie.list.item';
 const _orderType = 'fr.louis.messagerie.listorder';
+/// Écart entre deux articles (place) : on peut en glisser un entre deux sans tout renuméroter.
+const _gap = 1000;
 
 /// Une ligne de l'historique d'une liste partagée.
 class ListChange {
@@ -352,7 +354,7 @@ mixin _SharedLists on ChangeNotifier {
   Map<String, dynamic> _entryJson(ListEntry e) => {
         't': e.text,
         if (e.done) 'd': true,
-        'o': e.o,
+        'o': e.o.round(), // nombre entier : le serveur refuse les nombres à virgule dans un évènement
         if (e.by != null) 'by': e.by,
         if (e.done && e.dby != null) 'dby': e.dby,
         if (e.done && e.dat != null) 'dat': e.dat,
@@ -497,7 +499,8 @@ mixin _SharedLists on ChangeNotifier {
     var o = l.items.isEmpty ? 0.0 : l.items.map((e) => e.o).reduce(max);
     final added = <ListEntry>[];
     for (final t in texts) {
-      final e = ListEntry(t, false, null, ++o)..by = l.isShared ? _me : null;
+      o += _gap;
+      final e = ListEntry(t, false, null, o)..by = l.isShared ? _me : null;
       l.items.add(e);
       added.add(e);
     }
@@ -550,16 +553,30 @@ mixin _SharedLists on ChangeNotifier {
     final i = todo.indexOf(moved);
     final before = i > 0 ? todo[i - 1].o : null;
     final after = i < todo.length - 1 ? todo[i + 1].o : null;
-    moved.o = before == null && after == null
-        ? 0
-        : before == null
-            ? after! - 1
-            : after == null
-                ? before + 1
-                : (before + after) / 2;
+    final changed = <ListEntry>[moved];
+    if (before != null && after != null && after - before < 2) {
+      // plus de place entre les deux voisins : les articles à faire sont renumérotés
+      for (var k = 0; k < todo.length; k++) {
+        final want = ((k + 1) * _gap).toDouble();
+        if (todo[k].o != want) {
+          todo[k].o = want;
+          if (!changed.contains(todo[k])) changed.add(todo[k]);
+        }
+      }
+    } else {
+      moved.o = before == null && after == null
+          ? 0
+          : before == null
+              ? after! - _gap
+              : after == null
+                  ? before + _gap
+                  : ((before + after) / 2).roundToDouble();
+    }
     _sortEntries(l);
     notifyListeners();
-    _putEntrySoon(l, moved, delay: Duration.zero);
+    for (final e in changed) {
+      _putEntrySoon(l, e, delay: Duration.zero);
+    }
   }
 
   /// Titre ou icône d'une liste partagée.
@@ -593,7 +610,7 @@ mixin _SharedLists on ChangeNotifier {
     final entries = <ListEntry>[];
     for (var i = 0; i < l.items.length; i++) {
       final src = l.items[i];
-      entries.add(ListEntry(src.text, src.done, CloudStore.newId(), i.toDouble())
+      entries.add(ListEntry(src.text, src.done, CloudStore.newId(), ((i + 1) * _gap).toDouble())
         ..by = me
         ..dby = src.done ? me : null
         ..dat = src.done ? now : null);
@@ -699,7 +716,8 @@ mixin _SharedLists on ChangeNotifier {
       return !RegExp(r'^(whatsapp|gmessages|meta|facebook|instagram|signal|telegram|discord|slack|twitter|bluesky|linkedin|snapchat|tiktok)(_|bot$)')
               .hasMatch(local) &&
           !local.endsWith('bot') &&
-          !local.startsWith('_');
+          !local.startsWith('_') &&
+          local != 'messagerie'; // compte qui annonce les nouvelles versions, pas une personne
     }
 
     void add(String uid, String? name) {
