@@ -23,7 +23,8 @@ ALTER SYSTEM SET wal_keep_size = '1GB';
 SQL
 HBA=$(docker exec "$PG" psql -U "$U" -d postgres -tAc 'show hba_file')
 docker exec "$PG" grep -q 'replication replicateur' "$HBA" || {
-  docker exec "$PG" cp "$HBA" "$HBA.avant-secours-$D"
+  # copie faite en tant que postgres (un fichier root illisible dans les données fait échouer pg_basebackup)
+  docker exec -u postgres "$PG" cp "$HBA" "$HBA.avant-secours-$D"
   docker exec "$PG" sh -c "echo 'host replication replicateur 0.0.0.0/0 scram-sha-256' >> '$HBA'"; }
 docker exec "$PG" psql -U "$U" -d postgres -tAc 'select pg_reload_conf()'
 echo "== Services"

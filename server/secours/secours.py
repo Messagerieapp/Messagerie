@@ -16,7 +16,7 @@ Règle d'or : jamais les deux serveurs actifs en même temps.
 Bibliothèque standard uniquement. Chaque étape est tolérante aux pannes : une erreur est journalisée,
 la boucle continue.
 """
-import json, os, socket, subprocess, sys, threading, time, glob, base64, urllib.request, ssl
+import json, os, re, socket, subprocess, sys, threading, time, glob, base64, urllib.request, urllib.error, ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CONF_PATH = os.environ.get("SECOURS_CONF", "/etc/secours/config.json")
@@ -44,7 +44,7 @@ DEFAUT = {
     "repl_user": "replicateur",
     "repl_pass_file": "/etc/secours/repl-pass",
     "jamais_geres": ["postgres"],
-    "exclus_vps": ["meta", "instagram", "llama", "lecteur"],
+    "exclus_vps": ["mautrix-meta", "mautrix-instagram", "llama", "lecteur"],
     "premiers": ["synapse"],
     "chemins_miroir": ["messagerie-unifiee/", "mcp-server/", "deployeur/", "cloud/", "secours-export/"],
     "exclusions_miroir": ["*.log", "backups-*", "app-web-ancien*", "*.tgz", "*.sql.gz", "*.avant-*"],
@@ -84,10 +84,12 @@ def log(msg):
         pass
 
 
-def sh(cmd, timeout=120, ok=False, entree=None):
-    """Lance une commande (liste). Renvoie (code, sortie). Ne lève jamais."""
+def sh(cmd, timeout=120, ok=False, entree=None, env=None):
+    """Lance une commande (liste). Renvoie (code, sortie). Ne lève jamais.
+    env : variables en plus (secrets) — passées par l'environnement, jamais dans la ligne journalisée."""
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=entree)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=entree,
+                           env={**os.environ, **env} if env else None)
         if r.returncode != 0 and not ok:
             log(f"  ! {' '.join(cmd)[:160]} -> {r.returncode}: {(r.stderr or r.stdout).strip()[:300]}")
         return r.returncode, (r.stdout or "").strip()
@@ -216,9 +218,10 @@ def compose_base(c, p, vps=False):
     for f in p["fichiers"]:
         cmd += ["-f", os.path.join(p["dossier"], f)]
     if vps:
-        sup = f"/etc/secours/images-{p['nom']}.yml"
-        if os.path.exists(sup):
-            cmd += ["-f", sup]
+        # vps-<projet>.yml : réglages fixes propres au VPS (ex. groupe docker), jamais réécrits
+        for sup in (f"/etc/secours/images-{p['nom']}.yml", f"/etc/secours/vps-{p['nom']}.yml"):
+            if os.path.exists(sup):
+                cmd += ["-f", sup]
     return cmd
 
 
@@ -276,17 +279,18 @@ def reseed_pg(c, source_ip, slot, force=False):
         "tar", "-C", "/v", "-czf", "/a/" + os.path.basename(archive), "."], timeout=1800)
     for vieux in sorted(glob.glob("/root/secours-ancien/pg-*.tar.gz"))[:-2]:
         os.remove(vieux)
-    env = ["-e", f"PGPASSWORD={mdp}"]
+    env = ["-e", "PGPASSWORD"]          # valeur passée par l'environnement : jamais dans le journal
+    secret = {"PGPASSWORD": mdp}
     # le slot côté source peut exister d'une fois précédente : on le recrée
     sh(["docker", "run", "--rm", "--network", "host"] + env + [c["image_pg"], "psql", "-h", source_ip, "-U",
         c["repl_user"], "-d", "postgres", "-c",
         f"select pg_drop_replication_slot('{slot}') from pg_replication_slots where slot_name='{slot}' and not active"],
-       timeout=60, ok=True)
+       timeout=60, ok=True, env=secret)
     code, _ = sh(["docker", "run", "--rm", "--network", "host", "-u", f"{c['pg_uid']}:{c['pg_uid']}",
                   "-v", f"{vol}:/var/lib/postgresql/data"] + env + [c["image_pg"], "sh", "-c",
                   "find /var/lib/postgresql/data -mindepth 1 -delete && "
                   f"pg_basebackup -h {source_ip} -U {c['repl_user']} -D /var/lib/postgresql/data "
-                  f"-R -X stream -c fast -C -S {slot}"], timeout=3600)
+                  f"-R -X stream -c fast -C -S {slot}"], timeout=3600, env=secret)
     if code != 0:
         log("reseed: ÉCHEC de pg_basebackup — restauration de l'archive")
         sh(["docker", "run", "--rm", "-v", f"{vol}:/v", "-v", "/root/secours-ancien:/a", c["image_pg"], "sh", "-c",
@@ -431,6 +435,18 @@ def pi_passiver(c, st, raison):
     log(f"Pi PASSIF ({raison}), {len(ids)} conteneurs arrêtés")
 
 
+def version_pont(cid):
+    """Version exacte d'un pont mautrix (commit ou vX.Y) : le registre mau.dev efface les anciens 'latest'
+    mais garde les étiquettes <commit>-amd64 : le VPS s'en sert pour prendre la même version."""
+    code, out = sh(["docker", "exec", cid, "sh", "-c",
+                    "for b in /usr/bin/mautrix-*; do $b --version; break; done"], timeout=30, ok=True)
+    m = re.search(r"\+dev\.([0-9a-f]{7,40})", out)
+    if m:
+        return m.group(1)
+    m = re.search(r" v(\d+\.\d+(?:\.\d+)?)[ \n]", out + " ")
+    return ("v" + m.group(1)) if m else ""
+
+
 def pi_exporter(c):
     """Prépare ce que le VPS vient chercher : volumes, versions des images, services lancés, certificat."""
     base = "/root/secours-export"
@@ -439,7 +455,7 @@ def pi_exporter(c):
         src = f"/var/lib/docker/volumes/{v}/_data/"
         if os.path.isdir(src):
             sh(["rsync", "-a", "--delete", src, f"{base}/volumes/{v}/"], timeout=900)
-    images, lances = {}, []
+    images, lances, versions = {}, [], {}
     for x in geres(c) + ([pg_conteneur(c)] if pg_conteneur(c) else []):
         if not x[4]:
             continue
@@ -450,9 +466,14 @@ def pi_exporter(c):
             d = json.loads(dig)
             if d:
                 images.setdefault(x[2], {})[x[3]] = d[0]
+                if d[0].startswith("dock.mau.dev/"):
+                    v = version_pont(x[0])
+                    if v:
+                        versions.setdefault(x[2], {})[x[3]] = v
         except Exception:
             pass
     ecrire_json(base + "/images.json", images)
+    ecrire_json(base + "/versions.json", versions)
     ecrire_json(base + "/lances.json", lances)
     try:
         a = json.load(open(c["acme"]))
@@ -496,6 +517,7 @@ def garde():
     sans_internet_depuis = None
     dernier_export = 0
     decide = False
+    docker_depuis = None
     log("garde Pi démarrée")
     while True:
         try:
@@ -558,6 +580,16 @@ def garde():
                 sans_internet_depuis = None
 
             actif_maintenant = os.path.exists(RUN_DIR + "/actif")
+            # docker redémarré (mise à jour...) : boot-passif a mis restart=no, rien n'est reparti seul ;
+            # on relance ce qui tournait (sinon la pile resterait arrêtée, "actif" existant déjà)
+            dd = sh(["systemctl", "show", "docker", "-p", "ActiveEnterTimestampMonotonic", "--value"], ok=True)[1]
+            if dd and dd != docker_depuis:
+                if docker_depuis is None or voulu == "passif":
+                    docker_depuis = dd
+                elif voulu == "actif" and actif_maintenant:
+                    log("docker a redémarré : relance des services")
+                    pi_activer(c, st)
+                    docker_depuis = dd
             if voulu == "actif" and not actif_maintenant:
                 pi_activer(c, st)
                 st["mode"] = "actif"
@@ -659,20 +691,60 @@ def vps_copier(c):
 def vps_images(c):
     """Mêmes versions que sur le Pi (version amd64 de la même image), puis construction des images maison."""
     images = lire_json("/root/secours-export/images.json", {})
+    versions = lire_json("/root/secours-export/versions.json", {})
     for p in c["projets"]:
         svcs = images.get(p["nom"], {})
         if svcs:
             lignes = ["services:"]
             for s, dig in sorted(svcs.items()):
+                if s in c["exclus_vps"]:
+                    continue
                 if "@sha256:" in dig:
-                    if sh(["docker", "pull", "-q", dig], timeout=900)[0] == 0:
+                    if sh(["docker", "pull", "-q", dig], timeout=900, ok=True)[0] == 0:
                         lignes += [f"  {s}:", f"    image: {dig}"]
+                        continue
+                    ver = versions.get(p["nom"], {}).get(s)
+                    tag = tag_amd64(dig.split("@")[0], ver) if ver else ""
+                    if tag and sh(["docker", "pull", "-q", tag], timeout=900)[0] == 0:
+                        lignes += [f"  {s}:", f"    image: {tag}"]
+                    elif not dig.split("@")[0].startswith(p["nom"] + "-"):
+                        log(f"images: {s} : version du Pi introuvable ({dig[:60]} {ver or ''})")
             with open(f"/etc/secours/images-{p['nom']}.yml", "w") as f:
                 f.write("\n".join(lignes) + "\n" if len(lignes) > 1 else "services: {}\n")
         if os.path.isdir(p["dossier"]):
             base = compose_base(c, p, vps=True)
             sh(base + ["pull", "-q", "--ignore-buildable", "--ignore-pull-failures"], timeout=1800, ok=True)
             sh(base + ["build", "-q"], timeout=3600, ok=True)
+
+
+def tag_amd64(repo, ver):
+    """Étiquette amd64 de la même version d'un pont (registre mau.dev)."""
+    if ver.startswith("v"):
+        return f"{repo}:{ver}"
+    hote, chemin = repo.split("/", 1)
+    try:
+        urllib.request.urlopen(f"https://{hote}/v2/", timeout=15)
+        return ""
+    except urllib.error.HTTPError as e:
+        auth = e.headers.get("WWW-Authenticate", "")
+    except Exception:
+        return ""
+    try:
+        realm = re.search(r'realm="([^"]+)"', auth).group(1)
+        service = re.search(r'service="([^"]+)"', auth).group(1)
+        with urllib.request.urlopen(f"{realm}?service={service}&scope=repository:{chemin}:pull", timeout=15) as r:
+            jeton = json.load(r)["token"]
+        req = urllib.request.Request(f"https://{hote}/v2/{chemin}/tags/list?n=100000")
+        req.add_header("Authorization", "Bearer " + jeton)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            tags = json.load(r).get("tags") or []
+    except Exception as e:
+        log(f"images: liste des étiquettes de {repo} illisible ({e})")
+        return ""
+    for t in tags:
+        if t.startswith(ver) and t.endswith("-amd64"):
+            return f"{repo}:{t}"
+    return ""
 
 
 def vps_services_a_lancer(c, p):
@@ -790,6 +862,9 @@ def vps_travail(c, images):
 
 def verifier_replique(c, st):
     """Prévient (max 1 fois/24 h) si la copie de la base est en retard de plus d'une heure."""
+    # réplication en cours = à jour, même si le Pi n'a rien écrit depuis 1 h (nuit calme)
+    if psql(c, "select count(*) from pg_stat_wal_receiver where status='streaming'")[1] == "1":
+        return
     code, out = psql(c, "select coalesce(extract(epoch from now()-pg_last_xact_replay_timestamp())::int, -1)")
     try:
         retard = int(out)
@@ -885,7 +960,13 @@ def main():
         boot_passif()
     elif cmd == "reseed":
         if c.get("cote") == "vps":
-            print(reseed_pg(c, c["pi_wg"], "vps", force=True))
+            ok = reseed_pg(c, c["pi_wg"], "vps", force=True)
+            # la vigie saura que la copie est déjà faite (sinon elle la refait au démarrage)
+            st = lire_json(VPS_ETAT, {"role": "pi", "gen": 0, "replique_gen": -1})
+            if ok and st.get("role") == "pi":
+                st["replique_gen"] = st.get("gen", 0)
+                ecrire_json(VPS_ETAT, st)
+            print(ok)
         else:
             print(reseed_pg(c, c["vps_wg"], "pi", force=True))
     elif cmd == "copie":

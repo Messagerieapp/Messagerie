@@ -8,14 +8,33 @@
  "vps_ip4": "IP publique du VPS",
  "vps_ip6": "",
  "projets": [
-  {"nom": "messagerie-unifiee", "dossier": "/root/messagerie-unifiee",
-   "fichiers": ["docker-compose.yml", "vps/docker-compose.traefik.yml", "vps/docker-compose.push.yml", "vps/docker-compose.veilleur.yml"],
-   "env": [".env"]},
-  {"nom": "mcp-server", "dossier": "/root/mcp-server", "fichiers": ["docker-compose.mcp.yml"], "env": []},
-  {"nom": "deployeur", "dossier": "/root/deployeur", "fichiers": ["docker-compose.deploy.yml"], "env": []},
-  {"nom": "cloud", "dossier": "/root/cloud", "fichiers": ["docker-compose.cloud.yml"], "env": []}
+  {
+   "nom": "messagerie-unifiee",
+   "dossier": "/root/messagerie-unifiee",
+   "fichiers": [
+    "docker-compose.yml",
+    "vps/docker-compose.traefik.yml",
+    "vps/docker-compose.push.yml",
+    "vps/docker-compose.veilleur.yml",
+    "/root/mcp-server/docker-compose.mcp.yml",
+    "/root/deployeur/docker-compose.deploy.yml",
+    "/root/cloud/docker-compose.cloud.yml"
+   ],
+   "env": [
+    ".env"
+   ]
+  }
  ],
- "volumes_export": ["mcp-server_mcp-data", "deployeur_deploy-data", "cloud_cloud-data"],
- "exclus_vps": ["meta", "instagram", "llama", "lecteur"],
- "alerte_cmd": ""
+ "volumes_export": [
+  "messagerie-unifiee_mcp-data",
+  "messagerie-unifiee_deploy-data",
+  "messagerie-unifiee_cloud-data"
+ ],
+ "exclus_vps": [
+  "mautrix-meta",
+  "mautrix-instagram",
+  "llama",
+  "lecteur"
+ ],
+ "alerte_cmd": "/usr/bin/python3 /usr/local/lib/secours/alerte.py"
 }
