@@ -1,0 +1,21 @@
+{
+ "cote": "pi (sur le Pi) ou vps (sur le VPS)",
+ "domaine": "votre-nom.duckdns.org",
+ "duckdns_sous_domaine": "votre-nom",
+ "port_public": 33443,
+ "pi_wg": "10.77.0.2",
+ "vps_wg": "10.77.0.1",
+ "vps_ip4": "IP publique du VPS",
+ "vps_ip6": "",
+ "projets": [
+  {"nom": "messagerie-unifiee", "dossier": "/root/messagerie-unifiee",
+   "fichiers": ["docker-compose.yml", "vps/docker-compose.traefik.yml", "vps/docker-compose.push.yml", "vps/docker-compose.veilleur.yml"],
+   "env": [".env"]},
+  {"nom": "mcp-server", "dossier": "/root/mcp-server", "fichiers": ["docker-compose.mcp.yml"], "env": []},
+  {"nom": "deployeur", "dossier": "/root/deployeur", "fichiers": ["docker-compose.deploy.yml"], "env": []},
+  {"nom": "cloud", "dossier": "/root/cloud", "fichiers": ["docker-compose.cloud.yml"], "env": []}
+ ],
+ "volumes_export": ["mcp-server_mcp-data", "deployeur_deploy-data", "cloud_cloud-data"],
+ "exclus_vps": ["meta", "instagram", "llama", "lecteur"],
+ "alerte_cmd": ""
+}

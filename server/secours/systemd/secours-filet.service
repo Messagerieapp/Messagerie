@@ -1,0 +1,6 @@
+[Unit]
+Description=Secours Messagerie - filet si la garde est en panne
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/secours/secours.py filet

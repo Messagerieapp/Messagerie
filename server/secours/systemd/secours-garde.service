@@ -1,0 +1,12 @@
+[Unit]
+Description=Secours Messagerie - garde du Pi (decide si la pile tourne ici)
+After=docker.service wg-quick@wg0.service network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/lib/secours/secours.py garde
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
