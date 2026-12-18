@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.11
+- Une annonce, une publication ou une vidéo partagée depuis Facebook s'affiche maintenant comme dans Messenger : une carte avec l'image, le titre et la source, et ton message juste en dessous.
+
 ## 2.10.10
 - Correction : le nom d'une liste partagée (par exemple « Sin ») ne remplace plus le nom de la personne qui l'a partagée dans les notifications.
 - Une liste partagée restée par erreur dans les conversations retourne d'elle-même dans l'onglet Listes.

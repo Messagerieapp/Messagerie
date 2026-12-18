@@ -897,7 +897,27 @@ class AppStore extends ChangeNotifier {
         };
       }
     }
+    // publication, annonce ou vidéo partagée depuis Facebook / Instagram (Messenger) : la passerelle met le lien
+    // en légende (« lien\n\ntexte ») et donne le titre à part. On garde le lien et le titre pour une carte
+    // façon Messenger, et seulement le texte écrit par la personne comme légende.
+    var caption2 = caption;
+    final shareUrl = _str(content['external_url']);
+    if (shareUrl != null && (msgtype == 'm.image' || msgtype == 'm.video')) {
+      final title = _str(content['com.beeper.meta.full_post_title'])?.trim();
+      final desc = _str(content['com.beeper.meta.caption_body_text'])?.trim();
+      preview = {
+        ...?preview,
+        'share': shareUrl,
+        if (title != null && title.isNotEmpty) 'title': title,
+        if (desc != null && desc.isNotEmpty) 'desc': desc,
+      };
+      final rest = (caption ?? '').replaceAll(shareUrl, '').trim();
+      caption2 = rest.isEmpty ? null : rest;
+    }
+    final shared = preview != null && preview['share'] != null;
     switch (msgtype) {
+      case 'm.image' when shared:
+        body = '🔗 ${preview['title'] ?? 'Lien partagé'}';
       case 'm.image':
         body = (info['mimetype'] == 'image/gif') ? 'GIF' : '📷 Photo';
       case 'm.video':
@@ -932,7 +952,7 @@ class AppStore extends ChangeNotifier {
         width: _int(info['w']),
         height: _int(info['h']),
         thumb: _str(thumbInfo),
-        caption: caption,
+        caption: caption2,
         preview: preview);
   }
 

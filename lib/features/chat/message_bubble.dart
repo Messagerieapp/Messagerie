@@ -82,8 +82,54 @@ class MessageBubble extends StatelessWidget {
     final isVideoFile = msg.msgtype == 'm.video' && msg.mxc != null && !msg.deleted;
     final isMedia = (msg.isImage && msg.mxc != null && !msg.deleted) || videoOnly || isVideoFile;
 
+    // publication, annonce ou vidéo partagée depuis Facebook (Messenger) : carte comme dans Messenger,
+    // et ce que la personne a écrit dans sa propre bulle juste en dessous
+    final shareUrl = sharedUrlOf(msg);
+    final shareText = shareUrl == null ? null : sharedTextOf(msg, shareUrl);
+    Widget withTextBelow(Widget top, String? text) {
+      if (text == null || text.isEmpty) return top;
+      return Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        top,
+        const SizedBox(height: 3),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxW.toDouble()),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
+            child: Text.rich(TextSpan(style: TextStyle(color: fg, fontSize: 15.5, height: 1.3), children: [
+              for (final (s, isLink) in splitLinks(text))
+                isLink
+                    ? TextSpan(
+                        text: s,
+                        style: const TextStyle(decoration: TextDecoration.underline),
+                        recognizer: TapGestureRecognizer()..onTap = () => openUrl(context, Uri.parse(s)),
+                      )
+                    : TextSpan(text: s),
+            ])),
+          ),
+        ),
+      ]);
+    }
+
     Widget content;
-    if (videoOnly) {
+    if (shareUrl != null && msg.isImage) {
+      content = withTextBelow(SharedPostCard(msg: msg, url: shareUrl, maxWidth: maxW.toDouble() - 60), shareText);
+    } else if (shareUrl != null) {
+      // vidéo partagée : vignette avec ▶, la source et le texte de la publication ; toucher = la regarder ici
+      content = withTextBelow(
+          VideoCard(
+            url: msg.mxc!,
+            info: LinkInfo(msg.mxc!,
+                title: msg.preview?['title'] ?? msg.preview?['desc'], image: msg.thumb, video: true, author: shareSourceLabel(shareUrl)),
+            loading: false,
+            maxWidth: maxW.toDouble() - 60,
+            share: false,
+            mime: msg.mimetype,
+            aspect: (msg.width ?? 0) > 0 && (msg.height ?? 0) > 0 ? msg.width! / msg.height! : null,
+            onTap: () => openFileMsg(context, msg),
+          ),
+          shareText);
+    } else if (videoOnly) {
       content = LinkPreview(url: link, fg: fg, maxWidth: maxW.toDouble() - 60, alone: true, given: given, caption: rest);
     } else if (isVideoFile) {
       // vidéo reçue (Reel, vidéo WhatsApp…) : vignette façon Messenger ; toucher = la regarder dans l'appli

@@ -19,6 +19,7 @@ import 'composer.dart';
 import '../share/share_in.dart';
 import 'message_actions.dart';
 import 'message_bubble.dart';
+import 'link_preview.dart';
 import 'checklist.dart';
 import 'collapsible.dart';
 import 'floating_note.dart';
@@ -902,7 +903,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
 }
 
 bool _pileable(Msg m) =>
-    m.isImage && m.mxc != null && !m.deleted && !m.failed && m.replyTo == null && m.mimetype != 'image/gif';
+    m.isImage && sharedUrlOf(m) == null && m.mxc != null && !m.deleted && !m.failed && m.replyTo == null && m.mimetype != 'image/gif';
 
 /// Deux photos qui vont dans la même pile : même personne, même conversation, à moins de 3 minutes.
 bool _samePile(Msg a, Msg b) =>

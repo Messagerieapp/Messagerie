@@ -368,3 +368,101 @@ class _SiteIcon extends StatelessWidget {
     );
   }
 }
+
+/// Lien partagé (publication, annonce Marketplace, vidéo Facebook…) porté par une photo ou une vidéo reçue
+/// de Messenger. Null pour une photo ordinaire.
+String? sharedUrlOf(Msg m) {
+  if (m.mxc == null || m.deleted || !(m.isImage || m.msgtype == 'm.video')) return null;
+  final s = m.preview?['share'];
+  if (s != null) return s;
+  // messages gardés en mémoire par une version d'avant : la légende commence par le lien
+  final c = m.caption?.trimLeft();
+  final u = c == null ? null : firstUrl(c);
+  return u != null && c!.startsWith(u) ? u : null;
+}
+
+/// Ce que la personne a écrit avec le partage (sans le lien), ou null.
+String? sharedTextOf(Msg m, String url) {
+  final t = (m.caption ?? '').replaceAll(url, '').trim();
+  return t.isEmpty ? null : t;
+}
+
+/// Nom court de la source, comme Messenger l'affiche sous la carte.
+String shareSourceLabel(String url) {
+  final u = Uri.tryParse(url);
+  final host = (u?.host ?? '').replaceFirst(RegExp(r'^(www|m|web|l)\.'), '');
+  if (host.contains('facebook.com') || host == 'fb.watch' || host == 'fb.me') {
+    return (u?.path ?? '').contains('/marketplace') ? 'Marketplace' : 'facebook.com';
+  }
+  if (host.contains('instagram.com')) return 'instagram.com';
+  return host;
+}
+
+/// Publication ou annonce partagée, présentée comme dans Messenger : l'image en haut, puis sur fond gris
+/// le titre, la description et la source. Un toucher ouvre la publication (dans l'appli Facebook si elle est là).
+class SharedPostCard extends StatelessWidget {
+  final Msg msg;
+  final String url;
+  final double maxWidth;
+  const SharedPostCard({super.key, required this.msg, required this.url, required this.maxWidth});
+
+  @override
+  Widget build(BuildContext context) {
+    final title = msg.preview?['title'];
+    final desc = msg.preview?['desc'];
+    // pas de titre donné par Messenger : on le cherche sur la page (une fois, gardé en cache)
+    if (title == null && desc == null) {
+      return FutureBuilder<LinkInfo?>(
+        future: fetchLinkInfo(url),
+        builder: (context, snap) => _build(context, snap.data?.title, null),
+      );
+    }
+    return _build(context, title, desc);
+  }
+
+  Widget _build(BuildContext context, String? title, String? desc) {
+    final scheme = Theme.of(context).colorScheme;
+    final w = maxWidth.clamp(200.0, 300.0);
+    final ratio = (msg.width ?? 0) > 0 && (msg.height ?? 0) > 0 ? msg.width! / msg.height! : 1.0;
+    final h = (w / ratio).clamp(w * 0.5, w * 1.25);
+    final fg = scheme.onSurface;
+    final source = shareSourceLabel(url);
+    return GestureDetector(
+      onTap: () => openUrl(context, Uri.parse(url)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          width: w,
+          color: scheme.surfaceContainerHighest,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            MxcImage(msg.mxc!, thumbSize: 800, width: w, height: h,
+                fallback: Container(width: w, height: h * 0.6, color: fg.withValues(alpha: 0.06),
+                    child: Icon(Icons.image_outlined, color: fg.withValues(alpha: 0.4)))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                if (title != null && title.isNotEmpty)
+                  Text(title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 15, height: 1.25)),
+                if (desc != null && desc.isNotEmpty && desc != title)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(desc,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: fg.withValues(alpha: 0.75), fontSize: 13.5, height: 1.25)),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(source, style: TextStyle(color: fg.withValues(alpha: 0.6), fontSize: 12.5)),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
