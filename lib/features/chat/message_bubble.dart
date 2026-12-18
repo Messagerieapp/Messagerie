@@ -115,20 +115,29 @@ class MessageBubble extends StatelessWidget {
     if (shareUrl != null && msg.isImage) {
       content = withTextBelow(SharedPostCard(msg: msg, url: shareUrl, maxWidth: maxW.toDouble() - 60), shareText);
     } else if (shareUrl != null) {
-      // vidéo partagée : vignette avec ▶, la source et le texte de la publication ; toucher = la publication
-      // dans l'appli Facebook (comme dans Messenger)
+      // vidéo partagée : vignette avec ▶, la source et le texte de la publication ; toucher = la regarder ici
+      // (la passerelle a déjà amené la vidéo) ; « Voir sur Facebook » dessous pour la publication d'origine
       content = withTextBelow(
-          VideoCard(
-            url: msg.mxc!,
-            info: LinkInfo(msg.mxc!,
-                title: msg.preview?['title'] ?? msg.preview?['desc'], image: msg.thumb, video: true, author: shareSourceLabel(shareUrl)),
-            loading: false,
-            maxWidth: maxW.toDouble() - 60,
-            share: false,
-            mime: msg.mimetype,
-            aspect: (msg.width ?? 0) > 0 && (msg.height ?? 0) > 0 ? msg.width! / msg.height! : null,
-            onTap: () => openUrl(context, Uri.parse(shareUrl)),
-          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            VideoCard(
+              url: msg.mxc!,
+              info: LinkInfo(msg.mxc!,
+                  title: msg.preview?['title'] ?? msg.preview?['desc'], image: msg.thumb, video: true, author: shareSourceLabel(shareUrl)),
+              loading: false,
+              maxWidth: maxW.toDouble() - 60,
+              share: false,
+              mime: msg.mimetype,
+              aspect: (msg.width ?? 0) > 0 && (msg.height ?? 0) > 0 ? msg.width! / msg.height! : null,
+              onTap: () => openFileMsg(context, msg),
+            ),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+              onPressed: () => openUrl(context, Uri.parse(shareUrl)),
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: Text(shareUrl.contains('instagram') ? 'Voir sur Instagram' : 'Voir sur Facebook'),
+            ),
+          ]),
           shareText);
     } else if (videoOnly) {
       content = LinkPreview(url: link, fg: fg, maxWidth: maxW.toDouble() - 60, alone: true, given: given, caption: rest);

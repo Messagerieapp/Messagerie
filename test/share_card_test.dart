@@ -107,4 +107,16 @@ void main() {
       });
     }
   });
+
+  testWidgets('vidéo partagée : lue ici, « Voir sur Facebook » dessous', (tester) async {
+    final m = Msg(
+        eventId: 'v', roomId: '!fb', sender: 'x', ts: 0, body: '🎬 Vidéo', msgtype: 'm.video', mine: false,
+        mxc: 'mxc://a/v', caption: 'Regarde ça',
+        preview: {'share': 'https://www.facebook.com/share/v/AbC/', 'title': 'Recette du jour'});
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: MessageBubble(msg: m, room: RoomInfo('!fb'), network: Network.messenger))));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Voir sur Facebook'), findsOneWidget);
+    expect(find.text('Regarde ça'), findsOneWidget);
+  });
 }
