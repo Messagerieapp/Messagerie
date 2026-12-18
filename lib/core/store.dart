@@ -692,6 +692,9 @@ class AppStore extends ChangeNotifier {
     final content = ev['content'];
     if (content is! Map) return;
     switch (type) {
+      case 'm.room.create':
+        final t = content['type'];
+        room.createType = t is String ? t : '';
       case 'm.room.name':
         final n = content['name'];
         room.explicitName = (n is String && n.trim().isNotEmpty) ? n : null;
@@ -1278,8 +1281,23 @@ class AppStore extends ChangeNotifier {
 
   /// La fiche (conversation seule à seul) d'un participant de groupe, s'il en a une.
   Contact? contactOfUser(String userId) => contacts(focus: false)
-      .where((c) => c.rooms.any((r) => !isGroup(r) && _otherPeople(r).contains(userId)))
+      .where((c) => c.rooms.any((r) => !isGroup(r) && _otherPeople(r).contains(userId) && namesPerson(c, r)))
       .firstOrNull;
+
+  /// Le nom de cette conversation à deux peut-il servir de nom à la personne ? Oui pour une conversation
+  /// de réseau (WhatsApp, Messenger…) ou un contact que j'ai renommé. Non pour un salon entre comptes de
+  /// l'appli qui porte son propre titre (liste partagée « Sin », salon « Courses »…) : ce titre n'est pas
+  /// le nom de la personne, et ne doit jamais apparaître à la place du sien (notifications, groupes).
+  bool namesPerson(Contact c, RoomInfo r) {
+    if (data.names.containsKey(c.key)) return true;
+    final t = r.createType;
+    if (t != null && t.isNotEmpty) return false;
+    if (networkOf(r) != Network.matrix) return true;
+    final n = r.explicitName;
+    if (n == null || n.trim().isEmpty || isPlaceholderName(n)) return true;
+    final title = normalize(cleanName(n));
+    return _otherPeople(r).any((u) => normalize(cleanName(_plainName(r, u))) == title);
+  }
 
   /// « Jason, Donovan » : qui est dans le groupe.
   String membersLabel(Contact c) {
@@ -1362,8 +1380,9 @@ class AppStore extends ChangeNotifier {
           // le nom de la conversation seul à seul (plus bas) l'emporte toujours sur celui vu dans un groupe
           if (e.key != myUserId && !dmNamed.contains(e.key) && !isPlaceholderName(e.value)) ss[e.key] = cleanName(e.value);
         }
-        // conversation à deux : la personne porte le nom du contact (fusionné, renommé)
-        if (!group) {
+        // conversation à deux : la personne porte le nom du contact (fusionné, renommé), sauf si ce nom
+        // n'est que le titre du salon (liste partagée, salon nommé entre comptes de l'appli)
+        if (!group && namesPerson(c, r)) {
           for (final u in _otherPeople(r)) {
             ss[u] = c.name;
             dmNamed.add(u);
@@ -3203,6 +3222,69 @@ class AppStore extends ChangeNotifier {
 
   bool _placeholdersRepaired = false;
 
+  /// Salons déjà vérifiés pendant ce lancement (une seule demande au serveur par salon).
+  final Set<String> _createChecked = {};
+  bool _checkingAppRooms = false;
+
+  /// Salons entre comptes de l'appli (sans passerelle) dont on ne connaît pas encore la nature. Une liste
+  /// partagée rejointe par une version d'avant la 2.10.7 est restée rangée comme « conversation » : son titre
+  /// (« Sin ») devenait le nom de la personne qui l'a partagée. On demande au serveur la fiche de création
+  /// de ces salons (une fois chacun) et on range chaque liste à sa place, dans l'onglet Listes.
+  Future<void> _checkAppRooms() async {
+    if (_checkingAppRooms || api == null) return;
+    _checkingAppRooms = true;
+    final found = <String>[];
+    try {
+      final todo = rooms.values
+          .where((r) => r.createType == null && !_createChecked.contains(r.id) && networkOf(r) == Network.matrix)
+          .toList();
+      for (final room in todo) {
+        try {
+          final state = await api!.roomState(room.id);
+          _createChecked.add(room.id);
+          final create = state.where((e) => e['type'] == 'm.room.create').firstOrNull;
+          final t = create?['content'] is Map ? (create!['content'] as Map)['type'] : null;
+          room.createType = t is String ? t : '';
+          if (t == sharedListRoomType) {
+            rooms.remove(room.id);
+            if (sharedListRooms.add(room.id)) found.add(room.id);
+          } else if (t == cloudRoomType && (cloudRoomId == null || cloudRoomId == room.id)) {
+            cloudRoomId = room.id;
+            rooms.remove(room.id);
+          }
+        } on MatrixException catch (_) {
+          _createChecked.add(room.id); // salon quitté, refusé… : pas redemandé à chaque synchro
+        } catch (_) {
+          // hors connexion : réessayé à la prochaine synchro
+        }
+      }
+      if (todo.isNotEmpty) {
+        _stamp++;
+        notifyListeners();
+        _scheduleSave();
+      }
+      if (found.isEmpty) return;
+      // gardé dans le compte (retrouvé sur un autre appareil), sans perdre les listes déjà notées
+      try {
+        final saved = await api!.getAccountData(sharedListsType);
+        final ids = <String>{
+          ...(saved?['rooms'] is List ? (saved!['rooms'] as List).whereType<String>() : const <String>[]),
+          ...sharedListRooms,
+        };
+        await api!.setAccountData(sharedListsType, {'rooms': ids.toList()});
+      } catch (_) {}
+      for (final id in found) {
+        try {
+          onSharedListSync?.call(id, const {}, true);
+        } catch (e, st) {
+          Diag.error('synchro_liste_partagee', e, st);
+        }
+      }
+    } finally {
+      _checkingAppRooms = false;
+    }
+  }
+
   /// Photos MMS reçues avant la 2.9.47 : restées « Waiting for attachment… » dans la copie locale.
   /// Une fois par lancement, on va chercher leur dernière version (la vraie photo) sur le serveur.
   Future<void> _repairPlaceholders() async {
@@ -3310,6 +3392,7 @@ class AppStore extends ChangeNotifier {
 
   Future<void> _afterSync() async {
     unawaited(_repairPlaceholders());
+    unawaited(_checkAppRooms());
     unawaited(_ensurePushRules());
     try {
       await acceptInvites();

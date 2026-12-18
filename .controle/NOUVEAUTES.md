@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.10
+- Correction : le nom d'une liste partagée (par exemple « Sin ») ne remplace plus le nom de la personne qui l'a partagée dans les notifications.
+- Une liste partagée restée par erreur dans les conversations retourne d'elle-même dans l'onglet Listes.
+
 ## 2.10.9
 - Correction : le partage d'une liste échouait (« Partage pas fait »). Il marche maintenant.
 - Le compte « Messagerie » (celui qui annonce les nouvelles versions) n'est plus proposé pour partager une liste.

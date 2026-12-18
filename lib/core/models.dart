@@ -188,6 +188,9 @@ class RoomInfo {
   String? bridgeProtocol;
   String? bridgeChannelName; // ex. numéro complet
   String? bridgeChannel; // id de la conversation côté réseau (ex. numéro pour les SMS du téléphone)
+  /// Type donné au salon à sa création (m.room.create) : '' = conversation ordinaire,
+  /// 'fr.louis.messagerie.sharedlist' = liste partagée… null = pas encore connu (copie d'une ancienne version).
+  String? createType;
   int unread = 0;
   /// Lu par l'autre personne : heure du dernier message lu (côté serveur) et heure de lecture.
   int othersReadMsgTs = 0;
@@ -266,6 +269,7 @@ class RoomInfo {
         if (bridgeProtocol != null) 'bp': bridgeProtocol,
         if (bridgeChannel != null) 'bc': bridgeChannel,
         if (bridgeChannelName != null) 'bn': bridgeChannelName,
+        if (createType != null) 'ct': createType,
         'u': unread,
         if (markedUnread) 'mu': 1,
         if (myReadMsgTs > 0) 'mr': myReadMsgTs,
@@ -291,6 +295,7 @@ class RoomInfo {
       ..unread = j['u'] ?? 0
       ..bridgeChannel = j['bc']
       ..bridgeChannelName = j['bn']
+      ..createType = j['ct'] is String ? j['ct'] as String : null
       ..markedUnread = j['mu'] == 1
       ..myReadMsgTs = j['mr'] ?? 0
       ..lastEventId = j['le'] is String ? j['le'] as String : null

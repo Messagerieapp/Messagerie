@@ -262,6 +262,101 @@ void main() {
     expect((j['r'] as Map)['!fbdono:test.local'][0], 'Dono Exemple');
   });
 
+  test('liste partagée restée en « conversation » (ancienne version) : rangée dans Listes, son titre jamais pris pour le nom de la personne', () async {
+    // Lou (compte de l'appli) a partagé la liste « Sin » ; une ancienne version l'a prise pour une conversation.
+    // La synchro ne renvoie plus la fiche de création : seul le serveur (état du salon) sait que c'est une liste.
+    const lou = '@lou:test.local';
+    const liste = '!liste:test.local';
+    hs.state[liste] = {
+      'm.room.create|': {'type': AppStore.sharedListRoomType},
+      'fr.louis.messagerie.list.meta|': {'title': 'Sin'},
+      'm.room.name|': {'name': 'Sin'},
+      'm.room.member|${FakeMatrix.me}': {'membership': 'join', 'displayname': 'Moi'},
+      'm.room.member|$lou': {'membership': 'join', 'displayname': 'Lou'},
+    };
+    hs.pushRoom(liste, {
+      'state': {
+        'events': [
+          {'type': 'm.room.name', 'state_key': '', 'content': {'name': 'Sin'}},
+          {'type': 'm.room.member', 'state_key': FakeMatrix.me, 'content': {'membership': 'join', 'displayname': 'Moi'}},
+          {'type': 'm.room.member', 'state_key': lou, 'content': {'membership': 'join', 'displayname': 'Lou'}},
+        ]
+      },
+      'summary': {'m.heroes': [lou], 'm.joined_member_count': 2},
+      'timeline': {'limited': false, 'events': []},
+    });
+    // un groupe Messenger où Lou écrit avec son propre compte (double puppet)
+    hs.pushRoom('!soiree:test.local', {
+      'state': {
+        'events': [
+          {'type': 'm.bridge', 'state_key': 'meta', 'content': {'protocol': {'id': 'meta'}}},
+          {'type': 'm.room.name', 'state_key': '', 'content': {'name': 'Soirée'}},
+          {'type': 'm.room.member', 'state_key': FakeMatrix.me, 'content': {'membership': 'join', 'displayname': 'Moi'}},
+          {'type': 'm.room.member', 'state_key': lou, 'content': {'membership': 'join', 'displayname': 'Lou'}},
+          {'type': 'm.room.member', 'state_key': '@meta_88:test.local', 'content': {'membership': 'join', 'displayname': 'Paul'}},
+        ]
+      },
+      'summary': {'m.heroes': [lou, '@meta_88:test.local'], 'm.joined_member_count': 3},
+      'timeline': {
+        'limited': false,
+        'events': [
+          {
+            'type': 'm.room.message',
+            'event_id': r'$soiree1',
+            'sender': lou,
+            'origin_server_ts': 1700000900000,
+            'content': {'msgtype': 'm.text', 'body': 'On part à 20 h'},
+          }
+        ]
+      },
+    });
+    await until(() => s.rooms['!soiree:test.local'] != null, 'groupe reçu');
+    await until(() => s.sharedListRooms.contains(liste) && s.rooms[liste] == null, 'liste retrouvée et sortie des conversations');
+    expect(s.contacts().any((c) => c.name == 'Sin'), false, reason: 'plus de conversation « Sin »');
+    await until(() => (hs.accountData[AppStore.sharedListsType]?['rooms'] as List?)?.contains(liste) == true,
+        'liste notée dans le compte (autres appareils)');
+    final j = jsonDecode(s.notifNamesJson()) as Map;
+    expect((j['s'] as Map)[lou], 'Lou', reason: 'notifications appli fermée : le nom de la personne, jamais le titre de la liste');
+    expect(s.senderName(s.rooms['!soiree:test.local']!, lou), 'Lou');
+  });
+
+  test('salon nommé entre comptes de l\'appli : son titre ne remplace pas le nom de la personne', () async {
+    const jules = '@jules:test.local';
+    hs.pushRoom('!courses:test.local', {
+      'state': {
+        'events': [
+          {'type': 'm.room.create', 'state_key': '', 'content': {'room_version': '12'}},
+          {'type': 'm.room.name', 'state_key': '', 'content': {'name': 'Courses'}},
+          {'type': 'm.room.member', 'state_key': FakeMatrix.me, 'content': {'membership': 'join', 'displayname': 'Moi'}},
+          {'type': 'm.room.member', 'state_key': jules, 'content': {'membership': 'join', 'displayname': 'Jules'}},
+        ]
+      },
+      'summary': {'m.heroes': [jules], 'm.joined_member_count': 2},
+      'timeline': {
+        'limited': false,
+        'events': [
+          {
+            'type': 'm.room.message',
+            'event_id': r'$courses1',
+            'sender': jules,
+            'origin_server_ts': 1700000950000,
+            'content': {'msgtype': 'm.text', 'body': 'Pain, lait'},
+          }
+        ]
+      },
+    });
+    await until(() => s.rooms['!courses:test.local'] != null, 'salon reçu');
+    expect(s.rooms['!courses:test.local']!.createType, '', reason: 'conversation ordinaire, rien à redemander au serveur');
+    final j = jsonDecode(s.notifNamesJson()) as Map;
+    expect((j['s'] as Map)[jules], 'Jules');
+    // renommé par moi : là, c'est bien le nom que je donne à la personne
+    final c = s.contacts().firstWhere((c) => c.rooms.any((r) => r.id == '!courses:test.local'));
+    await s.renameContact(c.key, 'Jules Prof');
+    s.notifyListeners();
+    final j2 = jsonDecode(s.notifNamesJson()) as Map;
+    expect((j2['s'] as Map)[jules], 'Jules Prof');
+  });
+
   test('Perso : seulement les contacts sans autre étiquette (Pub, Famille… n\'y sont plus)', () async {
     final spamC = s.contacts().firstWhere((c) => c.name == 'Vendeur Pizza');
     expect(s.hasTag(spamC, 'perso'), true, reason: 'sans étiquette : Perso par défaut');
