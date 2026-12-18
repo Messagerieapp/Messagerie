@@ -56,6 +56,9 @@ bool _isVideoHost(String host) => RegExp(
         r'(youtube\.com|youtu\.be|tiktok\.com|vm\.tiktok|instagram\.com/(reel|p)|fb\.watch|facebook\.com/(watch|reel|share/(r|v))|vimeo\.com|dailymotion\.com|twitch\.tv)')
     .hasMatch(host);
 
+bool _isMeta(String host) =>
+    host.contains('facebook.com') || host == 'fb.watch' || host == 'fb.me' || host.contains('instagram.com');
+
 Future<LinkInfo?> fetchLinkInfo(String url) => _cache.putIfAbsent(url, () => _fetch(url));
 
 Future<LinkInfo?> _fetch(String url) async {
@@ -90,7 +93,11 @@ Future<LinkInfo?> _fetch(String url) async {
   } catch (_) {}
   // 4. Sinon, lecture directe de la page (appli Android et PC)
   if ((title == null || image == null) && !kIsWeb) {
-    final html = await api.getPublicHtml(uri);
+    // Facebook et Instagram ne donnent l'aperçu (titre, image) qu'à leur propre robot d'aperçu
+    final meta = _isMeta(host);
+    var raw = await api.getPublicHtml(uri, userAgent: meta ? 'facebookexternalhit/1.1' : null);
+    if (meta && (raw == null || !raw.contains('og:'))) raw = await api.getPublicHtml(uri) ?? raw;
+    final html = raw;
     if (html != null) {
       String? meta(String prop) {
         final a = RegExp('<meta[^>]+(?:property|name)=["\']$prop["\'][^>]*content=["\']([^"\']+)["\']', caseSensitive: false)
@@ -106,6 +113,19 @@ Future<LinkInfo?> _fetch(String url) async {
     }
   }
   if (image != null && image.startsWith('//')) image = 'https:$image';
+  // pages de connexion renvoyées à la place de la publication : pas un vrai titre
+  if (title != null && RegExp(r'^(facebook|instagram|log in|connexion|se connecter)', caseSensitive: false).hasMatch(title.trim()) &&
+      image == null) {
+    title = null;
+  }
+  // Facebook / Instagram sans aperçu : une carte simple quand même, toucher = la publication dans l'appli
+  if (title == null && image == null && _isMeta(host)) {
+    final ig = host.contains('instagram');
+    return LinkInfo(url,
+        title: video ? (ig ? 'Vidéo Instagram' : 'Vidéo Facebook') : (ig ? 'Publication Instagram' : 'Publication Facebook'),
+        site: shareSourceLabel(url),
+        video: video);
+  }
   if (title == null && image == null) return LinkInfo(url, site: host, video: video);
   return LinkInfo(url, title: title?.trim(), site: site ?? host, image: image, video: video);
 }

@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.12
+- Toucher une publication, une vidéo ou une annonce Facebook partagée t'amène directement dessus dans l'appli Facebook.
+- Les liens Facebook et Instagram affichent un aperçu plus souvent (titre et image).
+
 ## 2.10.11
 - Une annonce, une publication ou une vidéo partagée depuis Facebook s'affiche maintenant comme dans Messenger : une carte avec l'image, le titre et la source, et ton message juste en dessous.
 

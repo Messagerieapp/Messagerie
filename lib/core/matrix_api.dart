@@ -522,10 +522,10 @@ class MatrixApi {
   }
 
   /// Page HTML brute (hors web : pas de restriction CORS), pour lire les balises og:.
-  Future<String?> getPublicHtml(Uri uri) async {
+  Future<String?> getPublicHtml(Uri uri, {String? userAgent}) async {
     try {
       final res = await _http.get(uri, headers: {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36',
+        'User-Agent': userAgent ?? 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36',
         'Accept-Language': 'fr-FR,fr;q=0.9',
       }).timeout(const Duration(seconds: 10));
       if (res.statusCode != 200) return null;

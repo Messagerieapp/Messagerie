@@ -115,7 +115,8 @@ class MessageBubble extends StatelessWidget {
     if (shareUrl != null && msg.isImage) {
       content = withTextBelow(SharedPostCard(msg: msg, url: shareUrl, maxWidth: maxW.toDouble() - 60), shareText);
     } else if (shareUrl != null) {
-      // vidéo partagée : vignette avec ▶, la source et le texte de la publication ; toucher = la regarder ici
+      // vidéo partagée : vignette avec ▶, la source et le texte de la publication ; toucher = la publication
+      // dans l'appli Facebook (comme dans Messenger)
       content = withTextBelow(
           VideoCard(
             url: msg.mxc!,
@@ -126,7 +127,7 @@ class MessageBubble extends StatelessWidget {
             share: false,
             mime: msg.mimetype,
             aspect: (msg.width ?? 0) > 0 && (msg.height ?? 0) > 0 ? msg.width! / msg.height! : null,
-            onTap: () => openFileMsg(context, msg),
+            onTap: () => openUrl(context, Uri.parse(shareUrl)),
           ),
           shareText);
     } else if (videoOnly) {
