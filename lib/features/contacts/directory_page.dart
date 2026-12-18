@@ -9,6 +9,7 @@ import '../../core/diag.dart';
 import '../../core/matrix_api.dart';
 import '../../core/store.dart';
 import '../common/widgets.dart';
+import 'birthday_banner.dart';
 import 'device_contacts.dart';
 import 'reach.dart';
 import 'tags.dart';
@@ -170,7 +171,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
             .toList()
           ..sort((a, b) => AppStore.normalize(a.name).compareTo(AppStore.normalize(b.name)));
         final phoneOnly = DeviceContacts.unlinked.where((d) => q.isEmpty || AppStore.normalize(d.displayName ?? '').contains(q)).toList();
-        final birthdays = mine.where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?)).toList();
+        final birthdays = mine.where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?) && !store.birthdayDismissed(c.key)).toList();
         return Scaffold(
           appBar: AppBar(
             title: const Text('Contacts', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -206,11 +207,10 @@ class _DirectoryPageState extends State<DirectoryPage> {
                 },
               ),
             for (final c in birthdays)
-              ListTile(
-                leading: const Text('🎉', style: TextStyle(fontSize: 28)),
-                title: Text('Anniversaire de ${c.name} aujourd\'hui'),
-                subtitle: const Text('Touche pour lui écrire'),
-                onTap: () {
+              BirthdayBanner(
+                contact: c,
+                emojiSize: 28,
+                onOpen: () {
                   Navigator.pop(context);
                   widget.onOpenCard('chat:${c.key}');
                 },

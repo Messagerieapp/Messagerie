@@ -2895,6 +2895,31 @@ class AppStore extends ChangeNotifier {
     return tid;
   }
 
+  static String _dayTag(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// Le rappel d'anniversaire de ce contact a-t-il été effacé aujourd'hui ?
+  bool birthdayDismissed(String key) => data.birthdayDone.contains('$key|${_dayTag(DateTime.now())}');
+
+  /// Efface le rappel d'anniversaire du jour (synchronisé entre appareils, revient l'an prochain).
+  Future<void> dismissBirthday(String key) async {
+    final today = _dayTag(DateTime.now());
+    data.birthdayDone = [
+      for (final e in data.birthdayDone)
+        if (e.endsWith('|$today')) e, // on ne garde que ceux du jour : la liste reste minuscule
+      '$key|$today',
+    ];
+    notifyListeners();
+    await _saveContactsData();
+  }
+
+  /// Remet le rappel d'anniversaire du jour (bouton Annuler).
+  Future<void> undoBirthday(String key) async {
+    data.birthdayDone = [for (final e in data.birthdayDone) if (e != '$key|${_dayTag(DateTime.now())}') e];
+    notifyListeners();
+    await _saveContactsData();
+  }
+
   /// Ordre et visibilité des puces de l'accueil.
   Future<void> setChipLayout({List<String>? order, List<String>? hidden}) async {
     if (order != null) data.tagOrder = order;

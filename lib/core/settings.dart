@@ -216,6 +216,8 @@ class ContactsData {
   /// Ordre des puces de l'accueil (« all » = Tout, puis étiquettes) et puces masquées
   List<String> tagOrder;
   List<String> hiddenChips;
+  /// Rappels d'anniversaire effacés d'un glisser : « clé|AAAA-MM-JJ » (revient l'année suivante)
+  List<String> birthdayDone;
   /// Couleur choisie pour une personne dans les groupes : identifiant -> ARGB
   Map<String, int> senderColors;
   /// Options d'une étiquette : id -> [« hideAll » (pas dans Tout), « mute » (pas de notification)]
@@ -247,6 +249,7 @@ class ContactsData {
     Map<String, List<String>>? tagFlags,
     List<String>? tagOrder,
     List<String>? hiddenChips,
+    List<String>? birthdayDone,
     Map<String, String>? tags,
     List<Map<String, dynamic>>? customTags,
     Map<String, String>? links,
@@ -266,6 +269,7 @@ class ContactsData {
         customTags = customTags ?? [],
         tagOrder = tagOrder ?? [],
         hiddenChips = hiddenChips ?? [],
+        birthdayDone = birthdayDone ?? [],
         senderColors = senderColors ?? {},
         tagFlags = tagFlags ?? {},
         pinned = pinned ?? [],
@@ -327,6 +331,7 @@ class ContactsData {
       tags: Map<String, String>.from(j['tags'] ?? const {}),
       tagOrder: List<String>.from(j['tagOrder'] ?? const []),
       hiddenChips: List<String>.from(j['hiddenChips'] ?? const []),
+      birthdayDone: List<String>.from(j['birthdayDone'] ?? const []),
       tagFlags: {
         for (final e in Map<String, dynamic>.from(j['tagFlags'] ?? const {}).entries)
           if (e.value is List) e.key: List<String>.from(e.value as List)
@@ -364,6 +369,7 @@ class ContactsData {
         'customTags': customTags,
         'tagOrder': tagOrder,
         'hiddenChips': hiddenChips,
+        'birthdayDone': birthdayDone,
         'senderColors': senderColors,
         'tagFlags': tagFlags,
       };

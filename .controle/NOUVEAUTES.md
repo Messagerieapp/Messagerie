@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.16
+- Le rappel « Anniversaire de … aujourd'hui » s'efface d'un glisser (ou avec la petite croix) une fois le message envoyé, sur tous tes appareils. Il revient l'an prochain.
+
 ## 2.10.15
 - Lien vidéo Facebook : toucher ▶ lit la vidéo dans l'appli quand Facebook le permet, sinon ouvre Facebook. Toucher le titre ouvre toujours la publication.
 

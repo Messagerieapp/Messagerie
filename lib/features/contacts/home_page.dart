@@ -16,6 +16,7 @@ import '../common/widgets.dart';
 import '../focus/focus.dart';
 import '../networks/bridge_health.dart';
 import '../networks/networks_page.dart';
+import 'birthday_banner.dart';
 import 'contact_page.dart';
 import 'device_contacts.dart';
 import '../snapchat/snap.dart';
@@ -559,7 +560,7 @@ class _HomePageState extends State<HomePage> {
         ? const <Contact>[]
         : store
               .contacts(focus: false)
-              .where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?))
+              .where((c) => isBirthdayToday(store.cardOf(c.key)['birthday'] as String?) && !store.birthdayDismissed(c.key))
               .toList();
     // la recherche reste en haut, même quand on fait défiler la liste
     final search = Padding(
@@ -609,13 +610,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
-      for (final c in birthdays)
-        ListTile(
-          leading: const Text('🎉', style: TextStyle(fontSize: 26)),
-          title: Text('Anniversaire de ${c.name} aujourd\'hui'),
-          subtitle: const Text('Touche pour lui écrire'),
-          onTap: () => _open(c.key),
-        ),
+      for (final c in birthdays) BirthdayBanner(contact: c, onOpen: () => _open(c.key)),
       if (store.syncError != null)
         Container(
           width: double.infinity,
