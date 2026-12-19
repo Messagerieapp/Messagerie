@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../core/app.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
+import '../media/video_page.dart';
 import '../media/video_thumbs.dart';
 
 final _urlRe = RegExp(r'https?://[^\s<>"]+', caseSensitive: false);
@@ -39,7 +40,9 @@ class LinkInfo {
   final String? image; // http(s) ou mxc://
   final bool video;
   final String? author; // page ou compte qui a publié (ex. « Drôles Vidéos »)
-  const LinkInfo(this.url, {this.title, this.site, this.image, this.video = false, this.author});
+  /// Fichier vidéo lisible directement (og:video de la page), pour la lire dans l'appli.
+  final String? videoUrl;
+  const LinkInfo(this.url, {this.title, this.site, this.image, this.video = false, this.author, this.videoUrl});
 }
 
 final _cache = <String, Future<LinkInfo?>>{};
@@ -67,7 +70,7 @@ Future<LinkInfo?> _fetch(String url) async {
   if (uri == null || api == null) return null;
   final host = uri.host.replaceFirst('www.', '');
   final video = _isVideoHost(url);
-  String? title, image, site;
+  String? title, image, site, videoUrl;
 
   // 1. YouTube : la miniature est toujours disponible, le titre via oEmbed
   final yt = youtubeId(url);
@@ -130,6 +133,8 @@ Future<LinkInfo?> _fetch(String url) async {
           _unescape(RegExp(r'<title[^>]*>([^<]+)</title>', caseSensitive: false).firstMatch(html)?.group(1));
       image ??= meta('og:image') ?? meta('twitter:image');
       site ??= meta('og:site_name');
+      final v = meta('og:video:secure_url') ?? meta('og:video:url') ?? meta('og:video');
+      if (v != null && v.startsWith('https://') && !v.contains('/embed') && !v.contains('.swf')) videoUrl = v;
     }
   }
   if (image != null && image.startsWith('//')) image = 'https:$image';
@@ -150,7 +155,8 @@ Future<LinkInfo?> _fetch(String url) async {
     );
   }
   if (title == null && image == null) return LinkInfo(url, site: host, video: video);
-  return LinkInfo(url, title: title?.trim(), site: site ?? host, image: image, video: video);
+  return LinkInfo(url,
+      title: title?.trim(), site: site ?? host, image: image, video: video || videoUrl != null, videoUrl: videoUrl);
 }
 
 String? _unescape(String? s) => s
@@ -288,6 +294,9 @@ class VideoCard extends StatelessWidget {
 
   /// Toucher (par défaut : ouvrir le lien). Pour une vidéo reçue en fichier : l'enregistrer.
   final VoidCallback? onTap;
+
+  /// Toucher le ▶ (s'il est différent du reste de la carte) : lire la vidéo dans l'appli.
+  final VoidCallback? onPlay;
   final String caption;
 
   /// Vidéo reçue en fichier : type (pour fabriquer sa vignette si elle n'en a pas) et proportions (largeur / hauteur).
@@ -301,6 +310,7 @@ class VideoCard extends StatelessWidget {
     required this.maxWidth,
     this.share = true,
     this.onTap,
+    this.onPlay,
     this.caption = '',
     this.mime,
     this.aspect,
@@ -396,11 +406,19 @@ class VideoCard extends StatelessWidget {
                 ),
               loading
                   ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                  : Container(
-                      width: 60,
-                      height: 60,
-                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
-                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
+                  : GestureDetector(
+                      // ▶ : lecture ici ; le reste de la carte (titre, source) ouvre la publication
+                      onTap: onPlay ?? info?.playHere(context),
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
+                          child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
+                        ),
+                      ),
                     ),
               if (title.isNotEmpty)
                 Positioned(
@@ -629,5 +647,16 @@ class SharedPostCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+
+extension on LinkInfo {
+  /// Lecture dans l'appli quand la page donne le fichier vidéo (sinon null : le ▶ ouvre la publication).
+  VoidCallback? playHere(BuildContext context) {
+    final v = videoUrl;
+    if (v == null || kIsWeb) return null;
+    return () => Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => VideoPage(mxc: '', webUrl: v, name: title ?? 'Vidéo', mime: 'video/mp4', onFail: () => openUrl(context, Uri.parse(url)))));
   }
 }

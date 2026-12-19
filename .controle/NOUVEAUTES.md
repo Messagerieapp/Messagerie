@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.14
+- Lien vidéo Facebook : toucher ▶ lit la vidéo dans l'appli quand Facebook le permet, sinon ouvre Facebook. Toucher le titre ouvre toujours la publication.
+
 ## 2.10.13
 - Vidéo partagée depuis Facebook : toucher ▶ la lit dans l'appli, toucher le titre en dessous ouvre la publication dans Facebook.
 

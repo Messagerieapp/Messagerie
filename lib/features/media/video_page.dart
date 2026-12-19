@@ -24,7 +24,11 @@ class VideoPage extends StatefulWidget {
   final String name;
   final String mime;
   final Future<void> Function()? onMore; // enregistrer / partager / ouvrir avec…
-  const VideoPage({super.key, required this.mxc, required this.name, required this.mime, this.onMore});
+  /// Vidéo d'une page web (Facebook…) : lue directement depuis cette adresse, sans clé d'accès.
+  final String? webUrl;
+  /// Lecture impossible (vidéo web) : solution de repli, par ex. ouvrir la publication dans Facebook.
+  final VoidCallback? onFail;
+  const VideoPage({super.key, required this.mxc, required this.name, required this.mime, this.onMore, this.webUrl, this.onFail});
 
   @override
   State<VideoPage> createState() => _VideoPageState();
@@ -53,6 +57,28 @@ class _VideoPageState extends State<VideoPage> {
   }
 
   Future<void> _load() async {
+    if (widget.webUrl != null) {
+      try {
+        final v = VideoPlayerController.networkUrl(Uri.parse(widget.webUrl!));
+        await v.initialize().timeout(const Duration(seconds: 30));
+        if (!mounted) return v.dispose();
+        v.addListener(() {
+          if (mounted && !_dragging) setState(() {});
+        });
+        setState(() => _v = v);
+        await v.play();
+        _autoHide();
+      } catch (_) {
+        // adresse expirée ou refusée : on ouvre la publication à la place
+        if (mounted && widget.onFail != null) {
+          Navigator.of(context).pop();
+          widget.onFail!();
+        } else {
+          _fail();
+        }
+      }
+      return;
+    }
     final api = store.api;
     final url = api?.mediaUrl(widget.mxc);
     if (api == null || url == null) return _fail();
