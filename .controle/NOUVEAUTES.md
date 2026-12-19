@@ -12,7 +12,7 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 ## 2.10.13
-- Une vidéo partagée depuis Facebook se lit directement dans l'appli. Le bouton « Voir sur Facebook » juste en dessous ouvre la publication.
+- Vidéo partagée depuis Facebook : toucher ▶ la lit dans l'appli, toucher le titre en dessous ouvre la publication dans Facebook.
 
 ## 2.10.12
 - Toucher une publication, une vidéo ou une annonce Facebook partagée t'amène directement dessus dans l'appli Facebook.

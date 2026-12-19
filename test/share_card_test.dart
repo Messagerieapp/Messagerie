@@ -108,7 +108,7 @@ void main() {
     }
   });
 
-  testWidgets('vidéo partagée : lue ici, « Voir sur Facebook » dessous', (tester) async {
+  testWidgets('vidéo partagée : ▶ lue ici, bandeau du titre = Facebook', (tester) async {
     final m = Msg(
         eventId: 'v', roomId: '!fb', sender: 'x', ts: 0, body: '🎬 Vidéo', msgtype: 'm.video', mine: false,
         mxc: 'mxc://a/v', caption: 'Regarde ça',
@@ -116,7 +116,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(body: MessageBubble(msg: m, room: RoomInfo('!fb'), network: Network.messenger))));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Voir sur Facebook'), findsOneWidget);
+    expect(find.text('Recette du jour'), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+    expect(find.text('facebook.com'), findsOneWidget);
     expect(find.text('Regarde ça'), findsOneWidget);
   });
 }

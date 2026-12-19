@@ -53,8 +53,8 @@ String? youtubeId(String url) {
 bool isVideoLink(String url) => _isVideoHost(url);
 
 bool _isVideoHost(String host) => RegExp(
-        r'(youtube\.com|youtu\.be|tiktok\.com|vm\.tiktok|instagram\.com/(reel|p)|fb\.watch|facebook\.com/(watch|reel|share/(r|v))|vimeo\.com|dailymotion\.com|twitch\.tv)')
-    .hasMatch(host);
+  r'(youtube\.com|youtu\.be|tiktok\.com|vm\.tiktok|instagram\.com/(reel|p)|fb\.watch|facebook\.com/(watch|reel|share/(r|v))|vimeo\.com|dailymotion\.com|twitch\.tv)',
+).hasMatch(host);
 
 bool _isMeta(String host) =>
     host.contains('facebook.com') || host == 'fb.watch' || host == 'fb.me' || host.contains('instagram.com');
@@ -74,14 +74,27 @@ Future<LinkInfo?> _fetch(String url) async {
   if (yt != null) {
     image = 'https://i.ytimg.com/vi/$yt/hqdefault.jpg';
     final o = await api.getPublicJson(Uri.https('www.youtube.com', '/oembed', {'url': url, 'format': 'json'}));
-    return LinkInfo(url, title: o?['title'] as String?, site: 'YouTube', image: image, video: true, author: o?['author_name'] as String?);
+    return LinkInfo(
+      url,
+      title: o?['title'] as String?,
+      site: 'YouTube',
+      image: image,
+      video: true,
+      author: o?['author_name'] as String?,
+    );
   }
   // 2. TikTok : oEmbed public
   if (host.contains('tiktok.com')) {
     final o = await api.getPublicJson(Uri.https('www.tiktok.com', '/oembed', {'url': url}));
     if (o != null) {
-      return LinkInfo(url,
-          title: o['title'] as String?, site: 'TikTok', image: o['thumbnail_url'] as String?, video: true, author: o['author_name'] as String?);
+      return LinkInfo(
+        url,
+        title: o['title'] as String?,
+        site: 'TikTok',
+        image: o['thumbnail_url'] as String?,
+        video: true,
+        author: o['author_name'] as String?,
+      );
     }
   }
   // 3. Aperçu calculé par ton serveur Matrix
@@ -100,31 +113,41 @@ Future<LinkInfo?> _fetch(String url) async {
     final html = raw;
     if (html != null) {
       String? meta(String prop) {
-        final a = RegExp('<meta[^>]+(?:property|name)=["\']$prop["\'][^>]*content=["\']([^"\']+)["\']', caseSensitive: false)
-            .firstMatch(html);
-        final b = RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\']$prop["\']', caseSensitive: false)
-            .firstMatch(html);
+        final a = RegExp(
+          '<meta[^>]+(?:property|name)=["\']$prop["\'][^>]*content=["\']([^"\']+)["\']',
+          caseSensitive: false,
+        ).firstMatch(html);
+        final b = RegExp(
+          '<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\']$prop["\']',
+          caseSensitive: false,
+        ).firstMatch(html);
         return _unescape((a ?? b)?.group(1));
       }
 
-      title ??= meta('og:title') ?? meta('twitter:title') ?? _unescape(RegExp(r'<title[^>]*>([^<]+)</title>', caseSensitive: false).firstMatch(html)?.group(1));
+      title ??=
+          meta('og:title') ??
+          meta('twitter:title') ??
+          _unescape(RegExp(r'<title[^>]*>([^<]+)</title>', caseSensitive: false).firstMatch(html)?.group(1));
       image ??= meta('og:image') ?? meta('twitter:image');
       site ??= meta('og:site_name');
     }
   }
   if (image != null && image.startsWith('//')) image = 'https:$image';
   // pages de connexion renvoyées à la place de la publication : pas un vrai titre
-  if (title != null && RegExp(r'^(facebook|instagram|log in|connexion|se connecter)', caseSensitive: false).hasMatch(title.trim()) &&
+  if (title != null &&
+      RegExp(r'^(facebook|instagram|log in|connexion|se connecter)', caseSensitive: false).hasMatch(title.trim()) &&
       image == null) {
     title = null;
   }
   // Facebook / Instagram sans aperçu : une carte simple quand même, toucher = la publication dans l'appli
   if (title == null && image == null && _isMeta(host)) {
     final ig = host.contains('instagram');
-    return LinkInfo(url,
-        title: video ? (ig ? 'Vidéo Instagram' : 'Vidéo Facebook') : (ig ? 'Publication Instagram' : 'Publication Facebook'),
-        site: shareSourceLabel(url),
-        video: video);
+    return LinkInfo(
+      url,
+      title: video ? (ig ? 'Vidéo Instagram' : 'Vidéo Facebook') : (ig ? 'Publication Instagram' : 'Publication Facebook'),
+      site: shareSourceLabel(url),
+      video: video,
+    );
   }
   if (title == null && image == null) return LinkInfo(url, site: host, video: video);
   return LinkInfo(url, title: title?.trim(), site: site ?? host, image: image, video: video);
@@ -154,8 +177,15 @@ class LinkPreview extends StatelessWidget {
 
   /// Texte écrit avec le lien (affiché sur la vignette, au-dessus du titre de la vidéo).
   final String caption;
-  const LinkPreview(
-      {super.key, required this.url, required this.fg, required this.maxWidth, this.alone = false, this.given, this.caption = ''});
+  const LinkPreview({
+    super.key,
+    required this.url,
+    required this.fg,
+    required this.maxWidth,
+    this.alone = false,
+    this.given,
+    this.caption = '',
+  });
 
   /// Aperçu fourni avec le message (com.beeper.linkpreviews).
   static LinkInfo? fromMap(Map<String, String>? p) {
@@ -174,7 +204,12 @@ class LinkPreview extends StatelessWidget {
         final video = info?.video ?? isVideoLink(url);
         if (video && alone) {
           return VideoCard(
-              url: url, info: info, caption: caption, loading: snap.connectionState != ConnectionState.done, maxWidth: maxWidth);
+            url: url,
+            info: info,
+            caption: caption,
+            loading: snap.connectionState != ConnectionState.done,
+            maxWidth: maxWidth,
+          );
         }
         if (info == null || (info.title == null && info.image == null && !info.video)) {
           return alone ? _rawLink(context) : const SizedBox.shrink();
@@ -186,9 +221,12 @@ class LinkPreview extends StatelessWidget {
   }
 
   Widget _rawLink(BuildContext context) => GestureDetector(
-        onTap: () => openUrl(context, Uri.parse(url)),
-        child: Text(url, style: TextStyle(color: fg, fontSize: 15.5, decoration: TextDecoration.underline)),
-      );
+    onTap: () => openUrl(context, Uri.parse(url)),
+    child: Text(
+      url,
+      style: TextStyle(color: fg, fontSize: 15.5, decoration: TextDecoration.underline),
+    ),
+  );
 
   Widget _card(BuildContext context, LinkInfo info) {
     final w = maxWidth.clamp(160.0, 300.0);
@@ -196,8 +234,13 @@ class LinkPreview extends StatelessWidget {
     if (info.image != null) {
       img = info.image!.startsWith('mxc://')
           ? MxcImage(info.image!, thumbSize: 640, width: w, height: w * 9 / 16)
-          : Image.network(info.image!, width: w, height: w * 9 / 16, fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => SizedBox(width: w, height: 0));
+          : Image.network(
+              info.image!,
+              width: w,
+              height: w * 9 / 16,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => SizedBox(width: w, height: 0),
+            );
     }
     return GestureDetector(
       onTap: () => openUrl(context, Uri.parse(info.url)),
@@ -206,20 +249,29 @@ class LinkPreview extends StatelessWidget {
         margin: const EdgeInsets.only(top: 6),
         decoration: BoxDecoration(color: fg.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
         clipBehavior: Clip.antiAlias,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          ?img,
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (info.title != null)
-                Text(info.title!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 14)),
-              if (info.site != null) Text(info.site!, style: TextStyle(color: fg.withValues(alpha: 0.7), fontSize: 12)),
-            ]),
-          ),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ?img,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (info.title != null)
+                    Text(
+                      info.title!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                  if (info.site != null) Text(info.site!, style: TextStyle(color: fg.withValues(alpha: 0.7), fontSize: 12)),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -241,24 +293,29 @@ class VideoCard extends StatelessWidget {
   /// Vidéo reçue en fichier : type (pour fabriquer sa vignette si elle n'en a pas) et proportions (largeur / hauteur).
   final String? mime;
   final double? aspect;
-  const VideoCard(
-      {super.key,
-      required this.url,
-      required this.info,
-      required this.loading,
-      required this.maxWidth,
-      this.share = true,
-      this.onTap,
-      this.caption = '',
-      this.mime,
-      this.aspect});
+  const VideoCard({
+    super.key,
+    required this.url,
+    required this.info,
+    required this.loading,
+    required this.maxWidth,
+    this.share = true,
+    this.onTap,
+    this.caption = '',
+    this.mime,
+    this.aspect,
+  });
 
-  static const _white = TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6, color: Colors.black54)]);
+  static const _white = TextStyle(
+    color: Colors.white,
+    shadows: [Shadow(blurRadius: 6, color: Colors.black54)],
+  );
 
   @override
   Widget build(BuildContext context) {
     final w = maxWidth.clamp(180.0, 280.0);
-    final source = info?.author ?? info?.site ?? (url.startsWith('http') ? Uri.tryParse(url)?.host.replaceFirst('www.', '') : null) ?? '';
+    final source =
+        info?.author ?? info?.site ?? (url.startsWith('http') ? Uri.tryParse(url)?.host.replaceFirst('www.', '') : null) ?? '';
     final image = info?.image;
     final title = [caption.trim(), info?.title?.trim() ?? ''].where((t) => t.isNotEmpty).toSet().join('\n');
     // sans vignette : format vertical (comme un Reel), assez haut pour que la légende ne touche pas le ▶
@@ -266,7 +323,12 @@ class VideoCard extends StatelessWidget {
       width: w,
       height: w * (title.isEmpty ? 1.0 : 1.25),
       decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2B2D42), Color(0xFF111111)])),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2B2D42), Color(0xFF111111)],
+        ),
+      ),
     );
     // proportions de la vidéo quand on les connaît (paysage, portrait), sinon format Reel
     final h = aspect != null && aspect! > 0 ? (w / aspect!).clamp(w * 9 / 16, w * 1.6) : w * 1.25;
@@ -291,66 +353,89 @@ class VideoCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         child: SizedBox(
           width: w,
-          child: Stack(alignment: Alignment.center, children: [
-            img,
-            // dégradés pour lire la source et la légende sur n'importe quelle image
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.black.withValues(alpha: 0.45), Colors.transparent, Colors.transparent, Colors.black.withValues(alpha: 0.6)],
-                    stops: const [0, 0.25, 0.6, 1],
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              img,
+              // dégradés pour lire la source et la légende sur n'importe quelle image
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.45),
+                        Colors.transparent,
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.6),
+                      ],
+                      stops: const [0, 0.25, 0.6, 1],
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (source.isNotEmpty)
-              Positioned(
-                left: 12,
-                right: 12,
-                top: 10,
-                child: Row(children: [
-                  if (url.startsWith('http')) ...[_SiteIcon(url: url, size: 22), const SizedBox(width: 8)],
-                  Expanded(
-                      child: Text(source,
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: _white.copyWith(fontSize: 14, fontWeight: FontWeight.w600))),
-                ]),
-              ),
-            loading
-                ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                : Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
-                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
+              if (source.isNotEmpty)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  top: 10,
+                  child: Row(
+                    children: [
+                      if (url.startsWith('http')) ...[_SiteIcon(url: url, size: 22), const SizedBox(width: 8)],
+                      Expanded(
+                        child: Text(
+                          source,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _white.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
                   ),
-            if (title.isNotEmpty)
-              Positioned(
-                left: 12,
-                right: 12,
-                bottom: 10,
-                child: Text(title, maxLines: 4, overflow: TextOverflow.ellipsis, style: _white.copyWith(fontSize: 14.5, height: 1.25)),
-              ),
-          ]),
+                ),
+              loading
+                  ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                  : Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
+                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
+                    ),
+              if (title.isNotEmpty)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 10,
+                  child: Text(
+                    title,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: _white.copyWith(fontSize: 14.5, height: 1.25),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
     if (!share) return Padding(padding: const EdgeInsets.only(top: 6), child: card);
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Flexible(child: card),
-      const SizedBox(width: 8),
-      Material(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        shape: const CircleBorder(),
-        child: IconButton(
-          tooltip: 'Partager',
-          icon: const Icon(Icons.shortcut_rounded),
-          onPressed: () => shareLink(context, url),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: card),
+        const SizedBox(width: 8),
+        Material(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          shape: const CircleBorder(),
+          child: IconButton(
+            tooltip: 'Partager',
+            icon: const Icon(Icons.shortcut_rounded),
+            onPressed: () => shareLink(context, url),
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 }
 
@@ -382,8 +467,11 @@ class _SiteIcon extends StatelessWidget {
         height: size,
         color: Colors.white,
         padding: const EdgeInsets.all(3),
-        child: Image.network('https://$host/favicon.ico',
-            fit: BoxFit.contain, errorBuilder: (_, _, _) => Icon(Icons.play_circle_fill, size: size - 6, color: Colors.black87)),
+        child: Image.network(
+          'https://$host/favicon.ico',
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => Icon(Icons.play_circle_fill, size: size - 6, color: Colors.black87),
+        ),
       ),
     );
   }
@@ -424,7 +512,10 @@ class SharedPostCard extends StatelessWidget {
   final Msg msg;
   final String url;
   final double maxWidth;
-  const SharedPostCard({super.key, required this.msg, required this.url, required this.maxWidth});
+
+  /// Vidéo partagée : toucher l'image (▶) la lit dans l'appli ; toucher le bandeau du titre ouvre la publication.
+  final VoidCallback? onPlay;
+  const SharedPostCard({super.key, required this.msg, required this.url, required this.maxWidth, this.onPlay});
 
   @override
   Widget build(BuildContext context) {
@@ -444,43 +535,97 @@ class SharedPostCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final w = maxWidth.clamp(200.0, 300.0);
     final ratio = (msg.width ?? 0) > 0 && (msg.height ?? 0) > 0 ? msg.width! / msg.height! : 1.0;
-    final h = (w / ratio).clamp(w * 0.5, w * 1.25);
+    final video = onPlay != null;
+    final h = (w / ratio).clamp(w * 0.5, video ? w * 1.6 : w * 1.25);
     final fg = scheme.onSurface;
     final source = shareSourceLabel(url);
-    return GestureDetector(
-      onTap: () => openUrl(context, Uri.parse(url)),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          width: w,
-          color: scheme.surfaceContainerHighest,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            MxcImage(msg.mxc!, thumbSize: 800, width: w, height: h,
-                fallback: Container(width: w, height: h * 0.6, color: fg.withValues(alpha: 0.06),
-                    child: Icon(Icons.image_outlined, color: fg.withValues(alpha: 0.4)))),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                if (title != null && title.isNotEmpty)
-                  Text(title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 15, height: 1.25)),
-                if (desc != null && desc.isNotEmpty && desc != title)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(desc,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: fg.withValues(alpha: 0.75), fontSize: 13.5, height: 1.25)),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text(source, style: TextStyle(color: fg.withValues(alpha: 0.6), fontSize: 12.5)),
-                ),
-              ]),
+    Widget media;
+    if (video) {
+      final dark = Container(width: w, height: h, color: const Color(0xFF1C1C1E));
+      final thumb = msg.thumb != null
+          ? MxcImage(msg.thumb!, thumbSize: 800, width: w, height: h, fallback: dark)
+          : VideoThumbs.supported
+          ? VideoThumbImage(mxc: msg.mxc!, mime: msg.mimetype, width: w, height: h, fallback: dark)
+          : dark;
+      media = GestureDetector(
+        onTap: onPlay,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            thumb,
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
+              child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
             ),
-          ]),
+          ],
+        ),
+      );
+    } else {
+      media = MxcImage(
+        msg.mxc!,
+        thumbSize: 800,
+        width: w,
+        height: h,
+        fallback: Container(
+          width: w,
+          height: h * 0.6,
+          color: fg.withValues(alpha: 0.06),
+          child: Icon(Icons.image_outlined, color: fg.withValues(alpha: 0.4)),
+        ),
+      );
+    }
+    final band = GestureDetector(
+      onTap: () => openUrl(context, Uri.parse(url)),
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: w,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (title != null && title.isNotEmpty)
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 15, height: 1.25),
+                ),
+              if (desc != null && desc.isNotEmpty && desc != title)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    desc,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: fg.withValues(alpha: 0.75), fontSize: 13.5, height: 1.25),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(source, style: TextStyle(color: fg.withValues(alpha: 0.6), fontSize: 12.5)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        width: w,
+        color: scheme.surfaceContainerHighest,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // photo : toute la carte ouvre la publication ; vidéo : l'image la lit ici
+            video ? media : GestureDetector(onTap: () => openUrl(context, Uri.parse(url)), child: media),
+            band,
+          ],
         ),
       ),
     );
