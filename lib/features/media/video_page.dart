@@ -61,7 +61,10 @@ class _VideoPageState extends State<VideoPage> {
       try {
         final v = VideoPlayerController.networkUrl(Uri.parse(widget.webUrl!));
         await v.initialize().timeout(const Duration(seconds: 30));
-        if (!mounted) return v.dispose();
+        if (!mounted) {
+          await v.dispose();
+          return;
+        }
         v.addListener(() {
           if (mounted && !_dragging) setState(() {});
         });
