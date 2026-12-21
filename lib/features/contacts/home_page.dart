@@ -133,8 +133,14 @@ class _HomePageState extends State<HomePage> {
     final v = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      // pleine hauteur permise : sinon la feuille est limitée à ~56 % de l'écran et « Supprimer » est coupé
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(
+        child: SingleChildScrollView(
+         padding: const EdgeInsets.only(bottom: 12),
+         child: ListTileTheme(
+          data: const ListTileThemeData(visualDensity: VisualDensity(vertical: -2)),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
@@ -186,6 +192,8 @@ class _HomePageState extends State<HomePage> {
               onTap: () => Navigator.pop(ctx, 'trash'),
             ),
           ],
+          ),
+         ),
         ),
       ),
     );

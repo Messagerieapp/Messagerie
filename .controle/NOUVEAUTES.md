@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.17
+- Appui long sur un message : les réactions sont maintenant tout en bas, sous le pouce, et le menu est calé en bas de l'écran.
+- Appui long sur une conversation : « Supprimer » n'est plus coupé par le bas de l'écran.
+
 ## 2.10.16
 - Le rappel « Anniversaire de … aujourd'hui » s'efface d'un glisser (ou avec la petite croix) une fois le message envoyé, sur tous tes appareils. Il revient l'an prochain.
 

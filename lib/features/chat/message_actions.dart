@@ -12,7 +12,7 @@ import 'conversation.dart';
 
 enum MessageAction { reply, private, edit, forward, star, pin, float, info, resend, copy, select, delete }
 
-/// Appui long sur un message, façon iMessage : réactions rapides en haut, actions en dessous.
+/// Appui long sur un message : actions, puis réactions rapides tout en bas, à portée du pouce.
 Future<void> showMessageActions(
   BuildContext context, {
   required Msg msg,
@@ -104,134 +104,133 @@ class _ActionsSheetState extends State<_ActionsSheet> {
         ? <String>{}
         : room.reactionsFor(msg.eventId).entries.where((e) => e.value.containsKey(store.myUserId)).map((e) => e.key).toSet();
     final canReact = !msg.eventId.startsWith('local-') && !msg.deleted;
+    final bg = scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface;
+    final reactions = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: const [BoxShadow(blurRadius: 16, color: Colors.black26)],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final e in quickReactions)
+            InkWell(
+              borderRadius: BorderRadius.circular(22),
+              onTap: () => Navigator.pop(context, e),
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: mineReactions.contains(e)
+                    ? BoxDecoration(color: widget.network.color.withValues(alpha: 0.25), shape: BoxShape.circle)
+                    : null,
+                child: Text(e, style: const TextStyle(fontSize: 28)),
+              ),
+            ),
+          IconButton(
+            tooltip: _more ? 'Revenir aux actions' : 'Plus d\'emojis',
+            icon: Icon(_more ? Icons.close_rounded : Icons.add_reaction_outlined),
+            onPressed: () => setState(() => _more = !_more),
+          ),
+        ],
+      ),
+    );
+    final picker = SizedBox(
+      height: 300,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: EmojiPicker(
+          onEmojiSelected: (_, emoji) => Navigator.pop(context, emoji.emoji),
+          config: Config(
+            height: 300,
+            locale: const Locale('fr'),
+            emojiViewConfig: EmojiViewConfig(columns: 8, emojiSizeMax: 28, backgroundColor: bg),
+            categoryViewConfig: CategoryViewConfig(
+              backgroundColor: bg,
+              indicatorColor: widget.network.color,
+              iconColorSelected: widget.network.color,
+            ),
+            bottomActionBarConfig: const BottomActionBarConfig(enabled: false),
+          ),
+        ),
+      ),
+    );
+    // Material (et pas une simple boîte colorée) : l'effet du toucher se voit sur chaque action
+    final actions = Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(16),
+      elevation: 8,
+      shadowColor: Colors.black54,
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 260,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              leading: Icon(widget.network.icon, color: widget.network.color),
+              title: Text(
+                'Via ${widget.network.label} · ${formatDay(msg.ts)} ${formatTime(msg.ts)}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            const Divider(height: 1),
+            if (canReact) _item(context, Icons.reply_rounded, 'Répondre', MessageAction.reply),
+            if (widget.contact != null &&
+                !msg.mine &&
+                store.isGroup(store.rooms[msg.roomId] ?? widget.contact!.rooms.first) &&
+                store.directWith(msg.sender) != null)
+              _item(context, Icons.person_outline_rounded, 'Répondre en privé', MessageAction.private),
+            if (store.canEdit(msg)) _item(context, Icons.edit_outlined, 'Modifier', MessageAction.edit),
+            if (!msg.deleted && !msg.pending)
+              _item(
+                context,
+                store.isStarred(msg.eventId) ? Icons.star_rounded : Icons.star_outline_rounded,
+                store.isStarred(msg.eventId) ? 'Retirer des importants' : 'Important',
+                MessageAction.star,
+              ),
+            if (widget.contact != null && !msg.deleted && !msg.pending)
+              _item(
+                context,
+                Icons.push_pin_outlined,
+                store.isPinnedMsg(widget.contact!, msg) ? 'Désépingler' : 'Épingler en haut',
+                MessageAction.pin,
+              ),
+            if (!msg.deleted && !msg.pending && canFloat(msg))
+              _item(context, Icons.picture_in_picture_alt_rounded, 'Garder en mini-fenêtre', MessageAction.float),
+            if (!msg.deleted && !msg.pending && msg.msgtype != 'm.notice')
+              _item(context, Icons.shortcut_rounded, 'Transférer', MessageAction.forward),
+            if (msg.mine && !msg.pending && !msg.deleted)
+              _item(context, Icons.done_all_rounded, 'Lu par…', MessageAction.info),
+            if (!msg.deleted && !msg.pending) _item(context, Icons.forward_outlined, 'Renvoyer via…', MessageAction.resend),
+            if (msg.msgtype == 'm.text' && !msg.deleted) _item(context, Icons.copy_rounded, 'Copier', MessageAction.copy),
+            if (widget.canSelect && !msg.pending)
+              _item(context, Icons.checklist_rounded, 'Sélectionner plusieurs', MessageAction.select),
+            if (msg.mine && canReact)
+              _item(context, Icons.delete_outline, 'Supprimer', MessageAction.delete, color: scheme.error),
+          ],
+        ),
+      ),
+    );
+    // Tout est calé en bas de l'écran, à portée du pouce : les actions au-dessus,
+    // les réactions tout en bas (là où le pouce est déjà). Petit écran : ça défile.
     return SafeArea(
-      child: Center(
+      child: Align(
+        alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380),
           child: Material(
             type: MaterialType.transparency,
-            // petit écran ou emojis ouverts : le menu défile au lieu de déborder
             child: SingleChildScrollView(
+              reverse: true,
+              padding: const EdgeInsets.fromLTRB(8, 16, 8, 28),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (canReact)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface,
-                        borderRadius: BorderRadius.circular(30),
-                        boxShadow: const [BoxShadow(blurRadius: 16, color: Colors.black26)],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final e in quickReactions)
-                            InkWell(
-                              borderRadius: BorderRadius.circular(22),
-                              onTap: () => Navigator.pop(context, e),
-                              child: Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: mineReactions.contains(e)
-                                    ? BoxDecoration(color: widget.network.color.withValues(alpha: 0.25), shape: BoxShape.circle)
-                                    : null,
-                                child: Text(e, style: const TextStyle(fontSize: 28)),
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: 'Plus d\'emojis',
-                            icon: const Icon(Icons.add_reaction_outlined),
-                            onPressed: () => setState(() => _more = !_more),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (_more)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: SizedBox(
-                        height: 300,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: EmojiPicker(
-                            onEmojiSelected: (_, emoji) => Navigator.pop(context, emoji.emoji),
-                            config: Config(
-                              height: 300,
-                              locale: const Locale('fr'),
-                              emojiViewConfig: EmojiViewConfig(
-                                columns: 8,
-                                emojiSizeMax: 28,
-                                backgroundColor: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface,
-                              ),
-                              categoryViewConfig: CategoryViewConfig(
-                                backgroundColor: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface,
-                                indicatorColor: widget.network.color,
-                                iconColorSelected: widget.network.color,
-                              ),
-                              bottomActionBarConfig: const BottomActionBarConfig(enabled: false),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 10),
-                  // Material (et pas une simple boîte colorée) : l'effet du toucher se voit sur chaque action
-                  Material(
-                    color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    elevation: 8,
-                    shadowColor: Colors.black54,
-                    clipBehavior: Clip.antiAlias,
-                    child: SizedBox(
-                    width: 260,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (canReact) _item(context, Icons.reply_rounded, 'Répondre', MessageAction.reply),
-                        if (widget.contact != null &&
-                            !msg.mine &&
-                            store.isGroup(store.rooms[msg.roomId] ?? widget.contact!.rooms.first) &&
-                            store.directWith(msg.sender) != null)
-                          _item(context, Icons.person_outline_rounded, 'Répondre en privé', MessageAction.private),
-                        if (store.canEdit(msg)) _item(context, Icons.edit_outlined, 'Modifier', MessageAction.edit),
-                        if (!msg.deleted && !msg.pending)
-                          _item(
-                            context,
-                            store.isStarred(msg.eventId) ? Icons.star_rounded : Icons.star_outline_rounded,
-                            store.isStarred(msg.eventId) ? 'Retirer des importants' : 'Important',
-                            MessageAction.star,
-                          ),
-                        if (widget.contact != null && !msg.deleted && !msg.pending)
-                          _item(
-                            context,
-                            Icons.push_pin_outlined,
-                            store.isPinnedMsg(widget.contact!, msg) ? 'Désépingler' : 'Épingler en haut',
-                            MessageAction.pin,
-                          ),
-                        if (!msg.deleted && !msg.pending && canFloat(msg))
-                          _item(context, Icons.picture_in_picture_alt_rounded, 'Garder en mini-fenêtre', MessageAction.float),
-                        if (!msg.deleted && !msg.pending && msg.msgtype != 'm.notice')
-                          _item(context, Icons.shortcut_rounded, 'Transférer', MessageAction.forward),
-                        if (msg.mine && !msg.pending && !msg.deleted)
-                          _item(context, Icons.done_all_rounded, 'Lu par…', MessageAction.info),
-                        if (!msg.deleted && !msg.pending) _item(context, Icons.forward_outlined, 'Renvoyer via…', MessageAction.resend),
-                        if (msg.msgtype == 'm.text' && !msg.deleted) _item(context, Icons.copy_rounded, 'Copier', MessageAction.copy),
-                        if (widget.canSelect && !msg.pending)
-                          _item(context, Icons.checklist_rounded, 'Sélectionner plusieurs', MessageAction.select),
-                        if (msg.mine && canReact)
-                          _item(context, Icons.delete_outline, 'Supprimer', MessageAction.delete, color: scheme.error),
-                        ListTile(
-                          dense: true,
-                          leading: Icon(widget.network.icon, color: widget.network.color),
-                          title: Text(
-                            'Via ${widget.network.label} · ${formatDay(msg.ts)} ${formatTime(msg.ts)}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ),
+                  if (_more) picker else actions,
+                  if (canReact) ...[const SizedBox(height: 10), reactions],
                 ],
               ),
             ),
@@ -243,6 +242,7 @@ class _ActionsSheetState extends State<_ActionsSheet> {
 
   Widget _item(BuildContext context, IconData icon, String label, MessageAction a, {Color? color}) {
     return ListTile(
+      visualDensity: const VisualDensity(vertical: -2),
       leading: Icon(icon, color: color),
       title: Text(label, style: TextStyle(color: color)),
       onTap: () => Navigator.pop(context, a),
