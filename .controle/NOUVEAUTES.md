@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.18
+- Ton agenda Google s'affiche dans le bandeau de l'accueil, comme les anniversaires : le prochain rendez-vous (heure, « dans 25 min », lieu), puis « + 2 autres aujourd'hui » qui déplie la journée. Toucher un rendez-vous l'ouvre dans Google Agenda ; il disparaît tout seul une fois passé, ou d'un glisser.
+- Sur le téléphone, une seule question la première fois (« Voir ton agenda ici ? » → Oui). Le PC et la version web affichent les mêmes rendez-vous. Réglage : Réglages › Conversations › Agenda dans le bandeau.
+
 ## 2.10.17
 - Appui long sur un message : les réactions sont maintenant tout en bas, sous le pouce, et le menu est calé en bas de l'écran.
 - Appui long sur une conversation : « Supprimer » n'est plus coupé par le bas de l'écran.

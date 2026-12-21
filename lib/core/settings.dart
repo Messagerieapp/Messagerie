@@ -38,6 +38,8 @@ class AppSettings {
   /// Notifications : réactions (« Marie a réagi 👍 à ton message »), e-mails ('off', 'important', 'all'),
   /// expéditeurs importants (adresses en minuscules).
   bool notifyReactions;
+  /// Rendez-vous du jour de l'agenda (Google Agenda du téléphone) dans le bandeau de l'accueil.
+  bool agendaBanner;
   String mailNotify;
   List<String> importantSenders;
 
@@ -63,6 +65,7 @@ class AppSettings {
     this.localCopy = true,
     this.mediaFolder = 'downloads',
     this.notifyReactions = true,
+    this.agendaBanner = true,
     this.mailNotify = 'off',
     List<String>? importantSenders,
     List<Map<String, dynamic>>? homeTabs,
@@ -110,6 +113,7 @@ class AppSettings {
       localCopy: (j['localCopy'] as bool?) ?? true,
       mediaFolder: (j['mediaFolder'] as String?) ?? 'downloads',
       notifyReactions: (j['notifyReactions'] as bool?) ?? true,
+      agendaBanner: (j['agendaBanner'] as bool?) ?? true,
       mailNotify: (j['mailNotify'] as String?) ?? 'off',
       importantSenders: (j['importantSenders'] as List?)?.whereType<String>().toList(),
       homeTabs: [
@@ -137,6 +141,7 @@ class AppSettings {
         'localCopy': localCopy,
         'mediaFolder': mediaFolder,
         'notifyReactions': notifyReactions,
+        'agendaBanner': agendaBanner,
         'mailNotify': mailNotify,
         'importantSenders': importantSenders,
         if (homeTabs.isNotEmpty) 'homeTabs': homeTabs,

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../agenda/agenda.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/recovery.dart';
@@ -385,6 +386,21 @@ class _SettingsPageState extends State<SettingsPage> {
                       if (v == null) return;
                       s.favoritesMode = v;
                       _save();
+                    },
+                  ),
+                  SwitchListTile.adaptive(
+                    secondary: const _Icon(Icons.event_outlined, Color(0xFFFF3B30)),
+                    title: const Text('Agenda dans le bandeau'),
+                    subtitle: const Text('Rendez-vous du jour de Google Agenda, comme les anniversaires'),
+                    value: s.agendaBanner,
+                    onChanged: (v) async {
+                      s.agendaBanner = v;
+                      _save();
+                      if (v && Agenda.isAndroid && Agenda.instance.granted != true) {
+                        await Agenda.instance.ask();
+                      } else {
+                        await Agenda.instance.refresh();
+                      }
                     },
                   ),
                   SwitchListTile.adaptive(

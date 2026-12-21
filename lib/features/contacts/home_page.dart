@@ -17,6 +17,8 @@ import '../focus/focus.dart';
 import '../networks/bridge_health.dart';
 import '../networks/networks_page.dart';
 import 'birthday_banner.dart';
+import '../agenda/agenda.dart';
+import '../agenda/agenda_banner.dart';
 import 'contact_page.dart';
 import 'device_contacts.dart';
 import '../snapchat/snap.dart';
@@ -91,6 +93,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    Agenda.instance.start();
     _query = widget.searchController?.text ?? '';
     if (widget.presetTag == 'unread') {
       _unreadOnly = true;
@@ -619,6 +622,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       for (final c in birthdays) BirthdayBanner(contact: c, onOpen: () => _open(c.key)),
+      if (showExtras) const AgendaBanners(),
       if (store.syncError != null)
         Container(
           width: double.infinity,

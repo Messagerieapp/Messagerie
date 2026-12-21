@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../agenda/agenda.dart';
 import '../contacts/device_contacts.dart';
 import '../notifications/duplicates_page.dart';
 import '../notifications/notifications.dart';
@@ -127,6 +128,16 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                 why: 'Noms, numéros et anniversaires de ton carnet sur les fiches.',
                 onTap: () async {
                   if (!await DeviceContacts.requestPermission()) await _appDetails();
+                  _load();
+                },
+              ),
+              _row(
+                ok: s['calendar'] == true,
+                icon: Icons.event_outlined,
+                title: 'Agenda',
+                why: 'Tes rendez-vous du jour (Google Agenda) dans le bandeau de l\'accueil.',
+                onTap: () async {
+                  if (!await Agenda.instance.ask()) await _appDetails();
                   _load();
                 },
               ),

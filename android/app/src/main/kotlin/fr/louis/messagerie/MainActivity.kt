@@ -251,6 +251,7 @@ open class MainActivity : FlutterActivity() {
                         "contacts" to granted(android.Manifest.permission.READ_CONTACTS),
                         "mic" to granted(android.Manifest.permission.RECORD_AUDIO),
                         "camera" to granted(android.Manifest.permission.CAMERA),
+                        "calendar" to granted(android.Manifest.permission.READ_CALENDAR),
                         "battery" to pm.isIgnoringBatteryOptimizations(packageName),
                         "listener" to flat.contains(ComponentName(this, SnapListener::class.java).flattenToString()),
                         "restricted" to restricted(),
@@ -312,6 +313,17 @@ open class MainActivity : FlutterActivity() {
                     }
                 }
                 "position" -> Position.get(this, result)
+                "agendaGranted" -> result.success(Agenda.granted(this))
+                "agendaAsk" -> Agenda.ask(this, result)
+                "agendaEvents" -> {
+                    val from = call.argument<Number>("from")?.toLong() ?: 0L
+                    val to = call.argument<Number>("to")?.toLong() ?: 0L
+                    Thread { val l = Agenda.events(this, from, to); runOnUiThread { result.success(l) } }.start()
+                }
+                "agendaOpen" -> result.success(Agenda.open(this,
+                    call.argument<Number>("id")?.toLong() ?: 0L,
+                    call.argument<Number>("begin")?.toLong() ?: 0L,
+                    call.argument<Number>("end")?.toLong() ?: 0L))
                 "drain" -> result.success(SnapListener.drain(this))
                 "reply" -> {
                     val conv = call.argument<String>("conversation") ?: ""
@@ -484,6 +496,9 @@ open class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == Position.REQUEST) {
             Position.onPermission(this, grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
+        }
+        if (requestCode == Agenda.REQUEST) {
+            Agenda.onPermission(grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
         }
     }
 

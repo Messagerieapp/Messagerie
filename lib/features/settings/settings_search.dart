@@ -55,6 +55,8 @@ final List<SettingsEntry> settingsIndex = [
       page: () => const HomeTabsPage()),
   SettingsEntry('Accueil et favoris', 'Réglages › Conversations', Icons.home_outlined,
       ['accueil', 'favori', 'etoile', 'bulles', 'onglet', 'conversation'], section: 'Conversations'),
+  SettingsEntry('Agenda dans le bandeau', 'Réglages › Conversations', Icons.event_outlined,
+      ['agenda', 'calendrier', 'google', 'rendez-vous', 'rdv', 'evenement', 'bandeau', 'calendar'], section: 'Conversations'),
   SettingsEntry('Conversations bloquées', 'Réglages › Conversations', Icons.block, ['bloquer', 'bloque', 'spam', 'harcelement', 'indesirable'],
       page: () => const BlockedPage()),
   SettingsEntry('Pro / perso et horaires', 'Réglages', Icons.work_outline,
