@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.19
+- Appui long sur un message : « Copier tout » copie le message entier, « Copier une partie… » l'affiche en grand pour sélectionner juste ce que tu veux. Marche aussi pour le texte sous une photo, une vidéo ou un fichier.
+
 ## 2.10.18
 - Ton agenda Google s'affiche dans le bandeau de l'accueil, comme les anniversaires : le prochain rendez-vous (heure, « dans 25 min », lieu), puis « + 2 autres aujourd'hui » qui déplie la journée. Toucher un rendez-vous l'ouvre dans Google Agenda ; il disparaît tout seul une fois passé, ou d'un glisser.
 - Sur le téléphone, une seule question la première fois (« Voir ton agenda ici ? » → Oui). Le PC et la version web affichent les mêmes rendez-vous. Réglage : Réglages › Conversations › Agenda dans le bandeau.

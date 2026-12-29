@@ -9,8 +9,9 @@ import '../emoji/emoji_panel.dart';
 import '../contacts/add_identity.dart';
 import '../share/share_in.dart';
 import 'conversation.dart';
+import 'copy_text.dart';
 
-enum MessageAction { reply, private, edit, forward, star, pin, float, info, resend, copy, select, delete }
+enum MessageAction { reply, private, edit, forward, star, pin, float, info, resend, copy, copyPart, select, delete }
 
 /// Appui long sur un message : actions, puis réactions rapides tout en bas, à portée du pouce.
 Future<void> showMessageActions(
@@ -66,8 +67,10 @@ Future<void> showMessageActions(
     case MessageAction.select:
       onSelect?.call();
     case MessageAction.copy:
-      await Clipboard.setData(ClipboardData(text: msg.body));
+      await Clipboard.setData(ClipboardData(text: copyableText(msg) ?? msg.body));
       if (context.mounted) toast(context, 'Copié');
+    case MessageAction.copyPart:
+      await showCopyPart(context, copyableText(msg) ?? msg.body);
     case MessageAction.delete:
       final ok = await confirm(
         context,
@@ -205,7 +208,10 @@ class _ActionsSheetState extends State<_ActionsSheet> {
             if (msg.mine && !msg.pending && !msg.deleted)
               _item(context, Icons.done_all_rounded, 'Lu par…', MessageAction.info),
             if (!msg.deleted && !msg.pending) _item(context, Icons.forward_outlined, 'Renvoyer via…', MessageAction.resend),
-            if (msg.msgtype == 'm.text' && !msg.deleted) _item(context, Icons.copy_rounded, 'Copier', MessageAction.copy),
+            if (copyableText(msg) != null) ...[
+              _item(context, Icons.copy_rounded, 'Copier tout', MessageAction.copy),
+              _item(context, Icons.text_fields_rounded, 'Copier une partie…', MessageAction.copyPart),
+            ],
             if (widget.canSelect && !msg.pending)
               _item(context, Icons.checklist_rounded, 'Sélectionner plusieurs', MessageAction.select),
             if (msg.mine && canReact)
