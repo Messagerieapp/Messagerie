@@ -9,11 +9,17 @@ import '../emoji/emoji_panel.dart';
 import '../contacts/add_identity.dart';
 import '../share/share_in.dart';
 import 'conversation.dart';
-import 'copy_text.dart';
 
-enum MessageAction { reply, private, edit, forward, star, pin, float, info, resend, copy, copyPart, select, delete }
+enum MessageAction { reply, private, edit, forward, star, pin, float, info, resend, copy, select, delete }
 
-/// Appui long sur un message : actions, puis réactions rapides tout en bas, à portée du pouce.
+/// Texte d'un message que l'on peut copier : le message lui-même, ou la légende d'une photo, vidéo ou fichier.
+String? copyableText(Msg msg) {
+  if (msg.deleted) return null;
+  final text = msg.msgtype == 'm.text' ? msg.body : msg.caption;
+  return text == null || text.trim().isEmpty ? null : text;
+}
+
+/// Appui long sur le fond d'une bulle (sur les lettres : sélection, voir selectable_message_text.dart) : actions, puis réactions rapides tout en bas, à portée du pouce.
 Future<void> showMessageActions(
   BuildContext context, {
   required Msg msg,
@@ -69,8 +75,6 @@ Future<void> showMessageActions(
     case MessageAction.copy:
       await Clipboard.setData(ClipboardData(text: copyableText(msg) ?? msg.body));
       if (context.mounted) toast(context, 'Copié');
-    case MessageAction.copyPart:
-      await showCopyPart(context, copyableText(msg) ?? msg.body);
     case MessageAction.delete:
       final ok = await confirm(
         context,
@@ -208,10 +212,7 @@ class _ActionsSheetState extends State<_ActionsSheet> {
             if (msg.mine && !msg.pending && !msg.deleted)
               _item(context, Icons.done_all_rounded, 'Lu par…', MessageAction.info),
             if (!msg.deleted && !msg.pending) _item(context, Icons.forward_outlined, 'Renvoyer via…', MessageAction.resend),
-            if (copyableText(msg) != null) ...[
-              _item(context, Icons.copy_rounded, 'Copier tout', MessageAction.copy),
-              _item(context, Icons.text_fields_rounded, 'Copier une partie…', MessageAction.copyPart),
-            ],
+            if (copyableText(msg) != null) _item(context, Icons.copy_rounded, 'Copier', MessageAction.copy),
             if (widget.canSelect && !msg.pending)
               _item(context, Icons.checklist_rounded, 'Sélectionner plusieurs', MessageAction.select),
             if (msg.mine && canReact)

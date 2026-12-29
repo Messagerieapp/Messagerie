@@ -25,7 +25,8 @@ class GuidePage extends StatelessWidget {
       [
         'Sous la zone de saisie, choisis le réseau qui enverra ton message.',
         'Glisse un message vers la droite ou la gauche pour y répondre.',
-        'Appui long sur un message : réagir, répondre, renvoyer via un autre réseau, copier tout ou une partie du texte, supprimer. Double toucher : ❤️.',
+        'Appui long sur le fond d\'un message : réagir, répondre, renvoyer via un autre réseau, copier, supprimer. Double toucher : ❤️.',
+        'Appui long sur un mot : il est surligné, étire la sélection puis touche « Copier ».',
         'Un message qui n\'est pas parti (réseau déconnecté…) est marqué « Non envoyé » : touche « Réessayer » ou « Autre réseau ».',
         'Un lien vidéo (YouTube, TikTok, Facebook…) s\'affiche en miniature : touche-la pour ouvrir la vidéo.',
         'Le « + » à gauche envoie une photo ou un fichier, y compris depuis Google Drive.',

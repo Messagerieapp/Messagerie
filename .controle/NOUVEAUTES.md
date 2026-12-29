@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.20
+- Appui long sur un mot d'un message : il est surligné directement dans la bulle, tu étires la sélection et tu touches « Copier ».
+- Appui long sur le fond de la bulle (à côté du texte) : le menu habituel, avec réactions, Répondre, Transférer…
+
 ## 2.10.19
 - Appui long sur un message : « Copier tout » copie le message entier, « Copier une partie… » l'affiche en grand pour sélectionner juste ce que tu veux. Marche aussi pour le texte sous une photo, une vidéo ou un fichier.
 

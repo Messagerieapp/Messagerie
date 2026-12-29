@@ -14,6 +14,7 @@ import '../location/poll.dart';
 import 'checklist.dart';
 import 'collapsible.dart';
 import 'link_preview.dart';
+import 'selectable_message_text.dart';
 import '../media/images.dart';
 import '../media/open_file.dart';
 import '../media/pdf_page.dart';
@@ -96,7 +97,7 @@ class MessageBubble extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
-            child: Text.rich(TextSpan(style: TextStyle(color: fg, fontSize: 15.5, height: 1.3), children: [
+            child: SelectableMessageText(color: fg, TextSpan(style: TextStyle(color: fg, fontSize: 15.5, height: 1.3), children: [
               for (final (s, isLink) in splitLinks(text))
                 isLink
                     ? TextSpan(
@@ -151,7 +152,7 @@ class MessageBubble extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                   decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
-                  child: Text(cap, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3)),
+                  child: SelectableMessageText(color: fg, TextSpan(text: cap, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3))),
                 ),
               ),
             ]);
@@ -193,7 +194,7 @@ class MessageBubble extends StatelessWidget {
         content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           content,
           const SizedBox(height: 6),
-          Text(msg.caption!, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3)),
+          SelectableMessageText(color: fg, TextSpan(text: msg.caption!, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3))),
         ]);
       }
     } else if (msg.msgtype == 'm.location' && msg.preview?['geo'] != null && !msg.deleted) {
@@ -220,7 +221,8 @@ class MessageBubble extends StatelessWidget {
             style: TextStyle(color: fg, fontFeatures: const [FontFeature.tabularFigures()])),
       ]);
     } else {
-      // Texte simple (pas de sélection : l'appui long reste pour les réactions), liens touchables + aperçu.
+      // Texte : appui long sur un mot = sélection, à côté = menu ; liens touchables + aperçu.
+      // Emojis seuls ou message supprimé : rien à sélectionner, l'appui long ouvre toujours le menu.
       final parts = msg.deleted ? [(msg.body, false)] : splitLinks(msg.body);
       final style = TextStyle(
         color: fg,
@@ -230,7 +232,7 @@ class MessageBubble extends StatelessWidget {
       );
       final url = link;
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Text.rich(TextSpan(style: style, children: [
+        SelectableMessageText(enabled: !msg.deleted && !_emojiOnly(msg.body), color: fg, TextSpan(style: style, children: [
           for (final (s, link) in parts)
             link
                 ? TextSpan(
