@@ -135,7 +135,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                 ok: s['calendar'] == true,
                 icon: Icons.event_outlined,
                 title: 'Agenda',
-                why: 'Tes rendez-vous du jour (Google Agenda) dans le bandeau de l\'accueil.',
+                why: 'Tes rendez-vous du jour dans le bandeau de l\'accueil, et les anniversaires que tu saisis ajoutés à ton agenda.',
                 onTap: () async {
                   if (!await Agenda.instance.ask()) await _appDetails();
                   _load();

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -176,12 +177,65 @@ class DeviceContacts {
   }
 }
 
-/// « 1990-05-12 » ou « ----05-12 » (sans année) → (année?, mois, jour).
+/// « 1990-05-12 » ou « --05-12 » (sans année) → (année?, mois, jour).
+/// Comprend aussi « 12/05/1990 », tapé dans l'ancien champ avant qu'il soit au format français.
 (int?, int, int)? parseBirthday(String? s) {
   if (s == null) return null;
-  final m = RegExp(r'^(\d{4}|-+)-(\d{1,2})-(\d{1,2})$').firstMatch(s.trim());
+  var m = RegExp(r'^(\d{4}|-+)-(\d{1,2})-(\d{1,2})$').firstMatch(s.trim());
+  if (m == null) {
+    final iso = s.contains('/') ? birthdayFromInput(s) : null;
+    return iso == null ? null : parseBirthday(iso);
+  }
+  final month = int.parse(m.group(2)!), day = int.parse(m.group(3)!);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return (int.tryParse(m.group(1)!), month, day);
+}
+
+/// Saisie « jour/mois/année » (année facultative, « 90 » accepté) → format enregistré ; null si la date n'existe pas.
+String? birthdayFromInput(String s, {DateTime? now}) {
+  final m = RegExp(r'^(\d{1,2})[/. -](\d{1,2})(?:[/. -](\d{4}|\d{2})?)?$').firstMatch(s.trim());
   if (m == null) return null;
-  return (int.tryParse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!));
+  final t = now ?? DateTime.now();
+  final d = int.parse(m.group(1)!), mo = int.parse(m.group(2)!);
+  var y = int.tryParse(m.group(3) ?? '');
+  if (y != null && y < 100) y += y <= t.year % 100 ? t.year ~/ 100 * 100 : t.year ~/ 100 * 100 - 100;
+  final date = DateTime(y ?? 2000, mo, d); // 2000 : bissextile, le 29 février sans année est accepté
+  if (date.month != mo || date.day != d || (y != null && (y < 1900 || date.isAfter(t)))) return null;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${y ?? '-'}-${two(mo)}-${two(d)}';
+}
+
+/// Format enregistré → « 12/05/1990 » ou « 12/05 » pour le champ de saisie.
+String birthdayToInput(String? s) {
+  final b = parseBirthday(s);
+  if (b == null) return s ?? '';
+  final (y, m, d) = b;
+  return '${d.toString().padLeft(2, '0')}/${m.toString().padLeft(2, '0')}${y != null ? '/$y' : ''}';
+}
+
+/// Place les barres toutes seules : « 12051990 » → « 12/05/1990 ».
+class BirthdayInputFormatter extends TextInputFormatter {
+  const BirthdayInputFormatter();
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final t = newValue.text;
+    // effacement ou correction au milieu : on ne touche à rien
+    if (t.length <= oldValue.text.length || newValue.selection.end != t.length) return newValue;
+    final parts = [''];
+    for (final c in t.split('')) {
+      final last = parts.length == 3;
+      if (RegExp(r'\d').hasMatch(c)) {
+        if (last && parts.last.length == 4) continue;
+        parts.last += c;
+        if (!last && parts.last.length == 2) parts.add('');
+      } else if (!last && parts.last.isNotEmpty) {
+        parts.last = parts.last.padLeft(2, '0');
+        parts.add('');
+      }
+    }
+    final out = parts.join('/');
+    return TextEditingValue(text: out, selection: TextSelection.collapsed(offset: out.length));
+  }
 }
 
 const _months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];

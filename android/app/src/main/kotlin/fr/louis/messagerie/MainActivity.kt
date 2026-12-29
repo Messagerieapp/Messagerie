@@ -315,6 +315,19 @@ open class MainActivity : FlutterActivity() {
                 "position" -> Position.get(this, result)
                 "agendaGranted" -> result.success(Agenda.granted(this))
                 "agendaAsk" -> Agenda.ask(this, result)
+                "agendaCanWrite" -> result.success(Agenda.canWrite(this))
+                "agendaAskWrite" -> Agenda.askWrite(this, result)
+                "agendaBirthday" -> {
+                    val id = call.argument<Number>("id")?.toLong()
+                    val delete = call.argument<Boolean>("delete") == true
+                    val title = call.argument<String>("title") ?: ""
+                    val start = call.argument<Number>("start")?.toLong() ?: 0L
+                    val rrule = call.argument<String>("rrule") ?: "FREQ=YEARLY"
+                    Thread {
+                        val r = if (delete) Agenda.deleteBirthday(this, id) else Agenda.saveBirthday(this, id, title, start, rrule)
+                        runOnUiThread { result.success(r) }
+                    }.start()
+                }
                 "agendaEvents" -> {
                     val from = call.argument<Number>("from")?.toLong() ?: 0L
                     val to = call.argument<Number>("to")?.toLong() ?: 0L

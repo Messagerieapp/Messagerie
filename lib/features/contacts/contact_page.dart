@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app.dart';
+import '../agenda/agenda.dart';
+import '../agenda/birthday_agenda.dart';
 import '../chat/conversation_media.dart';
 import 'mute.dart';
 import 'share_contact.dart';
@@ -31,11 +34,13 @@ class _ContactPageState extends State<ContactPage> {
   bool _editing = false;
   late Map<String, dynamic> _card;
   final Map<String, TextEditingController> _text = {};
+  String? _birthdayError;
 
   String get contactKey => widget.contactKey;
 
   TextEditingController _ctrl(String field) =>
-      _text.putIfAbsent(field, () => TextEditingController(text: (_card[field] as String?) ?? ''));
+      _text.putIfAbsent(field, () => TextEditingController(
+          text: field == 'birthday' ? birthdayToInput(_card[field] as String?) : (_card[field] as String?) ?? ''));
 
   void _startEdit() {
     _card = Map<String, dynamic>.from(store.cardOf(contactKey));
@@ -43,15 +48,45 @@ class _ContactPageState extends State<ContactPage> {
       _card[f] = store.cardList(contactKey, f);
     }
     _text.clear();
+    _birthdayError = null;
     setState(() => _editing = true);
   }
 
   Future<void> _finishEdit() async {
-    for (final e in _text.entries) {
-      _card[e.key] = e.value.text.trim();
+    // seulement si le champ a été affiché (liste défilante) : sinon la date reste telle quelle
+    final typed = _text['birthday']?.text.trim();
+    final before = _card['birthday'] as String?;
+    var birthday = before;
+    if (typed != null && typed != birthdayToInput(before)) {
+      birthday = typed.isEmpty ? null : birthdayFromInput(typed);
+      if (typed.isNotEmpty && birthday == null) {
+        setState(() => _birthdayError = 'Date à vérifier : jour/mois/année, par exemple 12/05/1990');
+        toast(context, 'Anniversaire à vérifier : jour/mois/année');
+        return;
+      }
     }
+    for (final e in _text.entries) {
+      if (e.key != 'birthday') _card[e.key] = e.value.text.trim();
+    }
+    final changed = birthday != before;
+    _card['birthday'] = birthday;
+    if (changed) _card['birthdayManual'] = birthday != null;
     await store.saveCard(contactKey, _card);
     if (mounted) setState(() => _editing = false);
+    if (changed) await _birthdayToAgenda(added: birthday != null);
+  }
+
+  /// L'anniversaire saisi à la main part dans l'agenda Google, répété chaque année.
+  Future<void> _birthdayToAgenda({required bool added}) async {
+    final ok = await BirthdayAgenda.syncStore(ask: added);
+    if (!mounted || !added) return;
+    toast(
+        context,
+        ok
+            ? 'Anniversaire ajouté à ton agenda, chaque année'
+            : Agenda.isAndroid
+                ? 'Anniversaire enregistré. Pour l\'avoir aussi dans ton agenda : Réglages › Autorisations › Agenda'
+                : 'Anniversaire enregistré. Il ira dans ton agenda à la prochaine ouverture sur ton téléphone');
   }
 
   /// E-mails échangés avec ce contact (Gmail relié), sinon l'appli e-mail du téléphone.
@@ -277,7 +312,14 @@ class _ContactPageState extends State<ContactPage> {
             if (_editing) ...[
               const _Header('Infos'),
               _Group(children: [
-                _Field(label: 'Anniversaire (AAAA-MM-JJ)', controller: _ctrl('birthday'), keyboard: TextInputType.datetime),
+                _Field(
+                  label: 'Anniversaire (jour/mois/année)',
+                  hint: '12/05/1990, ou 12/05 sans l\'année',
+                  error: _birthdayError,
+                  controller: _ctrl('birthday'),
+                  keyboard: TextInputType.datetime,
+                  formatters: const [BirthdayInputFormatter()],
+                ),
                 _Field(label: 'Société', controller: _ctrl('company')),
                 _Field(label: 'Poste', controller: _ctrl('job')),
                 _Field(label: 'Adresse', controller: _ctrl('address')),
@@ -646,7 +688,10 @@ class _Field extends StatelessWidget {
   final TextEditingController controller;
   final TextInputType? keyboard;
   final int lines;
-  const _Field({required this.label, required this.controller, this.keyboard, this.lines = 1});
+  final String? hint;
+  final String? error;
+  final List<TextInputFormatter>? formatters;
+  const _Field({required this.label, required this.controller, this.keyboard, this.lines = 1, this.hint, this.error, this.formatters});
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
@@ -655,7 +700,8 @@ class _Field extends StatelessWidget {
           keyboardType: keyboard,
           minLines: 1,
           maxLines: lines,
-          decoration: InputDecoration(labelText: label, border: InputBorder.none),
+          inputFormatters: formatters,
+          decoration: InputDecoration(labelText: label, hintText: hint, errorText: error, errorMaxLines: 2, border: InputBorder.none),
         ),
       );
 }

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app.dart';
+import 'birthday_agenda.dart';
 
 /// Un rendez-vous de l'agenda.
 class AgendaEvent {
@@ -124,6 +125,7 @@ class Agenda extends ChangeNotifier with WidgetsBindingObserver {
   /// L'invitation « Afficher ton agenda ici ? » a déjà eu sa réponse.
   bool asked = true;
   bool _started = false;
+  bool _askedWrite = false;
   Timer? _timer;
   String _lastSent = '';
 
@@ -166,6 +168,15 @@ class Agenda extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> refresh() async {
+    await _refresh();
+    if (!isAndroid) return;
+    // anniversaires saisis à la main (ici ou sur le PC) ; lecture déjà permise = Android accorde l'écriture sans question
+    final ask = granted == true && !_askedWrite;
+    if (ask) _askedWrite = true;
+    unawaited(BirthdayAgenda.syncStore(ask: ask));
+  }
+
+  Future<void> _refresh() async {
     if (!store.settings.agendaBanner) {
       if (_all.isNotEmpty) {
         _all = [];

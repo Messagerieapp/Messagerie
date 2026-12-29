@@ -2,16 +2,21 @@ package fr.louis.messagerie
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.provider.CalendarContract
 import io.flutter.plugin.common.MethodChannel
+import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * Agenda du téléphone (Google Agenda et tout agenda synchronisé) : rendez-vous affichés dans le bandeau
- * de l'accueil, comme les anniversaires. Lecture seule ; rien n'est modifié dans l'agenda.
+ * de l'accueil. Seule écriture : les anniversaires saisis à la main sur une fiche, répétés chaque année.
  */
 object Agenda {
     const val REQUEST = 7412
@@ -23,7 +28,109 @@ object Agenda {
         if (granted(a)) return result.success(true)
         try { waiting?.success(false) } catch (_: Exception) {}
         waiting = result
-        a.requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQUEST)
+        a.requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), REQUEST)
+    }
+
+    fun canWrite(c: Context) = granted(c) &&
+        c.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    fun askWrite(a: Activity, result: MethodChannel.Result) {
+        if (canWrite(a)) return result.success(true)
+        try { waiting?.success(false) } catch (_: Exception) {}
+        waiting = result
+        a.requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), REQUEST)
+    }
+
+    private const val NOTE = "Ajouté par Messagerie"
+
+    /** Agenda où écrire : le principal du compte Google, sinon le premier agenda modifiable. */
+    private fun target(c: Context): Long? {
+        val cal = CalendarContract.Calendars.CONTENT_URI
+        val proj = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.OWNER_ACCOUNT,
+            CalendarContract.Calendars.VISIBLE,
+        )
+        var best: Long? = null
+        var bestScore = -1
+        c.contentResolver.query(cal, proj,
+            "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL}>=${CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR}",
+            null, "${CalendarContract.Calendars._ID} ASC")?.use { cur ->
+            while (cur.moveToNext()) {
+                var s = 0
+                if (cur.getString(1) == "com.google") s += 4
+                if (cur.getString(2) != null && cur.getString(2) == cur.getString(3)) s += 2
+                if (cur.getInt(4) == 1) s += 1
+                if (s > bestScore) { bestScore = s; best = cur.getLong(0) }
+            }
+        }
+        return best
+    }
+
+    private fun monthDay(ms: Long): Int {
+        val k = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        k.timeInMillis = ms
+        return k.get(Calendar.MONTH) * 100 + k.get(Calendar.DAY_OF_MONTH)
+    }
+
+    /** Même anniversaire déjà dans l'agenda (ajouté à la main, importé, appli réinstallée…) : on le garde. */
+    private fun existing(c: Context, title: String, start: Long): Long? {
+        c.contentResolver.query(CalendarContract.Events.CONTENT_URI,
+            arrayOf(CalendarContract.Events._ID, CalendarContract.Events.DTSTART),
+            "${CalendarContract.Events.TITLE}=? AND ${CalendarContract.Events.RRULE} LIKE '%YEARLY%' AND ${CalendarContract.Events.DELETED}=0",
+            arrayOf(title), null)?.use { cur ->
+            while (cur.moveToNext()) if (monthDay(cur.getLong(1)) == monthDay(start)) return cur.getLong(0)
+        }
+        return null
+    }
+
+    /** Demande à Google Agenda d'envoyer tout de suite (sinon il le fait de lui-même un peu plus tard). */
+    private fun push() {
+        try {
+            val b = Bundle()
+            b.putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
+            ContentResolver.requestSync(null, CalendarContract.AUTHORITY, b)
+        } catch (_: Exception) {}
+    }
+
+    /** Crée ou déplace l'évènement annuel (journée entière). Renvoie son identifiant, null si impossible. */
+    fun saveBirthday(c: Context, id: Long?, title: String, start: Long, rrule: String): Long? {
+        if (!canWrite(c)) return null
+        return try {
+            val v = ContentValues().apply {
+                put(CalendarContract.Events.TITLE, title)
+                put(CalendarContract.Events.DTSTART, start)
+                putNull(CalendarContract.Events.DTEND)
+                put(CalendarContract.Events.DURATION, "P1D")
+                put(CalendarContract.Events.ALL_DAY, 1)
+                put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
+                put(CalendarContract.Events.RRULE, rrule)
+            }
+            if (id != null) {
+                val n = c.contentResolver.update(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), v, null, null)
+                if (n > 0) { push(); return id }
+            }
+            existing(c, title, start)?.let { return it }
+            v.put(CalendarContract.Events.CALENDAR_ID, target(c) ?: return null)
+            v.put(CalendarContract.Events.DESCRIPTION, NOTE)
+            v.put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_FREE)
+            val uri = c.contentResolver.insert(CalendarContract.Events.CONTENT_URI, v) ?: return null
+            push()
+            ContentUris.parseId(uri)
+        } catch (_: Exception) { null }
+    }
+
+    /** Retire l'évènement, seulement si c'est l'appli qui l'a créé. */
+    fun deleteBirthday(c: Context, id: Long?): Long? {
+        if (id == null || !canWrite(c)) return null
+        return try {
+            c.contentResolver.delete(CalendarContract.Events.CONTENT_URI,
+                "${CalendarContract.Events._ID}=? AND ${CalendarContract.Events.DESCRIPTION}=?", arrayOf(id.toString(), NOTE))
+            push()
+            id
+        } catch (_: Exception) { null }
     }
 
     fun onPermission(granted: Boolean) {

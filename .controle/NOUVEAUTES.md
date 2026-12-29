@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.21
+- Anniversaire sur une fiche contact : la date se tape à la française, jour/mois/année (les barres se mettent toutes seules, l'année est facultative).
+- Un anniversaire saisi à la main s'ajoute aussi à ton agenda Google, répété chaque année. Saisi sur le PC, il y arrive à la prochaine ouverture de l'appli sur le téléphone. Le jour J, il ne s'affiche qu'une fois dans le bandeau.
+
 ## 2.10.20
 - Appui long sur un mot d'un message : il est surligné directement dans la bulle, tu étires la sélection et tu touches « Copier ».
 - Appui long sur le fond de la bulle (à côté du texte) : le menu habituel, avec réactions, Répondre, Transférer…
