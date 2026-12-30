@@ -1,0 +1,19 @@
+name: mode_voiture
+description: Lit les nouveaux messages à voix haute quand le téléphone est relié à la voiture, et y répond à la voix.
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.8.0
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: fr.louis.modevoiture
+        pluginClass: ModeVoiturePlugin

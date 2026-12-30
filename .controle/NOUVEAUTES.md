@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.25
+- Mode voiture (téléphone) : relié au Bluetooth de ta voiture, le téléphone lit tes nouveaux messages à voix haute et tu réponds à la voix, sans toucher l'écran. À activer dans Réglages › Mode voiture, avec un bouton pour essayer chez toi.
+- Fond de conversation : une photo ou une couleur derrière tes messages, la même partout ou différente par personne. Dans une conversation : ⋮ › Fond de conversation.
+
 ## 2.10.24
 - Tes colis en haut de l'accueil : « Ton colis arrive aujourd'hui » ou « à retirer », d'après tes SMS et e-mails de livraison. Les messages douteux qui demandent de payer sont ignorés.
 - Un message en langue étrangère affiche « Traduire » en dessous (téléphone). La traduction se fait sur ton téléphone, rien n'est envoyé ailleurs.

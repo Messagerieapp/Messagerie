@@ -36,6 +36,8 @@ import '../onboarding/members_page.dart';
 import '../contacts/tags.dart';
 import '../common/scroll_memory.dart';
 import 'settings_search.dart';
+import '../car/car_mode.dart';
+import '../chat/chat_background.dart';
 import '../chat/quick_replies.dart';
 import '../chat/undo_send.dart';
 import '../contacts/unanswered.dart';
@@ -293,6 +295,14 @@ class _SettingsPageState extends State<SettingsPage> {
                         s.customColor = c;
                       }
                       _save();
+                    },
+                  ),
+                  _Row(
+                    title: 'Fond des conversations',
+                    value: switch (ChatBg.of(null)) { null => 'Aucun', ChatBg(mxc: String _) => 'Photo', _ => 'Couleur' },
+                    onTap: () async {
+                      await _push(const BackgroundPage());
+                      if (mounted) setState(() {});
                     },
                   ),
                 ],
@@ -643,6 +653,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       leading: const _Icon(Icons.notifications_off_outlined, Color(0xFFFF9500)),
                       title: 'Une seule notification',
                       onTap: () => _push(const DuplicatesPage()),
+                    ),
+                    _Row(
+                      leading: const _Icon(Icons.directions_car_outlined, Color(0xFF5856D6)),
+                      title: 'Mode voiture',
+                      onTap: () => _push(const CarModePage()),
                     ),
                     _Row(
                       leading: const _Icon(Icons.watch_outlined, Color(0xFF30B0C7)),

@@ -49,6 +49,8 @@ class AppSettings {
   /// Colis attendus dans le bandeau de l'accueil ; « Traduire » sous les messages étrangers (Android).
   bool parcelBanner;
   bool translateButton;
+  /// Fond de toutes les conversations (voir ChatBg), null = aucun.
+  String? chatBackground;
   String mailNotify;
   List<String> importantSenders;
 
@@ -78,6 +80,7 @@ class AppSettings {
     this.replyReminderHours = 3,
     this.undoSendSeconds = 5,
     this.copyCodes = true,
+    this.chatBackground,
     this.parcelBanner = true,
     this.translateButton = true,
     this.mailNotify = 'off',
@@ -131,6 +134,7 @@ class AppSettings {
       replyReminderHours: (j['replyReminderHours'] as num?)?.toInt() ?? 3,
       undoSendSeconds: (j['undoSendSeconds'] as num?)?.toInt() ?? 5,
       copyCodes: (j['copyCodes'] as bool?) ?? true,
+      chatBackground: j['chatBackground'] as String?,
       parcelBanner: (j['parcelBanner'] as bool?) ?? true,
       translateButton: (j['translateButton'] as bool?) ?? true,
       mailNotify: (j['mailNotify'] as String?) ?? 'off',
@@ -164,6 +168,7 @@ class AppSettings {
         'replyReminderHours': replyReminderHours,
         'undoSendSeconds': undoSendSeconds,
         'copyCodes': copyCodes,
+        'chatBackground': ?chatBackground,
         'parcelBanner': parcelBanner,
         'translateButton': translateButton,
         'mailNotify': mailNotify,
@@ -231,6 +236,7 @@ class ContactsData {
   Map<String, String> links; // salon -> clé de contact
   Map<String, String> names; // clé -> nom choisi
   Map<String, String> avatars; // clé -> mxc choisi
+  Map<String, String> backgrounds; // clé -> fond de sa conversation (voir ChatBg), « none » = aucun
   List<String> favorites; // clés
   Map<String, int> trash; // clé -> date de mise à la corbeille
   List<String> dismissed; // suggestions refusées
@@ -290,6 +296,7 @@ class ContactsData {
     Map<String, String>? links,
     Map<String, String>? names,
     Map<String, String>? avatars,
+    Map<String, String>? backgrounds,
     List<String>? favorites,
     Map<String, int>? trash,
     List<String>? dismissed,
@@ -319,6 +326,7 @@ class ContactsData {
         links = links ?? {},
         names = names ?? {},
         avatars = avatars ?? {},
+        backgrounds = backgrounds ?? {},
         favorites = favorites ?? [],
         trash = trash ?? {},
         dismissed = dismissed ?? [],
@@ -330,6 +338,7 @@ class ContactsData {
       links: Map<String, String>.from(j['links'] ?? const {}),
       names: Map<String, String>.from(j['names'] ?? const {}),
       avatars: Map<String, String>.from(j['avatars'] ?? const {}),
+      backgrounds: Map<String, String>.from(j['backgrounds'] ?? const {}),
       favorites: List<String>.from(j['favorites'] ?? const []),
       pinned: List<String>.from(j['pinned'] ?? const []),
       reminders: {
@@ -396,6 +405,7 @@ class ContactsData {
         'links': links,
         'names': names,
         'avatars': avatars,
+        'backgrounds': backgrounds,
         'favorites': favorites,
         'pinned': pinned,
         'reminders': reminders,
@@ -427,6 +437,8 @@ class ContactsData {
     if (favorites.remove(from) && !favorites.contains(to)) favorites.add(to);
     final av = avatars.remove(from);
     if (av != null) avatars.putIfAbsent(to, () => av);
+    final fond = backgrounds.remove(from);
+    if (fond != null) backgrounds.putIfAbsent(to, () => fond);
     names.remove(from);
     trash.remove(from);
     final b = blocked.remove(from);

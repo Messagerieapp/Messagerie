@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../core/app.dart';
 import '../ai/ai_access_page.dart';
 import '../auth/recovery.dart';
+import '../car/car_mode.dart';
+import '../chat/chat_background.dart';
 import '../chat/quick_replies.dart';
 import '../contacts/blocked_page.dart';
 import '../contacts/pub.dart';
@@ -12,6 +14,7 @@ import '../mail/mail_page.dart';
 import '../networks/networks_page.dart';
 import '../notifications/dnd.dart';
 import '../notifications/duplicates_page.dart';
+import '../notifications/notifications.dart';
 import '../notifications/watch.dart';
 import '../tidy/regroup_page.dart';
 import '../tidy/tidy_page.dart';
@@ -41,6 +44,9 @@ final List<SettingsEntry> settingsIndex = [
   SettingsEntry('Thème, couleurs et bulles', 'Réglages › Apparence', Icons.palette_outlined,
       ['theme', 'mode', 'sombre', 'clair', 'nuit', 'dark', 'couleur', 'accent', 'bulle', 'apparence', 'fond', 'style', 'police', 'taille'],
       section: 'Apparence'),
+  SettingsEntry('Fond des conversations', 'Réglages › Apparence', Icons.wallpaper_rounded,
+      ['fond', 'ecran', 'photo', 'image', 'arriere-plan', 'wallpaper', 'couleur', 'conversation'],
+      page: () => const BackgroundPage()),
   SettingsEntry('Couleur de chaque réseau', 'Réglages', Icons.color_lens_outlined,
       ['couleur', 'reseau', 'whatsapp', 'messenger', 'instagram', 'sms'], section: 'Couleur de chaque réseau'),
   SettingsEntry('Mes réseaux', 'Réglages › Messageries', Icons.hub_outlined,
@@ -61,6 +67,10 @@ final List<SettingsEntry> settingsIndex = [
       ['colis', 'livraison', 'paquet', 'suivi', 'bandeau', 'poste', 'amazon'], section: 'Conversations'),
   SettingsEntry('Proposer la traduction', 'Réglages › Conversations', Icons.translate_rounded,
       ['traduire', 'traduction', 'langue', 'anglais', 'etranger'], section: 'Conversations'),
+  if (Notifications.isAndroid)
+    SettingsEntry('Mode voiture', 'Réglages › Notifications', Icons.directions_car_outlined,
+        ['voiture', 'conduite', 'bluetooth', 'auto', 'android auto', 'lire', 'voix', 'haute', 'vocal'],
+        page: () => const CarModePage()),
   SettingsEntry('Rappel de réponse', 'Réglages › Conversations', Icons.mark_chat_unread_outlined,
       ['rappel', 'repondre', 'reponse', 'question', 'oubli', 'bandeau'], section: 'Conversations'),
   SettingsEntry('Annuler un envoi', 'Réglages › Conversations', Icons.undo_rounded,

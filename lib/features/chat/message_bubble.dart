@@ -14,6 +14,7 @@ import '../location/location.dart';
 import '../location/poll.dart';
 import 'checklist.dart';
 import 'collapsible.dart';
+import 'chat_background.dart';
 import 'link_preview.dart';
 import 'selectable_message_text.dart';
 import '../media/images.dart';
@@ -66,7 +67,9 @@ class MessageBubble extends StatelessWidget {
     final mine = msg.mine;
     final accent = mine ? myColor(network) : network.color;
     final other = personColor ?? network.color;
-    final bg = mine ? accent : other.withValues(alpha: dark ? 0.25 : 0.13);
+    // sur un fond de conversation, les bulles reçues (transparentes sinon) deviennent opaques
+    final tint = mine ? accent : other.withValues(alpha: dark ? 0.25 : 0.13);
+    final bg = OnBackground.of(context) ? Color.alphaBlend(tint, Theme.of(context).scaffoldBackgroundColor) : tint;
     final fg = mine ? Colors.white : Theme.of(context).colorScheme.onSurface;
     final screenW = MediaQuery.of(context).size.width;
     final maxW = (screenW * 0.78).clamp(0.0, 520.0);
@@ -294,7 +297,7 @@ class MessageBubble extends StatelessWidget {
           ),
         content,
         const SizedBox(height: 2),
-        if (isMedia) Padding(padding: const EdgeInsets.only(right: 6, top: 2), child: DefaultTextStyle.merge(child: meta)) else meta,
+        if (isMedia) Padding(padding: const EdgeInsets.only(right: 6, top: 2), child: OnBackground.pill(context, meta)) else meta,
       ]),
     );
 
@@ -306,7 +309,7 @@ class MessageBubble extends StatelessWidget {
           if (showNetworkLabel)
             Padding(
               padding: const EdgeInsets.only(top: 8, bottom: 2, left: 8, right: 8),
-              child: NetworkBadge(network, small: true),
+              child: OnBackground.pill(context, NetworkBadge(network, small: true)),
             ),
           SwipeToReply(
             onReply: msg.deleted || msg.pending ? null : onSwipeReply,
@@ -324,13 +327,13 @@ class MessageBubble extends StatelessWidget {
           if (status != null && !msg.failed)
             Padding(
               padding: const EdgeInsets.only(top: 2, right: 6, left: 6),
-              child: Text(status!,
-                  style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500)),
+              child: OnBackground.pill(context, Text(status!,
+                  style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500))),
             ),
           if (msg.failed)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              child: OnBackground.pill(context, Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 Icon(Icons.error_outline, size: 16, color: Theme.of(context).colorScheme.error),
                 Text('Non envoyé', style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
                 ActionChip(
@@ -346,7 +349,7 @@ class MessageBubble extends StatelessWidget {
                     label: const Text('Autre réseau'),
                     onPressed: onResendVia,
                   ),
-              ]),
+              ])),
             ),
           if (reactions.isNotEmpty)
             Transform.translate(

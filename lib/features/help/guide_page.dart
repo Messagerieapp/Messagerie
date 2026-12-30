@@ -40,6 +40,8 @@ class GuidePage extends StatelessWidget {
         'Message envoyé trop vite ? Touche « Annuler » au-dessus de la zone d\'écriture dans les 5 secondes : il ne part pas et son texte revient. Durée au choix dans Réglages → Annuler un envoi.',
         'Une question lue mais restée sans réponse revient en haut de l\'accueil au bout de 3 heures. Glisse pour l\'effacer. Réglages → Rappel de réponse.',
         'Colis : l\'appli repère les livraisons dans tes SMS et e-mails et affiche « Ton colis arrive aujourd\'hui » en haut de l\'accueil. Les messages douteux (lien et paiement demandés) sont ignorés.',
+        'Fond de conversation : dans une conversation, ⋮ → Fond de conversation (photo ou couleur). Le même partout : Réglages → Fond des conversations.',
+        'Mode voiture (Android) : relié au Bluetooth de la voiture, le téléphone lit les nouveaux messages à voix haute et tu réponds à la voix. Réglages → Mode voiture.',
         'Message en langue étrangère (Android) : touche « Traduire » en dessous. Tout se fait sur le téléphone.',
         'Un message contient un code (banque, site…) ? Sur le téléphone, touche « Copier le code » dans la notification.',
         'Appui long sur le bouton Envoyer : « Programmer l\'envoi » (dans 1 heure, demain 8h00, ou jour et heure au choix). Le message part du serveur, même téléphone éteint. Touche-le au-dessus de la zone d\'écriture pour le modifier.',

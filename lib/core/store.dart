@@ -1720,6 +1720,21 @@ class AppStore extends ChangeNotifier {
     await _saveContactsData();
   }
 
+  /// Fond de conversation : pour une personne, ou partout ([key] null). [value] null = réglage d'origine.
+  Future<void> setChatBackground(String? key, String? value) async {
+    if (key == null) {
+      settings.chatBackground = value;
+      notifyListeners();
+      return saveSettings();
+    }
+    if (value == null) {
+      data.backgrounds.remove(key);
+    } else {
+      data.backgrounds[key] = value;
+    }
+    await _saveContactsData();
+  }
+
   Future<String> uploadCustomAvatar(String key, Uint8List bytes, String mime) async {
     final mxc = await api!.upload(bytes, mime, 'avatar');
     await setAvatar(key, mxc);
