@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.26
+- Ouverture bien plus rapide si tu gardes une copie de tes conversations : quand elle est coupée, l'appli te propose de l'activer d'une touche pendant le chargement.
+- Le réglage « Copie des conversations sur cet appareil » ne concerne plus que l'appareil où tu le changes.
+- Le temps d'ouverture affiché compte maintenant depuis l'appui sur l'icône jusqu'à l'arrivée des messages.
+
 ## 2.10.25
 - Mode voiture (téléphone) : relié au Bluetooth de ta voiture, le téléphone lit tes nouveaux messages à voix haute et tu réponds à la voix, sans toucher l'écran. À activer dans Réglages › Mode voiture, avec un bouton pour essayer chez toi.
 - Fond de conversation : une photo ou une couleur derrière tes messages, la même partout ou différente par personne. Dans une conversation : ⋮ › Fond de conversation.

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../chat/starred_page.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -728,18 +729,7 @@ class _HomePageState extends State<HomePage> {
           ? Column(
               children: [
                 ...header.take(1),
-                const Expanded(
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircularProgressIndicator(),
-                        SizedBox(height: 12),
-                        Text('Chargement de tes conversations…'),
-                      ],
-                    ),
-                  ),
-                ),
+                const Expanded(child: LoadingConversations()),
               ],
             )
           // tirer vers le bas en haut de la liste : actualiser les conversations
@@ -1185,4 +1175,40 @@ class _SplitHandleState extends State<_SplitHandle> {
       ),
     );
   }
+}
+
+/// Premier chargement depuis le serveur. Si la copie locale est coupée ici, ce chargement revient à chaque
+/// ouverture : on l'explique, et une touche suffit pour l'éviter la prochaine fois.
+class LoadingConversations extends StatelessWidget {
+  const LoadingConversations({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: store,
+        builder: (context, _) => Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 12),
+                const Text('Chargement de tes conversations…'),
+                if (!kIsWeb && !store.localCopy) ...[
+                  const SizedBox(height: 24),
+                  const Text(
+                    'C\'est long à chaque ouverture, car aucune copie n\'est gardée sur cet appareil.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonal(
+                    onPressed: () => store.setLocalCopy(true),
+                    child: const Text('Garder une copie ici'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
 }

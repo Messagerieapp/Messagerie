@@ -575,16 +575,20 @@ class _SettingsPageState extends State<SettingsPage> {
               const _Header('Stockage'),
               _Group(
                 children: [
-                  SwitchListTile.adaptive(
-                    secondary: const _Icon(Icons.phone_android, Color(0xFF34C759)),
-                    title: const Text('Copie des conversations sur cet appareil'),
-                    subtitle: const Text('Ouverture instantanée, lecture hors connexion'),
-                    value: s.localCopy,
-                    onChanged: (v) {
-                      s.localCopy = v;
-                      _save();
-                    },
-                  ),
+                  // le navigateur ne garde jamais de copie : le réglage n'y a pas de sens
+                  if (!kIsWeb)
+                    SwitchListTile.adaptive(
+                      secondary: const _Icon(Icons.phone_android, Color(0xFF34C759)),
+                      title: const Text('Copie des conversations sur cet appareil'),
+                      subtitle: Text(store.localCopy
+                          ? 'Ouverture rapide, lecture hors connexion'
+                          : 'Coupée : chaque ouverture recharge tout, c\'est plus long'),
+                      value: store.localCopy,
+                      onChanged: (v) async {
+                        await store.setLocalCopy(v);
+                        if (mounted) setState(() {});
+                      },
+                    ),
                   if (!kIsWeb)
                     _Row(
                       leading: const _Icon(Icons.photo_library_outlined, Color(0xFFFF2D55)),

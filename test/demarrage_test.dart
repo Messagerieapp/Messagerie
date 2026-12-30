@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:messagerie/core/local_cache.dart';
 import 'package:messagerie/core/app.dart' as global;
 import 'package:messagerie/core/startup.dart';
 import 'package:messagerie/core/store.dart';
+import 'package:messagerie/features/contacts/home_page.dart';
 import 'package:messagerie/main.dart' as app;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -209,6 +211,93 @@ void main() {
     expect(complet().existsSync(), false);
   });
 
+  test('aller-retour complet : ce que la synchro a reçu est relu à l\'ouverture suivante, et la synchro reprend', () async {
+    SharedPreferences.setMockInitialValues({});
+    hs.addRoom('!a:test.local', protocol: 'whatsapp', people: {_loic: 'Loïc Martin'}, messages: [(_loic, 'salut'), (FakeMatrix.me, 'coucou')]);
+    await store.restore();
+    await store.login(hs.url, 'moi', 'pw');
+    for (var i = 0; i < 100 && !complet().existsSync(); i++) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+    expect(instantane().existsSync(), true);
+    hs.syncSince.clear();
+    final suite = AppStore();
+    await suite.restoreHome();
+    expect(suite.contacts().map((c) => c.name), ['Loïc Martin']);
+    expect(suite.initialSyncDone, true);
+    await suite.completeRestore();
+    await Future.delayed(const Duration(milliseconds: 200));
+    expect(hs.syncSince, isNotEmpty);
+    expect(hs.syncSince, everyElement(isNotNull));
+    await suite.logout();
+  });
+
+  test('copie coupée sur le compte (depuis un autre appareil) : l\'activer ici ne change que cet appareil, et la suite s\'ouvre vite', () async {
+    hs.accountData['fr.louis.messagerie.settings'] = {'localCopy': false};
+    SharedPreferences.setMockInitialValues({});
+    hs.addRoom('!a:test.local', protocol: 'whatsapp', people: {_loic: 'Loïc Martin'}, messages: [(_loic, 'salut')]);
+    await store.restore();
+    await store.login(hs.url, 'moi', 'pw');
+    for (var i = 0; i < 100 && store.syncCount == 0; i++) {
+      await Future.delayed(const Duration(milliseconds: 20));
+    }
+    store.settings.localCopy = false;
+    expect(store.localCopy, false);
+    hs.requests.clear();
+    await store.setLocalCopy(true);
+    expect(store.localCopy, true);
+    expect(store.settings.localCopy, false);
+    expect(hs.requests.where((r) => r.contains('account_data')), isEmpty);
+    expect(complet().existsSync(), true, reason: 'copie écrite tout de suite');
+    final suite = AppStore();
+    await suite.restoreHome();
+    expect(suite.localCopy, true);
+    expect(suite.contacts().map((c) => c.name), ['Loïc Martin']);
+    await suite.logout();
+  });
+
+  test('couper la copie ici efface tout de suite les conversations de cet appareil, sans toucher aux autres', () async {
+    await LocalCache.save(_copie());
+    await store.restore();
+    hs.requests.clear();
+    await store.setLocalCopy(false);
+    expect(store.settings.localCopy, true);
+    expect(hs.requests.where((r) => r.contains('account_data')), isEmpty);
+    expect(instantane().existsSync(), false);
+    expect(jsonDecode(complet().readAsStringSync())['rooms'], isEmpty);
+    expect(store.contacts().length, 2);
+  });
+
+  test('un enregistrement déjà parti ne remet pas les conversations après la coupure', () async {
+    final avant = LocalCache.save(_copie(messages: 2000));
+    await LocalCache.save({'user': FakeMatrix.me, 'settings': <String, dynamic>{}, 'rooms': const []});
+    await avant;
+    expect(jsonDecode(complet().readAsStringSync())['rooms'], isEmpty);
+    expect(instantane().existsSync(), false);
+    final encore = LocalCache.save(_copie(messages: 2000));
+    await LocalCache.clear();
+    await encore;
+    expect(complet().existsSync(), false);
+    expect(instantane().existsSync(), false);
+  });
+
+  testWidgets('chargement : la copie coupée est expliquée et s\'active d\'une touche', (tester) async {
+    global.store.settings.localCopy = false;
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LoadingConversations())));
+    expect(find.text('Chargement de tes conversations…'), findsOneWidget);
+    await tester.tap(find.text('Garder une copie ici'));
+    await tester.pump();
+    await tester.pump();
+    expect(global.store.localCopy, true);
+    expect(find.text('Garder une copie ici'), findsNothing);
+    global.store.settings.localCopy = true;
+  });
+
+  testWidgets('chargement : rien de plus quand la copie est active', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LoadingConversations())));
+    expect(find.text('Garder une copie ici'), findsNothing);
+  });
+
   test('pas connecté : écran de connexion tout de suite', () async {
     SharedPreferences.setMockInitialValues({});
     await store.restoreHome();
@@ -218,13 +307,19 @@ void main() {
     expect(store.complete, true);
   });
 
-  test('durées d\'ouverture affichées dans Mes applis', () async {
+  test('durées d\'ouverture : comptées depuis l\'appui sur l\'icône, même très longues', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('fr.louis.messagerie/snap'), (c) async => c.method == 'sinceOpen' ? 18000 : null);
     expect(await Startup.lastText(), null);
     Startup.begin();
     Startup.mark('accueil');
-    Startup.mark('complet');
-    await Startup.save();
-    expect(await Startup.lastText(), 'Dernière ouverture : accueil en 0,0 s, tout prêt en 0,0 s');
+    await Startup.saveHome();
+    expect(await Startup.lastText(), 'Dernière ouverture : conversations en 18,0 s');
+    Startup.mark('synchro');
+    await Startup.finish();
+    debugDefaultTargetPlatformOverride = null;
+    expect(await Startup.lastText(), 'Dernière ouverture : conversations en 18,0 s, messages à jour en 18,0 s');
   });
 
   testWidgets('la vraie ouverture : accueil affiché même si les notifications ne répondent jamais', (tester) async {

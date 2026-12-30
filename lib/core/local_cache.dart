@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'diag.dart';
 import 'models.dart';
 
 /// Copie locale des conversations : l'appli s'ouvre instantanément et reste lisible hors ligne.
@@ -28,7 +29,8 @@ class LocalCache {
       final f = await _file();
       if (f == null || !await f.exists()) return null;
       return await compute(_readAll, f.path);
-    } catch (_) {
+    } catch (e, st) {
+      Diag.error('copie_lecture', e, st);
       return null;
     }
   }
@@ -87,31 +89,44 @@ class LocalCache {
     return (full, jsonEncode(home));
   }
 
+  /// Seule la dernière demande compte : un enregistrement lancé avant une coupure de la copie
+  /// (ou une déconnexion) ne doit pas remettre les conversations sur l'appareil.
+  static int _turn = 0;
+
   static Future<void> save(Map<String, dynamic> data) async {
+    final turn = ++_turn;
     try {
       final f = await _file(), h = await _homeFile();
       if (f == null || h == null) return;
       // mise en texte hors de l'écran (pas de saccade avec beaucoup de conversations)
       final (full, home) = await compute(_encode, data);
       // l'instantané seulement une fois la copie complète écrite : il n'est jamais en avance sur elle
-      if (!await _write(f, full)) return;
+      if (!await _write(f, full, turn)) return;
       if (home != null) {
-        await _write(h, home);
+        await _write(h, home, turn);
       } else if (await h.exists()) {
         await h.delete();
       }
-    } catch (_) {}
+    } catch (e, st) {
+      Diag.error('copie_ecriture', e, st);
+    }
   }
 
-  static Future<bool> _write(File f, String text) async {
+  static Future<bool> _write(File f, String text, int turn) async {
     File? tmp;
     try {
       // fichier temporaire propre à chaque écriture : l'appli et le réveil par push peuvent écrire en même temps
       tmp = File('${f.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}.tmp');
+      if (turn != _turn) return false;
       await tmp.writeAsString(text, flush: true);
+      if (turn != _turn) {
+        await tmp.delete();
+        return false;
+      }
       await tmp.rename(f.path);
       return true;
-    } catch (_) {
+    } catch (e, st) {
+      Diag.error('copie_ecriture', e, st);
       try {
         if (tmp != null && await tmp.exists()) await tmp.delete();
       } catch (_) {}
@@ -120,6 +135,7 @@ class LocalCache {
   }
 
   static Future<void> clear() async {
+    _turn++;
     for (final file in [_homeFile, _file]) {
       try {
         final f = await file();

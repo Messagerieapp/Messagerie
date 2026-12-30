@@ -17,6 +17,7 @@ class FakeMatrix {
   final accountData = <String, Map<String, dynamic>>{};
   final searchResults = <Map<String, dynamic>>[];
   final requests = <String>[];
+  final syncSince = <String?>[]; // repère de chaque synchro demandée (null = tout le compte)
   final uploads = <int>[]; // taille de chaque fichier reçu
   /// Salons créés par l'appli (Cloud…) et leur état : salon -> « type|clé » -> contenu.
   final created = <String, Map<String, dynamic>>{};
@@ -297,6 +298,7 @@ class FakeMatrix {
         out = {'access_token': 'jeton', 'user_id': me, 'device_id': 'TEST'};
       }
     } else if (path == '/_matrix/client/v3/sync') {
+      syncSince.add(req.uri.queryParameters['since']);
       out = await _sync(req.uri.queryParameters['since']);
     } else if (path.contains('/typing/')) {
       final parts = path.split('/');

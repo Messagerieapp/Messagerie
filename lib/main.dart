@@ -42,6 +42,7 @@ Future<void> main() async {
   await Desktop.instance.init();
   FloatingPip.instance.init(); // Android : la mini-fenêtre reste à l'écran quand on quitte l'appli
   Presence.install(); // PC / web : « lu » automatique seulement si quelqu'un est devant
+  Startup.watchFrames();
   runApp(const MessagerieApp());
   unawaited(_afterFirstFrame());
   // une fois l'écran affiché (Android n'autorise le micro en arrière-plan que lancé depuis l'appli visible)
@@ -60,7 +61,11 @@ Future<void> _afterFirstFrame() async {
     // au plus 1 s d'attente : écran éteint ou fenêtre réduite, aucune image n'est dessinée
     await WidgetsBinding.instance.waitUntilFirstFrameRasterized.timeout(const Duration(seconds: 1));
   } catch (_) {}
-  Startup.mark('accueil');
+  // compté seulement si les conversations sont vraiment à l'écran (pas la roue de chargement)
+  if (store.initialSyncDone) {
+    Startup.mark('accueil');
+    unawaited(Startup.saveHome());
+  }
   final notifications = Notifications.instance.init().catchError((Object e, StackTrace st) {
     Diag.error('demarrage_notifications', e, st);
   });
@@ -71,7 +76,18 @@ Future<void> _afterFirstFrame() async {
   }
   await store.completeRestore(before: notifications);
   Startup.mark('complet');
-  unawaited(Startup.save());
+  if (!store.loggedIn) return; // écran de connexion : rien à mesurer
+  // messages à jour (1re synchro reçue), ou 90 s au plus : fin de la mesure
+  for (var i = 0; i < 900 && store.syncCount == 0; i++) {
+    await Future.delayed(const Duration(milliseconds: 100));
+  }
+  if (store.syncCount > 0) {
+    Startup.mark('accueil'); // sans copie locale, les conversations n'arrivent que maintenant
+    Startup.mark('synchro');
+  }
+  await Future.delayed(const Duration(seconds: 5)); // un écran figé juste après compte aussi
+  await Startup.finish();
+  unawaited(Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken));
 }
 
 /// Réveil par push (appli fermée) : Android lance ce point d'entrée, sans écran.
@@ -212,7 +228,11 @@ class MouseBackButton extends StatelessWidget {
 }
 
 /// Thème de l'appli (clair ou sombre), aussi utilisé par la mini-fenêtre.
-ThemeData appTheme(Brightness b) {
+/// Gardé en mémoire : recalculer toute la palette à chaque message reçu ralentissait l'accueil.
+ThemeData appTheme(Brightness b) => _themes[(b, store.settings.accentColor)] ??= _buildTheme(b);
+final Map<(Brightness, int), ThemeData> _themes = {};
+
+ThemeData _buildTheme(Brightness b) {
   final accent = Color(store.settings.accentColor);
   final dark = b == Brightness.dark;
   // style épuré façon iPhone : fond gris clair (noir en sombre), cartes blanches, accent franc

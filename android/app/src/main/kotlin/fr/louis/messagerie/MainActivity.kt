@@ -28,6 +28,7 @@ open class MainActivity : FlutterActivity() {
     private var shareChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (!inBubble) Demarrage.opened()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) keep(intent)
     }
@@ -431,9 +432,9 @@ open class MainActivity : FlutterActivity() {
                         }
                     }.start()
                 }
-                // mesure du démarrage : temps écoulé (ms) depuis qu'Android a lancé l'appli
-                "sinceStart" -> result.success(
-                    (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()).toInt())
+                // mesure de l'ouverture, depuis l'appui sur l'icône
+                "sinceOpen" -> result.success(Demarrage.sinceOpen())
+                "startInfo" -> result.success(Demarrage.info(this))
                 "remind" -> {
                     Reminder.set(this, call.argument<Int>("id") ?: 0, (call.argument<Number>("at") ?: 0).toLong(),
                         call.argument<String>("title") ?: "Rappel", call.argument<String>("body") ?: "")

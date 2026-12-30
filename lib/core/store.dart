@@ -195,6 +195,7 @@ class AppStore extends ChangeNotifier {
   /// (première ouverture après la mise à jour…), la copie complète est relue tout de suite.
   Future<void> restoreHome() async {
     final p = await SharedPreferences.getInstance();
+    _localCopyHere = p.getBool(_localCopyKey);
     try {
       drafts.addAll(Map<String, String>.from(jsonDecode(p.getString('drafts') ?? '{}') as Map));
     } catch (_) {}
@@ -375,17 +376,49 @@ class AppStore extends ChangeNotifier {
     initialSyncDone = rooms.isNotEmpty;
   }
 
+  /// Choix fait sur cet appareil pour la copie locale ; null = jamais choisi ici, on suit le réglage du compte
+  /// (avant la 2.10.26, le choix d'un appareil s'appliquait à tous).
+  bool? _localCopyHere;
+  static const _localCopyKey = 'localCopyHere';
+
+  /// Les conversations sont-elles gardées sur cet appareil ?
+  bool get localCopy => _localCopyHere ?? settings.localCopy;
+
+  /// Garde (ou non) une copie des conversations ici, sans rien changer sur les autres appareils.
+  Future<void> setLocalCopy(bool on) async {
+    _localCopyHere = on;
+    notifyListeners();
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_localCopyKey, on);
+    // couper efface tout de suite ; activer attend d'avoir tout reçu
+    if (complete && _since != null) {
+      await _saveNow();
+    } else if (!on) {
+      await LocalCache.clear();
+    }
+  }
+
+  DateTime? _saveAsked;
+
+  /// Enregistre 3 s après le dernier changement, mais au plus 8 s après le premier : des messages qui
+  /// s'enchaînent ne doivent pas repousser la copie sans fin.
   void _scheduleSave() {
+    final asked = _saveAsked ??= DateTime.now();
+    final left = const Duration(seconds: 8) - DateTime.now().difference(asked);
     _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(seconds: 3), () {
-      if (!loggedIn || _since == null) return;
-      if (!settings.localCopy) {
-        // réglage « serveur seulement » : rien n'est gardé sur l'appareil
-        LocalCache.save({'user': myUserId, 'settings': settings.toJson(), 'rooms': const []});
-        return;
-      }
-      LocalCache.save(_cacheSnapshot());
+    _saveTimer = Timer(left < const Duration(seconds: 3) ? (left.isNegative ? Duration.zero : left) : const Duration(seconds: 3), () {
+      unawaited(_saveNow());
     });
+  }
+
+  Future<void> _saveNow() async {
+    _saveTimer?.cancel();
+    _saveAsked = null;
+    if (!loggedIn || _since == null) return;
+    await LocalCache.save(localCopy
+        ? _cacheSnapshot()
+        // réglage « serveur seulement » : rien n'est gardé sur l'appareil
+        : {'user': myUserId, 'settings': settings.toJson(), 'rooms': const []});
   }
 
   Map<String, dynamic> _cacheSnapshot() => {
@@ -406,7 +439,8 @@ class AppStore extends ChangeNotifier {
         accessToken: token, userId: p.getString('userId'), deviceId: p.getString('deviceId'));
     if (rooms.isEmpty) await _loadCache();
     await ServerMove.checkAndApply(api!);
-    if (!settings.localCopy) return;
+    _localCopyHere = p.getBool(_localCopyKey);
+    if (!localCopy) return;
     final res = await api!.sync(since: _since, timeoutMs: 0);
     _processSync(res, notify: false);
     _since = res['next_batch'] as String?;
