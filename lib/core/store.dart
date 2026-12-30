@@ -208,6 +208,8 @@ class AppStore extends ChangeNotifier {
       } else {
         await _loadCache();
       }
+    } else if (kIsWeb) {
+      unawaited(LocalCache.clear()); // session disparue du navigateur : la copie n'a plus à y rester
     }
     restoring = false;
     notifyListeners();
@@ -289,6 +291,11 @@ class AppStore extends ChangeNotifier {
     _invites.clear();
     _dirtyAccount.clear();
     await LocalCache.clear();
+    if (kIsWeb) {
+      // le prochain à se connecter dans ce navigateur choisira lui-même
+      _localCopyHere = null;
+      await p.remove(_localCopyKey);
+    }
     api = null;
     rooms.clear();
     data = ContactsData();
@@ -382,7 +389,8 @@ class AppStore extends ChangeNotifier {
   static const _localCopyKey = 'localCopyHere';
 
   /// Les conversations sont-elles gardées sur cet appareil ?
-  bool get localCopy => _localCopyHere ?? settings.localCopy;
+  /// Dans un navigateur (peut-être l'ordinateur de quelqu'un d'autre) : jamais sans un « oui » donné ici.
+  bool get localCopy => _localCopyHere ?? (!kIsWeb && settings.localCopy);
 
   /// Garde (ou non) une copie des conversations ici, sans rien changer sur les autres appareils.
   Future<void> setLocalCopy(bool on) async {
@@ -391,10 +399,10 @@ class AppStore extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.setBool(_localCopyKey, on);
     // couper efface tout de suite ; activer attend d'avoir tout reçu
-    if (complete && _since != null) {
-      await _saveNow();
-    } else if (!on) {
+    if (!on && (kIsWeb || !complete || _since == null)) {
       await LocalCache.clear();
+    } else if (complete) {
+      await _saveNow();
     }
   }
 
@@ -415,6 +423,7 @@ class AppStore extends ChangeNotifier {
     _saveTimer?.cancel();
     _saveAsked = null;
     if (!loggedIn || _since == null) return;
+    if (kIsWeb && !localCopy) return; // rien n'est jamais écrit dans le navigateur sans accord
     await LocalCache.save(localCopy
         ? _cacheSnapshot()
         // réglage « serveur seulement » : rien n'est gardé sur l'appareil

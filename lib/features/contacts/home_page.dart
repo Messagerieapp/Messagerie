@@ -1194,16 +1194,19 @@ class LoadingConversations extends StatelessWidget {
                 const CircularProgressIndicator(),
                 const SizedBox(height: 12),
                 const Text('Chargement de tes conversations…'),
-                if (!kIsWeb && !store.localCopy) ...[
+                if (!store.localCopy) ...[
                   const SizedBox(height: 24),
                   const Text(
-                    'C\'est long à chaque ouverture, car aucune copie n\'est gardée sur cet appareil.',
+                    kIsWeb
+                        ? 'C\'est long à chaque ouverture, car rien n\'est gardé dans ce navigateur. '
+                            'Sur ton propre ordinateur, garde une copie : elle est effacée quand tu te déconnectes.'
+                        : 'C\'est long à chaque ouverture, car aucune copie n\'est gardée sur cet appareil.',
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 12),
                   FilledButton.tonal(
                     onPressed: () => store.setLocalCopy(true),
-                    child: const Text('Garder une copie ici'),
+                    child: const Text(kIsWeb ? 'C\'est mon ordinateur, garder une copie' : 'Garder une copie ici'),
                   ),
                 ],
               ],

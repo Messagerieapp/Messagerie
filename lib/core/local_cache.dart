@@ -6,10 +6,14 @@ import 'package:path_provider/path_provider.dart';
 
 import 'diag.dart';
 import 'models.dart';
+import 'web_copy.dart';
 
 /// Copie locale des conversations : l'appli s'ouvre instantanément et reste lisible hors ligne.
 /// Le serveur (VPS) reste la référence ; ce fichier n'est qu'une copie.
 class LocalCache {
+  // version web : les deux textes sont dans le navigateur (WebCopy), sous ces noms
+  static const _webFull = 'complet', _webHome = 'accueil';
+
   static Future<File?> _file() async {
     if (kIsWeb) return null;
     final dir = await getApplicationSupportDirectory();
@@ -26,6 +30,10 @@ class LocalCache {
   /// Copie complète, lue et préparée hors de l'écran : infos générales + conversations prêtes à l'emploi.
   static Future<(Map<String, dynamic>, List<RoomInfo>)?> load() async {
     try {
+      if (kIsWeb) {
+        final t = await WebCopy.read(_webFull);
+        return t == null ? null : _parse(t);
+      }
       final f = await _file();
       if (f == null || !await f.exists()) return null;
       return await compute(_readAll, f.path);
@@ -35,8 +43,11 @@ class LocalCache {
     }
   }
 
-  static (Map<String, dynamic>, List<RoomInfo>) _readAll(String path) {
-    final j = Map<String, dynamic>.from(jsonDecode(File(path).readAsStringSync()));
+  static (Map<String, dynamic>, List<RoomInfo>) _readAll(String path) =>
+      _parse(File(path).readAsStringSync());
+
+  static (Map<String, dynamic>, List<RoomInfo>) _parse(String text) {
+    final j = Map<String, dynamic>.from(jsonDecode(text));
     final rooms = [for (final r in (j.remove('rooms') as List)) RoomInfo.fromJson(Map<String, dynamic>.from(r))];
     return (j, rooms);
   }
@@ -45,6 +56,10 @@ class LocalCache {
   /// (écrite entre-temps par une autre version de l'appli) : on relit alors la copie complète.
   static Future<(Map<String, dynamic>, List<RoomInfo>)?> loadHome() async {
     try {
+      if (kIsWeb) {
+        final t = await WebCopy.read(_webHome);
+        return t == null ? null : _parse(t);
+      }
       final h = await _homeFile(), f = await _file();
       if (h == null || f == null || !await h.exists() || !await f.exists()) return null;
       if ((await f.lastModified()).difference(await h.lastModified()) > const Duration(minutes: 1)) return null;
@@ -96,6 +111,11 @@ class LocalCache {
   static Future<void> save(Map<String, dynamic> data) async {
     final turn = ++_turn;
     try {
+      if (kIsWeb) {
+        final (full, home) = _encode(data);
+        if (turn == _turn) await WebCopy.write({_webFull: full, _webHome: home});
+        return;
+      }
       final f = await _file(), h = await _homeFile();
       if (f == null || h == null) return;
       // mise en texte hors de l'écran (pas de saccade avec beaucoup de conversations)
@@ -136,6 +156,14 @@ class LocalCache {
 
   static Future<void> clear() async {
     _turn++;
+    if (kIsWeb) {
+      try {
+        await WebCopy.clear();
+      } catch (e, st) {
+        Diag.error('copie_effacement', e, st);
+      }
+      return;
+    }
     for (final file in [_homeFile, _file]) {
       try {
         final f = await file();
