@@ -11,10 +11,14 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
-## 2.10.23
+## 2.10.24
 - Tes colis en haut de l'accueil : « Ton colis arrive aujourd'hui » ou « à retirer », d'après tes SMS et e-mails de livraison. Les messages douteux qui demandent de payer sont ignorés.
 - Un message en langue étrangère affiche « Traduire » en dessous (téléphone). La traduction se fait sur ton téléphone, rien n'est envoyé ailleurs.
 - E-mails de pub : bouton « Se désabonner » en haut de l'e-mail, quand l'expéditeur le permet.
+
+## 2.10.23
+- Ouverture plus rapide : tes conversations s'affichent d'abord, le reste se prépare derrière.
+- Le temps d'ouverture de l'appli est indiqué dans Réglages › Mes applis.
 
 ## 2.10.22
 - Une question lue mais restée sans réponse revient dans le bandeau de l'accueil : « Tu n'as pas répondu à Marie ». Touche pour répondre, glisse pour effacer. Délai au choix dans Réglages › Rappel de réponse.

@@ -197,7 +197,8 @@ class Parcels extends ChangeNotifier {
   }
 
   List<Parcel> current({DateTime? now}) {
-    if (!store.settings.parcelBanner) return const [];
+    // démarrage : tout l'historique arrive juste après l'accueil, on attend de savoir qui écrit vraiment
+    if (!store.settings.parcelBanner || !store.complete) return const [];
     unawaited(refreshMails());
     return parcelsToShow([..._messages(), ..._mails], now ?? DateTime.now(), store.data.parcelDone);
   }
