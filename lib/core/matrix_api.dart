@@ -123,8 +123,11 @@ class MatrixApi {
 
   // ---------- E-mail de secours (mot de passe oublié) ----------
 
-  static String clientSecret() =>
-      'cs${DateTime.now().microsecondsSinceEpoch}${Random.secure().nextInt(1 << 32)}${Random.secure().nextInt(1 << 32)}';
+  /// 128 bits de hasard, octet par octet : sur le web, `1 << 32` vaut 0 et nextInt(0) plante (écran gris).
+  static String clientSecret() {
+    final r = Random.secure();
+    return 'cs${[for (var i = 0; i < 16; i++) r.nextInt(256).toRadixString(16).padLeft(2, '0')].join()}';
+  }
 
   /// Le serveur envoie un e-mail avec un lien à ouvrir. [kind] : 'add' (relier un e-mail) ou 'reset' (mot de passe oublié).
   Future<String> requestEmailLink(String kind, String email, String secret, {int attempt = 1}) async {

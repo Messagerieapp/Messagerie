@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.28
+- Dans le navigateur : « Mot de passe oublié ? » et « E-mail de secours » s'ouvrent à nouveau (écran gris corrigé).
+
 ## 2.10.27
 - Sur PC (Windows et navigateur) : copie une partie d'un message à la souris, comme partout. Glisse sur le texte (double-clic = un mot, triple clic = tout), puis Ctrl+C ou clic droit › Copier.
 - Clic droit sur un message sans rien de surligné : le menu habituel, avec réactions, Répondre, Transférer…
