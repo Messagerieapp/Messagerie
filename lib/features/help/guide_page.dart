@@ -39,6 +39,8 @@ class GuidePage extends StatelessWidget {
         'Touche le micro pour enregistrer un vocal, puis touche à nouveau pour l\'envoyer.',
         'Message envoyé trop vite ? Touche « Annuler » au-dessus de la zone d\'écriture dans les 5 secondes : il ne part pas et son texte revient. Durée au choix dans Réglages → Annuler un envoi.',
         'Une question lue mais restée sans réponse revient en haut de l\'accueil au bout de 3 heures. Glisse pour l\'effacer. Réglages → Rappel de réponse.',
+        'Colis : l\'appli repère les livraisons dans tes SMS et e-mails et affiche « Ton colis arrive aujourd\'hui » en haut de l\'accueil. Les messages douteux (lien et paiement demandés) sont ignorés.',
+        'Message en langue étrangère (Android) : touche « Traduire » en dessous. Tout se fait sur le téléphone.',
         'Un message contient un code (banque, site…) ? Sur le téléphone, touche « Copier le code » dans la notification.',
         'Appui long sur le bouton Envoyer : « Programmer l\'envoi » (dans 1 heure, demain 8h00, ou jour et heure au choix). Le message part du serveur, même téléphone éteint. Touche-le au-dessus de la zone d\'écriture pour le modifier.',
       ],
@@ -90,6 +92,7 @@ class GuidePage extends StatelessWidget {
       'E-mails',
       [
         'Menu ⋮ → E-mails. La première fois, un assistant t\'aide à relier tes boîtes (Gmail, La Poste, Orange, Free, Yahoo, iCloud…). Outlook : transfert vers Gmail.',
+        'E-mail de pub : touche « Se désabonner » en haut de l\'e-mail, quand l\'expéditeur le permet.',
         'Sur une fiche contact, le bouton E-mail montre tous les e-mails échangés avec cette personne.',
         'Écrire ou répondre se fait dans l\'appli, avec des pièces jointes depuis Google Drive ou ton téléphone.',
         'Dans l\'appli Android et PC (pas dans le navigateur).',

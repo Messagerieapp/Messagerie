@@ -17,7 +17,7 @@ const _maxAge = Duration(days: 7);
 
 final _link = RegExp(r'(https?://|www\.)\S+', caseSensitive: false);
 final _asks = RegExp(
-    r"^(est[- ]ce que?|tu (peux|pourrais|viens|fais quoi|es dispo|as (vu|re[çc]u|pens[ée]|le temps))|t['’ ]?(es|as) (dispo|o[uù]|vu|re[çc]u)|peux[- ]tu|pourrais[- ]tu|quand est[- ]ce|c['’]est quand|[àa] quelle heure|combien|pourquoi|on fait quoi|qui (vient|peut))\b",
+    r"^(est[- ]ce que?|tu (peux|pourrais|viens|fais quoi|es dispo|as (vu|re[çc]u|pens[ée]|le temps))|t['’ ]?(es|as) (dispo|o[uù]|vu|re[çc]u)|peux[- ]tu|pourrais[- ]tu|quand est[- ]ce|c['’]est quand|[àa] quelle heure|combien|pourquoi|on fait quoi|qui (vient|peut))(?![\wàâéèêëîïôùûç])",
     caseSensitive: false);
 
 /// Ce message attend-il une réponse ?

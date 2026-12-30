@@ -3074,6 +3074,19 @@ class AppStore extends ChangeNotifier {
     await _saveContactsData();
   }
 
+  /// Efface un colis du bandeau (partout) ; un nouveau message à son sujet le fera revenir.
+  Future<void> dismissParcel(String key, int ts) async {
+    final old = DateTime.now().subtract(const Duration(days: 30)).millisecondsSinceEpoch;
+    data.parcelDone.removeWhere((_, t) => t < old);
+    data.parcelDone[key] = ts;
+    await _saveContactsData();
+  }
+
+  Future<void> undoParcel(String key) async {
+    data.parcelDone.remove(key);
+    await _saveContactsData();
+  }
+
   /// Ordre et visibilité des puces de l'accueil.
   Future<void> setChipLayout({List<String>? order, List<String>? hidden}) async {
     if (order != null) data.tagOrder = order;

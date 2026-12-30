@@ -46,6 +46,9 @@ class AppSettings {
   int undoSendSeconds;
   /// Bouton « Copier le code » sur la notification d'un message qui contient un code.
   bool copyCodes;
+  /// Colis attendus dans le bandeau de l'accueil ; « Traduire » sous les messages étrangers (Android).
+  bool parcelBanner;
+  bool translateButton;
   String mailNotify;
   List<String> importantSenders;
 
@@ -75,6 +78,8 @@ class AppSettings {
     this.replyReminderHours = 3,
     this.undoSendSeconds = 5,
     this.copyCodes = true,
+    this.parcelBanner = true,
+    this.translateButton = true,
     this.mailNotify = 'off',
     List<String>? importantSenders,
     List<Map<String, dynamic>>? homeTabs,
@@ -126,6 +131,8 @@ class AppSettings {
       replyReminderHours: (j['replyReminderHours'] as num?)?.toInt() ?? 3,
       undoSendSeconds: (j['undoSendSeconds'] as num?)?.toInt() ?? 5,
       copyCodes: (j['copyCodes'] as bool?) ?? true,
+      parcelBanner: (j['parcelBanner'] as bool?) ?? true,
+      translateButton: (j['translateButton'] as bool?) ?? true,
       mailNotify: (j['mailNotify'] as String?) ?? 'off',
       importantSenders: (j['importantSenders'] as List?)?.whereType<String>().toList(),
       homeTabs: [
@@ -157,6 +164,8 @@ class AppSettings {
         'replyReminderHours': replyReminderHours,
         'undoSendSeconds': undoSendSeconds,
         'copyCodes': copyCodes,
+        'parcelBanner': parcelBanner,
+        'translateButton': translateButton,
         'mailNotify': mailNotify,
         'importantSenders': importantSenders,
         if (homeTabs.isNotEmpty) 'homeTabs': homeTabs,
@@ -240,6 +249,8 @@ class ContactsData {
   List<String> birthdayDone;
   /// Rappels « Tu n'as pas répondu » effacés : salon -> heure de la question (ms)
   Map<String, int> replyDone;
+  /// Colis effacés du bandeau : numéro ou transporteur -> heure du message (ms)
+  Map<String, int> parcelDone;
   /// Couleur choisie pour une personne dans les groupes : identifiant -> ARGB
   Map<String, int> senderColors;
   /// Options d'une étiquette : id -> [« hideAll » (pas dans Tout), « mute » (pas de notification)]
@@ -273,6 +284,7 @@ class ContactsData {
     List<String>? hiddenChips,
     List<String>? birthdayDone,
     Map<String, int>? replyDone,
+    Map<String, int>? parcelDone,
     Map<String, String>? tags,
     List<Map<String, dynamic>>? customTags,
     Map<String, String>? links,
@@ -294,6 +306,7 @@ class ContactsData {
         hiddenChips = hiddenChips ?? [],
         birthdayDone = birthdayDone ?? [],
         replyDone = replyDone ?? {},
+        parcelDone = parcelDone ?? {},
         senderColors = senderColors ?? {},
         tagFlags = tagFlags ?? {},
         pinned = pinned ?? [],
@@ -356,6 +369,10 @@ class ContactsData {
       tagOrder: List<String>.from(j['tagOrder'] ?? const []),
       hiddenChips: List<String>.from(j['hiddenChips'] ?? const []),
       birthdayDone: List<String>.from(j['birthdayDone'] ?? const []),
+      parcelDone: {
+        for (final e in Map<String, dynamic>.from(j['parcelDone'] ?? const {}).entries)
+          if (e.value is num) e.key: (e.value as num).toInt()
+      },
       replyDone: {
         for (final e in Map<String, dynamic>.from(j['replyDone'] ?? const {}).entries)
           if (e.value is num) e.key: (e.value as num).toInt()
@@ -399,6 +416,7 @@ class ContactsData {
         'hiddenChips': hiddenChips,
         'birthdayDone': birthdayDone,
         'replyDone': replyDone,
+        'parcelDone': parcelDone,
         'senderColors': senderColors,
         'tagFlags': tagFlags,
       };

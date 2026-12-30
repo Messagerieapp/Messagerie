@@ -19,6 +19,7 @@ import '../networks/networks_page.dart';
 import 'birthday_banner.dart';
 import '../agenda/agenda.dart';
 import '../agenda/agenda_banner.dart';
+import '../parcels/parcel_banner.dart';
 import 'contact_page.dart';
 import 'device_contacts.dart';
 import '../snapchat/snap.dart';
@@ -624,6 +625,7 @@ class _HomePageState extends State<HomePage> {
         ),
       for (final c in birthdays) BirthdayBanner(contact: c, onOpen: () => _open(c.key)),
       if (showExtras) const AgendaBanners(),
+      if (showExtras) ParcelBanner(onOpen: _open),
       if (showExtras) UnansweredBanner(onOpen: _open),
       if (store.syncError != null)
         Container(

@@ -580,11 +580,27 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.3"
+  google_mlkit_language_id:
+    dependency: "direct main"
+    description:
+      name: google_mlkit_language_id
+      sha256: b326dd4c91ab64f7ee9d8dfb1ffc1090b84f55f9d1b0e8fa34f5c999a39acd20
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.3"
   google_mlkit_text_recognition:
     dependency: "direct main"
     description:
       name: google_mlkit_text_recognition
       sha256: "546e3e40181af7166d539f44416ff592a88bd12de61625ad9f2ec7166624f12b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.3"
+  google_mlkit_translation:
+    dependency: "direct main"
+    description:
+      name: google_mlkit_translation
+      sha256: fafe02e4df45ba6e35c9ad5c1b109e4a4b0b7ae65818593f92a6319cca256567
       url: "https://pub.dev"
     source: hosted
     version: "1.0.3"

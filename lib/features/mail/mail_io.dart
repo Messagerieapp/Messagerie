@@ -5,6 +5,7 @@ import 'package:enough_mail/enough_mail.dart' hide MailAccount;
 
 import 'mail_html.dart';
 import 'mail_models.dart';
+import 'unsubscribe.dart';
 
 /// Gmail en IMAP/SMTP avec un mot de passe d'application. Une connexion courte par action : simple et robuste.
 class MailService {
@@ -305,6 +306,8 @@ class MailService {
           .replaceAll(RegExp(r'\n\s*\n\s*\n+'), '\n\n');
     }
     m.body = text.trim();
+    m.unsubscribe = Unsubscribe.parse(
+        mm.decodeHeaderValue('list-unsubscribe') ?? mm.getHeaderValue('list-unsubscribe'), mm.getHeaderValue('list-unsubscribe-post'));
     final all = attachmentsOf(mm, includeLogos: true);
     final rawHtml = mm.decodeTextHtmlPart();
     if (rawHtml != null && rawHtml.trim().isNotEmpty) {

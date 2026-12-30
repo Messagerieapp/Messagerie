@@ -1107,6 +1107,44 @@ class _MailReadPageState extends State<MailReadPage> {
     }
   }
 
+  bool _leaving = false;
+
+  /// « Se désabonner » : demande directe si le site l'accepte, sinon e-mail de désabonnement, sinon sa page.
+  Future<void> _unsubscribe() async {
+    final m = widget.item;
+    final u = m.unsubscribe!;
+    final ok = await confirm(
+      context,
+      'Se désabonner ?',
+      'Tu ne recevras plus les e-mails de cette liste (${m.fromName}).',
+      ok: 'Se désabonner',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _leaving = true);
+    var done = await u.send();
+    final a = _account(m.account);
+    if (!done && u.web == null && u.mailto != null && a != null) {
+      try {
+        final q = u.mailto!.queryParameters;
+        await MailService.send(a, to: [Uri.decodeComponent(u.mailto!.path)], subject: q['subject'] ?? 'unsubscribe', body: q['body'] ?? 'unsubscribe');
+        done = true;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _leaving = false;
+      if (done) m.unsubscribe = null;
+    });
+    if (done) {
+      toast(context, 'Désabonnement demandé à ${m.fromName}');
+    } else if (u.web != null) {
+      toast(context, 'Termine sur la page de ${m.fromName}');
+      openUrl(context, u.web!);
+    } else {
+      toast(context, 'Désabonnement impossible pour l\'instant, réessaie plus tard');
+    }
+  }
+
   void _attachmentsSheet() {
     final m = widget.item;
     showModalBottomSheet<void>(
@@ -1176,6 +1214,16 @@ class _MailReadPageState extends State<MailReadPage> {
           Text(_date(m.date), style: TextStyle(fontSize: 12, color: muted)),
         ],
       ),
+      // jamais pour un spam : répondre confirmerait que l'adresse existe
+      if (m.unsubscribe != null && m.folder != 'spam')
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: _leaving ? null : _unsubscribe,
+            icon: const Icon(Icons.unsubscribe_outlined, size: 18),
+            label: Text(_leaving ? 'Désabonnement…' : 'Se désabonner'),
+          ),
+        ),
     ];
     final attachRow = m.attachments.isEmpty
         ? null

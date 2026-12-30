@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
+import 'translate.dart';
 import '../common/widgets.dart';
 import '../contacts/reach.dart';
 import '../emoji/emoji_panel.dart';
@@ -242,6 +243,8 @@ class MessageBubble extends StatelessWidget {
                   )
                 : (msg.deleted ? TextSpan(text: s) : TextSpan(children: phoneSpans(context, s))),
         ])),
+        if (Translate.available && translatable(msg) != null)
+          TranslateLine(key: ValueKey('t-${msg.eventId}-${msg.edited}'), msg: msg, color: fg),
         if (url != null) LinkPreview(url: url, fg: fg, maxWidth: maxW.toDouble() - 24, given: given),
       ]);
       // très long message : réduit au tiers de l'écran, « Tout afficher »

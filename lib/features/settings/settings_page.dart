@@ -405,6 +405,27 @@ class _SettingsPageState extends State<SettingsPage> {
                       }
                     },
                   ),
+                  SwitchListTile.adaptive(
+                    secondary: const _Icon(Icons.inventory_2_outlined, Color(0xFFA2845E)),
+                    title: const Text('Colis dans le bandeau'),
+                    subtitle: const Text('Livraisons repérées dans tes SMS et e-mails'),
+                    value: s.parcelBanner,
+                    onChanged: (v) {
+                      s.parcelBanner = v;
+                      _save();
+                    },
+                  ),
+                  if (Notifications.isAndroid)
+                    SwitchListTile.adaptive(
+                      secondary: const _Icon(Icons.translate_rounded, Color(0xFF32ADE6)),
+                      title: const Text('Proposer la traduction'),
+                      subtitle: const Text('« Traduire » sous un message en langue étrangère'),
+                      value: s.translateButton,
+                      onChanged: (v) {
+                        s.translateButton = v;
+                        _save();
+                      },
+                    ),
                   _Row(
                     leading: const _Icon(Icons.mark_chat_unread_outlined, Color(0xFF34C759)),
                     title: 'Rappel de réponse',

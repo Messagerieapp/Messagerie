@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'unsubscribe.dart';
+
 /// Un e-mail, tel qu'affiché dans la liste.
 class MailItem {
   final int uid;
@@ -25,6 +27,7 @@ class MailItem {
   String account = ''; // adresse de la boîte d'où vient l'e-mail
   String? body; // chargé à l'ouverture
   String? html; // mise en page d'origine (images intégrées comprises), chargée à l'ouverture
+  Unsubscribe? unsubscribe; // désabonnement proposé par l'expéditeur, connu à l'ouverture
   List<MailAttachment> attachments = []; // pièces jointes, chargées à l'ouverture
   MailItem({
     required this.uid,
