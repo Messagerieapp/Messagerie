@@ -4,6 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app.dart';
+import '../../core/startup.dart';
 import '../common/widgets.dart';
 import '../snapchat/snap.dart';
 import '../update/updater.dart';
@@ -54,6 +55,15 @@ class MyAppsPage extends StatelessWidget {
                     );
                   },
                 ),
+              FutureBuilder<String?>(
+                future: Startup.lastText(),
+                builder: (context, snap) => snap.data == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Text(snap.data!, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+                      ),
+              ),
               for (final (icon, title, why, url) in links)
                 Card(
                   margin: const EdgeInsets.only(bottom: 16),

@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.23
+- Ouverture plus rapide : tes conversations s'affichent d'abord, le reste se prépare derrière.
+- Le temps d'ouverture de l'appli est indiqué dans Réglages › Mes applis.
+
 ## 2.10.22
 - Une question lue mais restée sans réponse revient dans le bandeau de l'accueil : « Tu n'as pas répondu à Marie ». Touche pour répondre, glisse pour effacer. Délai au choix dans Réglages › Rappel de réponse.
 - Un message contient un code (banque, site…) : touche « Copier le code » dans la notification du téléphone, sans ouvrir l'appli.

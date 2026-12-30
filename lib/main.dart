@@ -3,6 +3,7 @@ import 'features/chat/floating_pip.dart';
 import 'features/chat/bubble.dart';
 import 'features/chat/conversation.dart';
 
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -14,6 +15,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/app.dart';
 import 'core/diag.dart';
 import 'core/presence.dart';
+import 'core/startup.dart';
 import 'features/assistant/ok_claude.dart';
 import 'features/auth/login_page.dart';
 import 'features/contacts/home_shell.dart';
@@ -26,6 +28,7 @@ import 'features/media/video_thumbs.dart';
 // et le cœur (serveur, synchronisation, contacts unifiés) dans lib/core/.
 
 Future<void> main() async {
+  Startup.begin();
   WidgetsFlutterBinding.ensureInitialized();
   // web : le clic droit ouvre le menu de l'appli (réactions…), pas celui du navigateur
   if (kIsWeb) {
@@ -34,14 +37,13 @@ Future<void> main() async {
     } catch (_) {}
   }
   Diag.installCrashHandlers();
-  await store.restore();
+  await store.restoreHome(); // juste l'accueil ; l'historique, les notifications et la synchro suivent l'affichage
   store.videoThumbnailer = VideoThumbs.ofLocalFile; // vidéo envoyée : sa vignette part avec elle
-  await Notifications.instance.init();
   await Desktop.instance.init();
-  ShareIn.init(); // « Partager avec Messagerie » depuis les autres applis
   FloatingPip.instance.init(); // Android : la mini-fenêtre reste à l'écran quand on quitte l'appli
   Presence.install(); // PC / web : « lu » automatique seulement si quelqu'un est devant
   runApp(const MessagerieApp());
+  unawaited(_afterFirstFrame());
   // une fois l'écran affiché (Android n'autorise le micro en arrière-plan que lancé depuis l'appli visible)
   Future.delayed(const Duration(seconds: 3), OkClaude.resumeIfEnabled);
   OkClaude.watchResume();
@@ -50,6 +52,26 @@ Future<void> main() async {
     const Duration(seconds: 40),
     () => Diag.upload(homeserver: store.api?.homeserver ?? '', token: store.api?.accessToken),
   );
+}
+
+/// L'accueil est à l'écran : on prépare le reste derrière. Chaque étape peut échouer sans bloquer les autres.
+Future<void> _afterFirstFrame() async {
+  try {
+    // au plus 1 s d'attente : écran éteint ou fenêtre réduite, aucune image n'est dessinée
+    await WidgetsBinding.instance.waitUntilFirstFrameRasterized.timeout(const Duration(seconds: 1));
+  } catch (_) {}
+  Startup.mark('accueil');
+  final notifications = Notifications.instance.init().catchError((Object e, StackTrace st) {
+    Diag.error('demarrage_notifications', e, st);
+  });
+  try {
+    ShareIn.init(); // « Partager avec Messagerie » depuis les autres applis
+  } catch (e, st) {
+    Diag.error('demarrage_partage', e, st);
+  }
+  await store.completeRestore(before: notifications);
+  Startup.mark('complet');
+  unawaited(Startup.save());
 }
 
 /// Réveil par push (appli fermée) : Android lance ce point d'entrée, sans écran.

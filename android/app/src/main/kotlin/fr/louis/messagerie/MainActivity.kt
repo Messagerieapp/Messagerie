@@ -431,6 +431,9 @@ open class MainActivity : FlutterActivity() {
                         }
                     }.start()
                 }
+                // mesure du démarrage : temps écoulé (ms) depuis qu'Android a lancé l'appli
+                "sinceStart" -> result.success(
+                    (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()).toInt())
                 "remind" -> {
                     Reminder.set(this, call.argument<Int>("id") ?: 0, (call.argument<Number>("at") ?: 0).toLong(),
                         call.argument<String>("title") ?: "Rappel", call.argument<String>("body") ?: "")

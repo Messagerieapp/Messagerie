@@ -176,7 +176,24 @@ class AppStore extends ChangeNotifier {
 
   // ---------- Session ----------
 
+  /// Tout le démarrage d'un coup (mini-fenêtre « bulle », tests).
   Future<void> restore() async {
+    await restoreHome();
+    await completeRestore();
+  }
+
+  /// Présent seulement entre l'affichage de l'accueil (instantané) et l'arrivée de tout l'historique local.
+  Completer<void>? _filling;
+
+  /// Faux tant que seul l'instantané de l'accueil est là.
+  bool get complete => _filling == null;
+
+  /// Attend la copie complète (historique, repères) : aucun échange avec le serveur ne part avant.
+  Future<void> get whenComplete async => _filling?.future;
+
+  /// Démarrage, 1re partie : juste de quoi afficher l'accueil. Sans instantané utilisable
+  /// (première ouverture après la mise à jour…), la copie complète est relue tout de suite.
+  Future<void> restoreHome() async {
     final p = await SharedPreferences.getInstance();
     try {
       drafts.addAll(Map<String, String>.from(jsonDecode(p.getString('drafts') ?? '{}') as Map));
@@ -185,15 +202,45 @@ class AppStore extends ChangeNotifier {
     if (token != null) {
       api = MatrixApi(p.getString('hs') ?? kDefaultHomeserver,
           accessToken: token, userId: p.getString('userId'), deviceId: p.getString('deviceId'));
-      await _loadCache();
+      if (await _loadHome()) {
+        _filling = Completer<void>();
+      } else {
+        await _loadCache();
+      }
+    }
+    restoring = false;
+    notifyListeners();
+  }
+
+  /// Démarrage, 2e partie (accueil déjà affiché) : tout l'historique local, puis la synchro.
+  /// [before] : ce qui doit être prêt avant les premiers messages (notifications). S'il traîne ou échoue,
+  /// la synchro démarre quand même au bout de [maxWait].
+  Future<void> completeRestore({Future<void>? before, Duration maxWait = const Duration(seconds: 5)}) async {
+    final a = api;
+    final filling = _filling;
+    if (filling != null) {
+      try {
+        await _completeFromCache();
+      } catch (e, st) {
+        Diag.error('demarrage_copie', e, st);
+      }
+      _filling = null;
+      filling.complete();
+      notifyListeners();
+    }
+    if (before != null) {
+      try {
+        await before.timeout(maxWait);
+      } catch (_) {}
+    }
+    // déconnecté ou reconnecté entre-temps : la nouvelle session a sa propre synchro
+    if (a != null && identical(a, api) && !_running) {
       _startSync();
       // le serveur a peut-être déménagé : l'appli suit toute seule (sinon rien ne change)
       unawaited(ServerMove.checkAndApply(api!).then((n) {
         if (n != null) notifyListeners();
       }));
     }
-    restoring = false;
-    notifyListeners();
     unawaited(_restoreHeld());
   }
 
@@ -257,12 +304,13 @@ class AppStore extends ChangeNotifier {
 
   Future<void> _loadCache() async {
     final c = await LocalCache.load();
-    if (c == null || c['user'] != myUserId) return;
+    if (c == null || c.$1['user'] != myUserId) return;
+    _useCopy(c.$1, c.$2);
+  }
+
+  void _useCopy(Map<String, dynamic> c, List<RoomInfo> list) {
     try {
-      for (final r in (c['rooms'] as List)) {
-        final room = RoomInfo.fromJson(Map<String, dynamic>.from(r));
-        rooms[room.id] = room;
-      }
+      rooms.addEntries(list.map((r) => MapEntry(r.id, r)));
       if (c['contacts'] != null) data = ContactsData.fromJson(c['contacts']);
       settings = AppSettings.fromJson(c['settings']);
       _since = c['since'];
@@ -271,6 +319,60 @@ class AppStore extends ChangeNotifier {
       rooms.clear();
       _since = null;
     }
+  }
+
+  /// Repère de synchro de l'instantané affiché (pour savoir s'il va avec la copie complète).
+  String? _homeSince;
+
+  /// Affiche l'instantané de l'accueil. [_since] reste vide : ni synchro ni enregistrement
+  /// ne peuvent partir de cet état incomplet.
+  Future<bool> _loadHome() async {
+    final h = await LocalCache.loadHome();
+    if (h == null || h.$1['user'] != myUserId || h.$2.isEmpty) return false;
+    _useCopy(h.$1, h.$2);
+    _homeSince = _since;
+    _since = null;
+    return rooms.isNotEmpty;
+  }
+
+  /// Complète l'accueil déjà affiché avec tout l'historique, sans perdre ce qui a été fait entre-temps
+  /// (message envoyé, conversation lue).
+  Future<void> _completeFromCache() async {
+    final a = api;
+    final c = await LocalCache.load();
+    if (!identical(a, api)) return; // déconnecté pendant la lecture
+    if (c == null || c.$1['user'] != myUserId) {
+      initialSyncDone = false; // copie illisible : le serveur renvoie tout
+      return;
+    }
+    final (meta, full) = c;
+    final same = meta['since'] == _homeSince;
+    final shown = Map.of(rooms);
+    if (!same) rooms.clear();
+    for (final f in full) {
+      final r = shown[f.id];
+      if (r == null) {
+        rooms[f.id] = f;
+        continue;
+      }
+      // l'historique prend la place du dernier message seul ; les envois faits depuis restent à la fin
+      final have = {for (final m in f.timeline) m.eventId};
+      f.timeline.addAll(r.timeline.where((m) => m.txnId != null && !have.contains(m.eventId)));
+      r.timeline = f.timeline;
+      r.reactions.addAll({...f.reactions, ...r.reactions});
+      r.prevBatch = f.prevBatch;
+      r.hasMoreHistory = f.hasMoreHistory;
+      // même instant : l'objet affiché est gardé (il porte ce que l'utilisateur vient de faire) ;
+      // sinon la copie complète fait foi
+      rooms[f.id] = same ? r : f;
+    }
+    if (!same) {
+      bool mine(String t) => _dirtyAccount.containsKey(t) || _writingAccount.contains(t);
+      if (meta['contacts'] != null && !mine(ContactsData.type)) data = ContactsData.fromJson(meta['contacts']);
+      if (!mine(AppSettings.type)) settings = AppSettings.fromJson(meta['settings']);
+    }
+    _since = meta['since'];
+    initialSyncDone = rooms.isNotEmpty;
   }
 
   void _scheduleSave() {
@@ -330,6 +432,7 @@ class AppStore extends ChangeNotifier {
   /// Tirer vers le bas sur l'accueil : relance tout de suite une synchronisation (sans attendre la fin
   /// de l'attente en cours) et rend la main quand elle est arrivée, au plus 10 s.
   Future<void> refresh() async {
+    await whenComplete;
     if (api == null) return;
     final before = syncCount;
     if (_syncPaused) setSyncPaused(false);
@@ -2009,6 +2112,12 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> _loadRoomHistory(RoomInfo room) async {
+    if (!complete) {
+      // appli qui vient de s'ouvrir : l'historique gardé sur l'appareil arrive, inutile de le demander au serveur
+      await whenComplete;
+      room = rooms[room.id] ?? room;
+      if (room.timeline.length >= 25 || room.loadingHistory || api == null) return;
+    }
     room.loadingHistory = true;
     try {
       final res = await api!.messages(room.id, from: room.prevBatch);

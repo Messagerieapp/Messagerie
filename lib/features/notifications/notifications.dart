@@ -446,6 +446,8 @@ class Notifications with WidgetsBindingObserver {
     for (var i = 0; i < 60 && (store.rooms[roomId] == null || appNavigatorKey.currentState == null); i++) {
       await Future.delayed(const Duration(milliseconds: 250));
     }
+    // appli lancée par la notification : la conversation s'ouvre avec tous ses messages
+    await store.whenComplete;
     final room = store.rooms[roomId];
     final nav = appNavigatorKey.currentState;
     if (room == null || nav == null) return;
