@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../core/app.dart';
+
 /// PC Windows : fermer la fenêtre la range dans la zone de notification (près de l'horloge, comme WhatsApp),
 /// pour continuer à recevoir les messages. Elle quitte la barre des tâches.
 /// Clic sur l'icône : rouvrir. Clic droit : « Ouvrir Messagerie » / « Quitter ».
@@ -92,6 +94,10 @@ class Desktop with WindowListener, TrayListener {
   /// « Quitter » (icône près de l'horloge ou Réglages) : plus de notifications jusqu'à la prochaine ouverture.
   Future<void> quit() async {
     _quitting = true;
+    try {
+      // message encore annulable : il part avant de fermer
+      await store.flushAllHeld().timeout(const Duration(seconds: 4), onTimeout: () {});
+    } catch (_) {}
     try {
       if (_tray) await trayManager.destroy();
     } catch (_) {}

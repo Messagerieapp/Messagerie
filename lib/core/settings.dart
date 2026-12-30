@@ -40,6 +40,12 @@ class AppSettings {
   bool notifyReactions;
   /// Rendez-vous du jour de l'agenda (Google Agenda du téléphone) dans le bandeau de l'accueil.
   bool agendaBanner;
+  /// « Tu n'as pas répondu à Marie » dans le bandeau : au bout de combien d'heures (0 = jamais).
+  int replyReminderHours;
+  /// « Annuler » après l'envoi d'un message : pendant combien de secondes (0 = envoi immédiat).
+  int undoSendSeconds;
+  /// Bouton « Copier le code » sur la notification d'un message qui contient un code.
+  bool copyCodes;
   String mailNotify;
   List<String> importantSenders;
 
@@ -66,6 +72,9 @@ class AppSettings {
     this.mediaFolder = 'downloads',
     this.notifyReactions = true,
     this.agendaBanner = true,
+    this.replyReminderHours = 3,
+    this.undoSendSeconds = 5,
+    this.copyCodes = true,
     this.mailNotify = 'off',
     List<String>? importantSenders,
     List<Map<String, dynamic>>? homeTabs,
@@ -114,6 +123,9 @@ class AppSettings {
       mediaFolder: (j['mediaFolder'] as String?) ?? 'downloads',
       notifyReactions: (j['notifyReactions'] as bool?) ?? true,
       agendaBanner: (j['agendaBanner'] as bool?) ?? true,
+      replyReminderHours: (j['replyReminderHours'] as num?)?.toInt() ?? 3,
+      undoSendSeconds: (j['undoSendSeconds'] as num?)?.toInt() ?? 5,
+      copyCodes: (j['copyCodes'] as bool?) ?? true,
       mailNotify: (j['mailNotify'] as String?) ?? 'off',
       importantSenders: (j['importantSenders'] as List?)?.whereType<String>().toList(),
       homeTabs: [
@@ -142,6 +154,9 @@ class AppSettings {
         'mediaFolder': mediaFolder,
         'notifyReactions': notifyReactions,
         'agendaBanner': agendaBanner,
+        'replyReminderHours': replyReminderHours,
+        'undoSendSeconds': undoSendSeconds,
+        'copyCodes': copyCodes,
         'mailNotify': mailNotify,
         'importantSenders': importantSenders,
         if (homeTabs.isNotEmpty) 'homeTabs': homeTabs,
@@ -223,6 +238,8 @@ class ContactsData {
   List<String> hiddenChips;
   /// Rappels d'anniversaire effacés d'un glisser : « clé|AAAA-MM-JJ » (revient l'année suivante)
   List<String> birthdayDone;
+  /// Rappels « Tu n'as pas répondu » effacés : salon -> heure de la question (ms)
+  Map<String, int> replyDone;
   /// Couleur choisie pour une personne dans les groupes : identifiant -> ARGB
   Map<String, int> senderColors;
   /// Options d'une étiquette : id -> [« hideAll » (pas dans Tout), « mute » (pas de notification)]
@@ -255,6 +272,7 @@ class ContactsData {
     List<String>? tagOrder,
     List<String>? hiddenChips,
     List<String>? birthdayDone,
+    Map<String, int>? replyDone,
     Map<String, String>? tags,
     List<Map<String, dynamic>>? customTags,
     Map<String, String>? links,
@@ -275,6 +293,7 @@ class ContactsData {
         tagOrder = tagOrder ?? [],
         hiddenChips = hiddenChips ?? [],
         birthdayDone = birthdayDone ?? [],
+        replyDone = replyDone ?? {},
         senderColors = senderColors ?? {},
         tagFlags = tagFlags ?? {},
         pinned = pinned ?? [],
@@ -337,6 +356,10 @@ class ContactsData {
       tagOrder: List<String>.from(j['tagOrder'] ?? const []),
       hiddenChips: List<String>.from(j['hiddenChips'] ?? const []),
       birthdayDone: List<String>.from(j['birthdayDone'] ?? const []),
+      replyDone: {
+        for (final e in Map<String, dynamic>.from(j['replyDone'] ?? const {}).entries)
+          if (e.value is num) e.key: (e.value as num).toInt()
+      },
       tagFlags: {
         for (final e in Map<String, dynamic>.from(j['tagFlags'] ?? const {}).entries)
           if (e.value is List) e.key: List<String>.from(e.value as List)
@@ -375,6 +398,7 @@ class ContactsData {
         'tagOrder': tagOrder,
         'hiddenChips': hiddenChips,
         'birthdayDone': birthdayDone,
+        'replyDone': replyDone,
         'senderColors': senderColors,
         'tagFlags': tagFlags,
       };

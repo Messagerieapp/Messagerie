@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:cross_file/cross_file.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -193,6 +194,7 @@ class AppStore extends ChangeNotifier {
     }
     restoring = false;
     notifyListeners();
+    unawaited(_restoreHeld());
   }
 
   Future<void> login(String homeserver, String user, String password) async {
@@ -221,10 +223,14 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await flushAllHeld().timeout(const Duration(seconds: 5), onTimeout: () {});
     _running = false;
     _generation++;
     await api?.logout();
     final p = await SharedPreferences.getInstance();
+    for (final k in p.getKeys().where((k) => k.startsWith(_heldPrefix)).toList()) {
+      await p.remove(k);
+    }
     await p.remove('token');
     // rien du compte ne reste sur le téléphone : brouillons, widget, envois en attente
     for (final k in const ['drafts', 'widgetData', 'outboxNext', 'outboxFailed', 'bgSince', 'transcripts', 'cloudCache', 'sharedListsCache', 'listSeen']) {
@@ -1741,7 +1747,7 @@ class AppStore extends ChangeNotifier {
     }.toList()
       ..sort();
     final names = notifNamesJson();
-    final notif = '${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}|${names.hashCode}';
+    final notif = '${settings.copyCodes}|${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}|${names.hashCode}';
     final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule|$notif|$muted|${favRooms.join(',')}';
     if (stamp == _mutedStamp) return;
     _mutedStamp = stamp;
@@ -1753,6 +1759,7 @@ class AppStore extends ChangeNotifier {
     await p.setStringList('favRooms', favRooms);
     // lus par l'arrière-plan (appli fermée) : réactions, e-mails
     await p.setBool('notifyReactions', settings.notifyReactions);
+    await p.setBool('copyCodes', settings.copyCodes);
     await p.setString('mailNotify', settings.mailNotify);
     await p.setStringList('importantSenders', settings.importantSenders);
     await p.setString('notifNames', names);
@@ -2038,7 +2045,10 @@ class AppStore extends ChangeNotifier {
     return m;
   }
 
-  Future<void> _sendWithEcho(RoomInfo room, Msg local, Future<Map<String, dynamic>> Function() content) async {
+  Future<void> _sendWithEcho(RoomInfo room, Msg local, Future<Map<String, dynamic>> Function() content,
+      {bool held = false}) async {
+    // un message encore annulable dans cette conversation part d'abord : l'ordre est gardé
+    if (!held && (_held.any((h) => h.room.id == room.id) || _heldFlight.containsKey(room.id))) await flushHeld(room.id);
     try {
       final c = await content();
       // photo : elle s'affiche tout de suite en grand, sans attendre le retour du serveur
@@ -2078,6 +2088,136 @@ class AppStore extends ChangeNotifier {
   Future<void> sendText(RoomInfo room, String text, {String? replyTo, Map<String, String>? mentions, String? txnId}) async {
     final txn = txnId ?? MatrixApi.txnId();
     final local = _localEcho(room, text, 'm.text', txn, replyTo: replyTo);
+    await _sendWithEcho(room, local, () async => _textContent(text, replyTo, mentions));
+  }
+
+  // ---------- Annuler un envoi ----------
+
+  static const _heldPrefix = 'retenu.';
+  final List<HeldMsg> _held = [];
+  final Map<String, Future<void>> _heldFlight = {}; // salon -> envoi en cours d'un message retenu
+  AppLifecycleListener? _heldLife;
+
+  /// Messages de cette conversation encore annulables (le plus ancien d'abord).
+  List<HeldMsg> heldFor(Contact c) => [for (final h in _held) if (c.rooms.any((r) => r.id == h.room.id)) h];
+
+  /// Envoi depuis la zone d'écriture : le message s'affiche tout de suite et part après quelques secondes
+  /// (réglable), le temps de toucher « Annuler ». Il part sans attendre si on quitte l'appli ou si un autre
+  /// message suit. Une copie est gardée sur l'appareil : appli tuée pendant l'attente = envoyé au retour,
+  /// avec le même identifiant d'envoi (le serveur ne le compte jamais deux fois).
+  Future<void> sendTextUndoable(RoomInfo room, String text, {String? replyTo, Map<String, String>? mentions}) async {
+    final secs = settings.undoSendSeconds;
+    if (secs <= 0) return sendText(room, text, replyTo: replyTo, mentions: mentions);
+    unawaited(flushHeld(room.id));
+    final txn = MatrixApi.txnId();
+    final wait = Duration(seconds: secs);
+    final h = HeldMsg(
+        room: room,
+        msg: _localEcho(room, text, 'm.text', txn, replyTo: replyTo),
+        mentions: mentions ?? const {},
+        due: DateTime.now().add(wait));
+    _held.add(h);
+    h.timer = Timer(wait, () => unawaited(_sendHeld(h)));
+    try {
+      _heldLife ??= AppLifecycleListener(onHide: () => unawaited(flushAllHeld()));
+    } catch (_) {} // pas d'interface (tests) : le minuteur suffit
+    notifyListeners();
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!_held.contains(h)) return; // déjà parti ou annulé
+      await p.setString(
+          '$_heldPrefix$txn',
+          jsonEncode({
+            'user': myUserId,
+            'room': room.id,
+            'text': text,
+            'reply': replyTo,
+            'mentions': h.mentions,
+            'due': h.due.millisecondsSinceEpoch,
+          }));
+      if (!_held.contains(h) && !_heldFlight.containsKey(room.id)) await p.remove('$_heldPrefix$txn');
+    } catch (_) {}
+  }
+
+  /// « Annuler » : le message disparaît sans être parti. Faux si c'est trop tard.
+  bool cancelHeld(HeldMsg h) {
+    if (!_held.remove(h)) return false;
+    h.timer?.cancel();
+    h.room.timeline.remove(h.msg);
+    unawaited(_forgetHeld(h.msg.txnId!));
+    notifyListeners();
+    return true;
+  }
+
+  /// Fait partir tout de suite les messages encore annulables d'une conversation.
+  Future<void> flushHeld(String roomId) async {
+    for (final h in _held.where((h) => h.room.id == roomId).toList()) {
+      unawaited(_sendHeld(h));
+    }
+    await _heldFlight[roomId];
+  }
+
+  Future<void> flushAllHeld() async {
+    await Future.wait([for (final id in {for (final h in _held) h.room.id, ..._heldFlight.keys}) flushHeld(id)]);
+  }
+
+  Future<void> _sendHeld(HeldMsg h) {
+    if (!_held.remove(h)) return Future.value();
+    h.timer?.cancel();
+    notifyListeners();
+    final before = _heldFlight[h.room.id];
+    late final Future<void> f;
+    f = () async {
+      await before;
+      await _sendWithEcho(h.room, h.msg, () async => _textContent(h.msg.body, h.msg.replyTo, h.mentions), held: true);
+      await _forgetHeld(h.msg.txnId!);
+    }()
+        .whenComplete(() {
+      if (identical(_heldFlight[h.room.id], f)) _heldFlight.remove(h.room.id);
+    });
+    return _heldFlight[h.room.id] = f;
+  }
+
+  Future<void> _forgetHeld(String txn) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('$_heldPrefix$txn');
+    } catch (_) {}
+  }
+
+  /// Au démarrage : un message retenu quand l'appli a été tuée part maintenant.
+  Future<void> _restoreHeld() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      for (final k in p.getKeys().where((k) => k.startsWith(_heldPrefix)).toList()..sort()) {
+        final j = Map<String, dynamic>.from(jsonDecode(p.getString(k) ?? '{}') as Map);
+        final text = j['text'], roomId = j['room'];
+        if (j['user'] != myUserId || text is! String || roomId is! String) {
+          await p.remove(k);
+          continue;
+        }
+        // une autre fenêtre (bulle) l'a peut-être encore en main : on attend son heure, puis on revérifie
+        final left = ((j['due'] as num?)?.toInt() ?? 0) + 2000 - DateTime.now().millisecondsSinceEpoch;
+        if (left > 0) await Future.delayed(Duration(milliseconds: left.clamp(0, 60000)));
+        await p.reload();
+        if (!p.containsKey(k) || api == null) continue;
+        final txn = k.substring(_heldPrefix.length);
+        final reply = j['reply'] as String?;
+        final mentions = Map<String, String>.from(j['mentions'] as Map? ?? const {});
+        final room = rooms[roomId];
+        if (room != null) {
+          await sendText(room, text, replyTo: reply, mentions: mentions, txnId: txn);
+        } else {
+          await api!.sendEvent(roomId, 'm.room.message', _textContent(text, reply, mentions), txnId: txn);
+        }
+        await p.remove(k);
+      }
+    } catch (e, st) {
+      Diag.error('message_retenu', e, st); // la copie reste : nouvel essai au prochain démarrage
+    }
+  }
+
+  Map<String, dynamic> _textContent(String text, String? replyTo, Map<String, String>? mentions) {
     final used = {
       for (final e in (mentions ?? const <String, String>{}).entries)
         if (text.contains(e.key)) e.key: e.value
@@ -2101,7 +2241,7 @@ class AppStore extends ChangeNotifier {
       content['formatted_body'] = html.toString().replaceAll('\n', '<br>');
       content['m.mentions'] = {'user_ids': used.values.toSet().toList()};
     }
-    await _sendWithEcho(room, local, () async => _withReply(content, replyTo));
+    return _withReply(content, replyTo);
   }
 
   Future<void> sendImage(RoomInfo room, Uint8List bytes, String mime, String filename,
@@ -2920,6 +3060,20 @@ class AppStore extends ChangeNotifier {
     await _saveContactsData();
   }
 
+  /// Efface le rappel « Tu n'as pas répondu » d'une question (partout) ; une nouvelle question le fera revenir.
+  Future<void> dismissReply(String roomId, int ts) async {
+    final old = DateTime.now().subtract(const Duration(days: 14)).millisecondsSinceEpoch;
+    data.replyDone.removeWhere((_, t) => t < old); // trop vieux pour être proposé : la liste reste petite
+    data.replyDone[roomId] = ts;
+    await _saveContactsData();
+  }
+
+  /// Bouton « Annuler » après avoir effacé un rappel.
+  Future<void> undoReply(String roomId) async {
+    data.replyDone.remove(roomId);
+    await _saveContactsData();
+  }
+
   /// Ordre et visibilité des puces de l'accueil.
   Future<void> setChipLayout({List<String>? order, List<String>? hidden}) async {
     if (order != null) data.tagOrder = order;
@@ -3480,4 +3634,14 @@ class AppStore extends ChangeNotifier {
       _sendingDue = false;
     }
   }
+}
+
+/// Message affiché mais pas encore parti : « Annuler » est possible jusqu'à [due].
+class HeldMsg {
+  final RoomInfo room;
+  final Msg msg;
+  final Map<String, String> mentions;
+  final DateTime due;
+  Timer? timer;
+  HeldMsg({required this.room, required this.msg, required this.mentions, required this.due});
 }

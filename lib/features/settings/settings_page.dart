@@ -37,6 +37,8 @@ import '../contacts/tags.dart';
 import '../common/scroll_memory.dart';
 import 'settings_search.dart';
 import '../chat/quick_replies.dart';
+import '../chat/undo_send.dart';
+import '../contacts/unanswered.dart';
 
 /// Réglages, groupés comme sur iPhone. Ils sont enregistrés sur ton serveur :
 /// identiques sur le téléphone et le PC.
@@ -403,6 +405,29 @@ class _SettingsPageState extends State<SettingsPage> {
                       }
                     },
                   ),
+                  _Row(
+                    leading: const _Icon(Icons.mark_chat_unread_outlined, Color(0xFF34C759)),
+                    title: 'Rappel de réponse',
+                    value: replyReminderChoices['${s.replyReminderHours}'] ?? 'Après ${s.replyReminderHours} h',
+                    onTap: () async {
+                      final v = await _choose(
+                          context, 'Me rappeler une question sans réponse', '${s.replyReminderHours}', replyReminderChoices);
+                      if (v == null) return;
+                      s.replyReminderHours = int.parse(v);
+                      _save();
+                    },
+                  ),
+                  _Row(
+                    leading: const _Icon(Icons.undo_rounded, Color(0xFF5E5CE6)),
+                    title: 'Annuler un envoi',
+                    value: undoSendChoices['${s.undoSendSeconds}'] ?? '${s.undoSendSeconds} secondes',
+                    onTap: () async {
+                      final v = await _choose(context, 'Pouvoir annuler pendant', '${s.undoSendSeconds}', undoSendChoices);
+                      if (v == null) return;
+                      s.undoSendSeconds = int.parse(v);
+                      _save();
+                    },
+                  ),
                   SwitchListTile.adaptive(
                     secondary: const _Icon(Icons.merge_type, Color(0xFFAF52DE)),
                     title: const Text('Proposer des regroupements'),
@@ -574,6 +599,16 @@ class _SettingsPageState extends State<SettingsPage> {
                       value: s.notifyReactions,
                       onChanged: (v) {
                         s.notifyReactions = v;
+                        _save();
+                      },
+                    ),
+                    SwitchListTile.adaptive(
+                      secondary: const _Icon(Icons.password_rounded, Color(0xFF34C759)),
+                      title: const Text('Copier le code'),
+                      subtitle: const Text('Un bouton quand un message contient un code'),
+                      value: s.copyCodes,
+                      onChanged: (v) {
+                        s.copyCodes = v;
                         _save();
                       },
                     ),

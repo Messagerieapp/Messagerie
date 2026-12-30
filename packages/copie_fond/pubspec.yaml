@@ -1,0 +1,19 @@
+name: copie_fond
+description: Copie un texte dans le presse-papiers Android, même appli fermée (action d'une notification).
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.5.0
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: fr.louis.copiefond
+        pluginClass: CopieFondPlugin

@@ -20,6 +20,7 @@ import '../snapchat/snap.dart';
 import 'quick_replies.dart';
 import 'schedule.dart';
 import 'smart_replies.dart';
+import 'undo_send.dart';
 
 enum _Panel { none, emoji, gif }
 
@@ -30,6 +31,8 @@ class Composer extends StatefulWidget {
   final ValueChanged<RoomInfo> onSendRoomChanged;
   final Msg? replyTo;
   final VoidCallback onCancelReply;
+  /// Envoi annulé : le message auquel on répondait revient.
+  final ValueChanged<Msg>? onRestoreReply;
   final String Function(RoomInfo) roomLabel;
 
   const Composer({
@@ -39,6 +42,7 @@ class Composer extends StatefulWidget {
     required this.onSendRoomChanged,
     required this.replyTo,
     required this.onCancelReply,
+    this.onRestoreReply,
     required this.roomLabel,
   });
 
@@ -204,7 +208,21 @@ class ComposerState extends State<Composer> {
     }
     final mentions = Map<String, String>.from(_mentions);
     _mentions.clear();
-    await store.sendText(room, t, replyTo: reply, mentions: mentions);
+    await store.sendTextUndoable(room, t, replyTo: reply, mentions: mentions);
+  }
+
+  /// « Annuler » : le message n'est pas parti, son texte revient ici pour le corriger.
+  void _undoSend(HeldMsg h) {
+    if (!store.cancelHeld(h)) return toast(context, 'Trop tard, le message est parti');
+    if (_editing != null) _endEdit();
+    final now = _text.text;
+    _mentions.addAll(h.mentions);
+    _text.text = now.trim().isEmpty ? h.msg.body : '${h.msg.body}\n$now';
+    _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    if (h.room.id != widget.sendRoom.id) widget.onSendRoomChanged(h.room);
+    final reply = h.msg.replyTo == null ? null : h.room.findMsg(h.msg.replyTo!);
+    if (reply != null) widget.onRestoreReply?.call(reply);
+    focus.requestFocus();
   }
 
   // ---------- Mentions (groupes) ----------
@@ -334,6 +352,8 @@ class ComposerState extends State<Composer> {
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final o in store.outboxFor(widget.contact)) _OutboxRow(item: o, color: color),
+          for (final h in store.heldFor(widget.contact))
+            UndoSendBar(key: ValueKey(h.msg.eventId), held: h, color: color, onUndo: () => _undoSend(h)),
           if (_editing != null)
             Container(
               margin: const EdgeInsets.only(bottom: 6),

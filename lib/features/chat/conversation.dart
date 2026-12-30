@@ -868,6 +868,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                             onSendRoomChanged: (r) => setState(() => _sendRoomId = r.id),
                             replyTo: _replyTo,
                             onCancelReply: () => setState(() => _replyTo = null),
+                            onRestoreReply: _reply,
                             roomLabel: (r) => _roomLabel(c, r),
                           ),
                         ],

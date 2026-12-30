@@ -30,6 +30,7 @@ import '../settings/settings_search.dart';
 import 'merge.dart';
 import 'tags.dart';
 import 'pub.dart';
+import 'unanswered.dart';
 import '../chat/schedule.dart';
 import 'mute.dart';
 import 'trash_page.dart';
@@ -623,6 +624,7 @@ class _HomePageState extends State<HomePage> {
         ),
       for (final c in birthdays) BirthdayBanner(contact: c, onOpen: () => _open(c.key)),
       if (showExtras) const AgendaBanners(),
+      if (showExtras) UnansweredBanner(onOpen: _open),
       if (store.syncError != null)
         Container(
           width: double.infinity,

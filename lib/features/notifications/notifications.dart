@@ -20,6 +20,8 @@ import '../cloud/lists_page.dart' show ListPage;
 import '../desktop/desktop.dart';
 import '../mail/mail_notify.dart';
 import '../mail/mail_page.dart';
+import 'package:copie_fond/copie_fond.dart';
+import 'codes.dart';
 import 'dnd.dart';
 import 'web_notify.dart';
 import 'watch.dart';
@@ -398,7 +400,7 @@ class Notifications with WidgetsBindingObserver {
     }
     final roomId = p['room'] as String?;
     if (roomId == null) return;
-    if (r.actionId == 'reply' || r.actionId == 'read') {
+    if (r.actionId == 'reply' || r.actionId == 'read' || r.actionId == 'code') {
       await handleNotificationAction(r);
       return;
     }
@@ -655,16 +657,22 @@ Future<void> showMessageNotification(FlutterLocalNotificationsPlugin plugin,
   }
   if (canReply && roomId != null) choices = await WatchSupport.quickReplies();
   final face = lines.isEmpty || groupName != null ? null : _avatarCache[lines.last.key];
-  await _show(plugin, id, title, body, roomId, eventId, canReply, style, choices, face);
+  String? code;
+  try {
+    // réglage lu dans les préférences : ce code tourne aussi appli fermée
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool('copyCodes') ?? true) code = codeIn(lines.isEmpty ? body : lines.last.text);
+  } catch (_) {}
+  await _show(plugin, id, title, body, roomId, eventId, canReply, style, choices, face, code);
 }
 
 Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title, String body, String? roomId,
-    String? eventId, bool canReply, StyleInformation style, List<String> choices, [Uint8List? face]) async {
+    String? eventId, bool canReply, StyleInformation style, List<String> choices, [Uint8List? face, String? code]) async {
   await plugin.show(
     id: id,
     title: title,
     body: body,
-    payload: roomId == null ? null : jsonEncode({'room': roomId, 'event': eventId, 'id': id}),
+    payload: roomId == null ? null : jsonEncode({'room': roomId, 'event': eventId, 'id': id, 'code': ?code}),
     notificationDetails: NotificationDetails(
       android: AndroidNotificationDetails(
         messagesChannelId,
@@ -679,6 +687,9 @@ Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title,
         actions: roomId == null
             ? null
             : [
+                if (code != null)
+                  // la notification reste tant que le code n'est pas vraiment copié
+                  const AndroidNotificationAction('code', 'Copier le code', cancelNotification: false),
                 if (canReply)
                   AndroidNotificationAction(
                     'reply',
@@ -724,6 +735,11 @@ Future<void> handleNotificationAction(NotificationResponse r) async {
   final room = Uri.encodeComponent(roomId);
   final plugin = FlutterLocalNotificationsPlugin();
   try {
+    if (r.actionId == 'code') {
+      final code = p['code'];
+      if (code is! String) return;
+      await copyInBackground(code);
+    }
     if (r.actionId == 'reply') {
       final text = (r.input ?? '').trim();
       if (text.isEmpty) return;
@@ -762,7 +778,7 @@ Future<void> handleNotificationAction(NotificationResponse r) async {
     final nid = (p['id'] as num?)?.toInt() ?? roomId.hashCode;
     forgetNotifHistory(nid);
     await plugin.cancel(id: nid);
-    Diag.count(r.actionId == 'reply' ? 'reponse_depuis_notif' : 'lu_depuis_notif');
+    Diag.count(switch (r.actionId) { 'reply' => 'reponse_depuis_notif', 'code' => 'code_copie', _ => 'lu_depuis_notif' });
     try {
       final still = await plugin
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
