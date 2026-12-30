@@ -101,7 +101,7 @@ class MessageBubble extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
-            child: SelectableMessageText(color: fg, TextSpan(style: TextStyle(color: fg, fontSize: 15.5, height: 1.3), children: [
+            child: SelectableMessageText(onMenu: onLongPress, color: fg, TextSpan(style: TextStyle(color: fg, fontSize: 15.5, height: 1.3), children: [
               for (final (s, isLink) in splitLinks(text))
                 isLink
                     ? TextSpan(
@@ -156,7 +156,7 @@ class MessageBubble extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                   decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
-                  child: SelectableMessageText(color: fg, TextSpan(text: cap, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3))),
+                  child: SelectableMessageText(onMenu: onLongPress, color: fg, TextSpan(text: cap, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3))),
                 ),
               ),
             ]);
@@ -198,7 +198,7 @@ class MessageBubble extends StatelessWidget {
         content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           content,
           const SizedBox(height: 6),
-          SelectableMessageText(color: fg, TextSpan(text: msg.caption!, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3))),
+          SelectableMessageText(onMenu: onLongPress, color: fg, TextSpan(text: msg.caption!, style: TextStyle(color: fg, fontSize: 15.5, height: 1.3))),
         ]);
       }
     } else if (msg.msgtype == 'm.location' && msg.preview?['geo'] != null && !msg.deleted) {
@@ -236,7 +236,7 @@ class MessageBubble extends StatelessWidget {
       );
       final url = link;
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        SelectableMessageText(enabled: !msg.deleted && !_emojiOnly(msg.body), color: fg, TextSpan(style: style, children: [
+        SelectableMessageText(onMenu: onLongPress, enabled: !msg.deleted && !_emojiOnly(msg.body), color: fg, TextSpan(style: style, children: [
           for (final (s, link) in parts)
             link
                 ? TextSpan(
@@ -316,10 +316,9 @@ class MessageBubble extends StatelessWidget {
             child: _HoverReact(
               mine: mine,
               onTap: msg.deleted || msg.pending ? null : onLongPress,
-              child: GestureDetector(
+              child: BubbleGestures(
                 onLongPress: onLongPress,
                 onDoubleTap: onDoubleTap,
-                onSecondaryTap: onLongPress, // clic droit sur PC
                 child: bubble,
               ),
             ),
@@ -651,20 +650,25 @@ class _SwipeToReplyState extends State<SwipeToReply> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     if (widget.onReply == null) return widget.child;
     final progress = (_dx.abs() / _trigger).clamp(0.0, 1.0);
-    return GestureDetector(
+    return RawGestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: (_) => _back.stop(),
-      onHorizontalDragUpdate: (d) {
-        setState(() => _dx = (_dx + d.delta.dx).clamp(-_max, _max));
-        final armed = _dx.abs() >= _trigger;
-        if (armed && !_armed) HapticFeedback.selectionClick();
-        _armed = armed;
-      },
-      onHorizontalDragEnd: (_) {
-        if (_armed) widget.onReply!();
-        _armed = false;
-        _from = _dx;
-        _back.forward(from: 0);
+      gestures: {
+        BubbleSwipe: GestureRecognizerFactoryWithHandlers<BubbleSwipe>(BubbleSwipe.new, (r) {
+          r
+            ..onStart = ((_) => _back.stop())
+            ..onUpdate = (d) {
+              setState(() => _dx = (_dx + d.delta.dx).clamp(-_max, _max));
+              final armed = _dx.abs() >= _trigger;
+              if (armed && !_armed) HapticFeedback.selectionClick();
+              _armed = armed;
+            }
+            ..onEnd = (_) {
+              if (_armed) widget.onReply!();
+              _armed = false;
+              _from = _dx;
+              _back.forward(from: 0);
+            };
+        }),
       },
       child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
         if (_dx != 0)

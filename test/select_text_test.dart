@@ -1,5 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,7 @@ void main() {
           }),
           const SizedBox(height: 100),
           const Text('ailleurs'),
+          const TextField(key: Key('saisie')),
         ]),
       ),
     ));
@@ -56,13 +58,20 @@ void main() {
 
   /// Milieu d'un mot, à l'écran.
   Offset wordAt(WidgetTester t, String word) {
+    final e = find.descendant(of: find.byType(MessageBubble), matching: find.byType(EditableText));
+    if (e.evaluate().isNotEmpty) {
+      final r = t.state<EditableTextState>(e.first).renderEditable;
+      final i = r.plainText.indexOf(word);
+      final b = r.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + word.length)).first;
+      return r.localToGlobal(b.toRect().center);
+    }
     final p = t.renderObject<RenderParagraph>(paragraph());
     final i = p.text.toPlainText().indexOf(word);
     return p.localToGlobal(p.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + word.length)).first.toRect().center);
   }
 
   String? selected(WidgetTester t) {
-    final e = find.byType(EditableText);
+    final e = find.descendant(of: find.byType(MessageBubble), matching: find.byType(EditableText));
     if (e.evaluate().isEmpty) return null;
     final v = t.state<EditableTextState>(e).textEditingValue;
     return v.selection.textInside(v.text);
@@ -85,7 +94,7 @@ void main() {
     // sur PC, l'habitude est que le texte copié reste surligné jusqu'au clic suivant
     if (defaultTargetPlatform == TargetPlatform.windows) await t.tap(find.text('ailleurs'));
     await t.pumpAndSettle();
-    expect(selected(t), isNull);
+    expect(selected(t) ?? '', '');
   }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.windows}));
 
   testWidgets('glisser sans lever le doigt étire la sélection', (t) async {
@@ -136,5 +145,91 @@ void main() {
     await t.longPress(find.textContaining('😂', findRichText: true).first);
     await t.pumpAndSettle();
     expect(menu, 1);
+  });
+
+  group('PC, à la souris', () {
+    const pc = TargetPlatformVariant({TargetPlatform.windows});
+    const mouse = PointerDeviceKind.mouse;
+
+    Future<void> ctrlC(WidgetTester t) async {
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await t.pumpAndSettle();
+    }
+
+    Future<void> drag(WidgetTester t, String from, String to, {Duration hold = Duration.zero}) async {
+      final a = wordAt(t, from), b = wordAt(t, to);
+      final g = await t.startGesture(a, kind: mouse);
+      await t.pump(hold);
+      for (var i = 1; i <= 10; i++) {
+        await g.moveTo(Offset.lerp(a, b, i / 10)!);
+        await t.pump(const Duration(milliseconds: 10));
+      }
+      await g.up();
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('glisser sur le texte sélectionne, Ctrl+C copie, sans répondre ni ouvrir le menu', (t) async {
+      for (final hold in [Duration.zero, const Duration(milliseconds: 900)]) {
+        copied = null;
+        await show(t);
+        await drag(t, 'cherchais', 'pour', hold: hold);
+        expect(selected(t), contains('quelqu\'un'));
+        refresh(() {}); // un message arrive : la sélection reste
+        await t.pumpAndSettle();
+        final part = selected(t);
+        await ctrlC(t);
+        expect(copied, part);
+        expect(copied!.length, lessThan(body.length));
+        expect((menu, reply, heart), (0, 0, 0));
+        await t.tap(find.text('ailleurs'), kind: mouse);
+        await t.pumpAndSettle();
+        expect(selected(t), '');
+      }
+    }, variant: pc);
+
+    testWidgets('double-clic = le mot ; clic droit dessus = Copier ; clic droit sans sélection = menu', (t) async {
+      await show(t, mine: true);
+      await t.tapAt(wordAt(t, 'je'), kind: mouse, buttons: kSecondaryButton);
+      await t.pumpAndSettle();
+      expect(menu, 1);
+      expect(find.text('Copy'), findsNothing);
+      await t.tapAt(wordAt(t, 'cherchais'), kind: mouse);
+      await t.pump(const Duration(milliseconds: 80));
+      await t.tapAt(wordAt(t, 'cherchais'), kind: mouse);
+      await t.pumpAndSettle();
+      expect(selected(t), 'cherchais');
+      expect(heart, 0);
+      await t.tapAt(wordAt(t, 'cherchais'), kind: mouse, buttons: kSecondaryButton);
+      await t.pumpAndSettle();
+      expect(menu, 1);
+      await t.tap(find.text('Copy'), kind: mouse);
+      await t.pumpAndSettle();
+      expect(copied, 'cherchais');
+    }, variant: pc);
+
+    testWidgets('simple clic : la zone de saisie garde le clavier ; fond de la bulle : gestes d\'avant', (t) async {
+      await show(t);
+      await t.tap(find.byKey(const Key('saisie')), kind: mouse);
+      await t.pumpAndSettle();
+      final field = FocusManager.instance.primaryFocus;
+      await t.tapAt(wordAt(t, 'cherchais'), kind: mouse);
+      await t.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, field);
+      final hour = t.getRect(find.textContaining(':').last);
+      final bg = hour.centerRight + const Offset(40, 0);
+      await t.tapAt(bg, kind: mouse);
+      await t.pump(const Duration(milliseconds: 80));
+      await t.tapAt(bg, kind: mouse);
+      await t.pumpAndSettle();
+      expect(heart, 1);
+      await t.dragFrom(bg, const Offset(120, 0), kind: mouse);
+      await t.pumpAndSettle();
+      expect(reply, 1);
+      await t.tapAt(bg, kind: mouse, buttons: kSecondaryButton);
+      await t.pumpAndSettle();
+      expect(menu, 1);
+    }, variant: pc);
   });
 }

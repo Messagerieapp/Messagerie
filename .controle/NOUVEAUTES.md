@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.27
+- Sur PC (Windows et navigateur) : copie une partie d'un message à la souris, comme partout. Glisse sur le texte (double-clic = un mot, triple clic = tout), puis Ctrl+C ou clic droit › Copier.
+- Clic droit sur un message sans rien de surligné : le menu habituel, avec réactions, Répondre, Transférer…
+
 ## 2.10.26
 - Ouverture bien plus rapide si tu gardes une copie de tes conversations : quand elle est coupée, l'appli te propose de l'activer d'une touche pendant le chargement.
 - Le réglage « Copie des conversations sur cet appareil » ne concerne plus que l'appareil où tu le changes.

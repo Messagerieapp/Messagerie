@@ -13,7 +13,8 @@ void main() {
 
   test('PC/web : bouton « Réagir » au survol et clic droit sur une bulle', () {
     final b = src('lib/features/chat/message_bubble.dart');
-    expect(b, contains('onSecondaryTap: onLongPress'));
+    expect(b, contains('BubbleGestures(')); // clic droit : testé pour de vrai dans select_text_test.dart
+    expect(src('lib/features/chat/selectable_message_text.dart'), contains('onSecondaryTap: onLongPress'));
     expect(b, contains('class _HoverReact'));
   });
 
