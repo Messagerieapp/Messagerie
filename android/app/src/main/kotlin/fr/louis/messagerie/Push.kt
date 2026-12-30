@@ -174,6 +174,8 @@ class MessagerieApp : android.app.Application() {
     override fun onCreate() {
         super.onCreate()
         Push.ensure(this)
+        // mode voiture : « Ok Claude » laisse le micro le temps d'une réponse à la voix
+        try { fr.louis.modevoiture.Voiture.micro = fr.louis.modevoiture.Voiture.Micro { WakeWordService.pause(it) } } catch (_: Throwable) {}
         try { AutoUpdate.schedule(this) } catch (_: Throwable) {}
         try { MailJob.schedule(this) } catch (_: Throwable) {}
     }

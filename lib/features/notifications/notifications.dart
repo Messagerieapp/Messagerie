@@ -21,6 +21,7 @@ import '../desktop/desktop.dart';
 import '../mail/mail_notify.dart';
 import '../mail/mail_page.dart';
 import 'package:copie_fond/copie_fond.dart';
+import '../car/car_mode.dart';
 import 'codes.dart';
 import 'dnd.dart';
 import 'web_notify.dart';
@@ -664,6 +665,10 @@ Future<void> showMessageNotification(FlutterLocalNotificationsPlugin plugin,
     if (p.getBool('copyCodes') ?? true) code = codeIn(lines.isEmpty ? body : lines.last.text);
   } catch (_) {}
   await _show(plugin, id, title, body, roomId, eventId, canReply, style, choices, face, code);
+  // mode voiture : à part, il ne retarde ni n'empêche jamais une notification
+  if (roomId != null && eventId != null && lines.isNotEmpty) {
+    unawaited(readInCar(id: id, room: roomId, event: eventId, lines: lines, group: groupName, canReply: canReply));
+  }
 }
 
 Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title, String body, String? roomId,

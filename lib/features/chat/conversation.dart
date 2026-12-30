@@ -24,6 +24,7 @@ import 'checklist.dart';
 import 'collapsible.dart';
 import 'floating_note.dart';
 import 'bubble.dart';
+import 'chat_background.dart';
 import 'conversation_media.dart';
 
 class ConversationPage extends StatefulWidget {
@@ -530,6 +531,18 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
     );
   }
 
+  /// Messages posés sur le fond choisi. Le fond garde la hauteur de l'écran : il ne bouge pas quand le
+  /// clavier s'ouvre.
+  Widget _onBackground(Contact c, Widget list) {
+    final bg = ChatBg.of(c.key);
+    return Stack(
+      children: [
+        Positioned(top: 0, left: 0, right: 0, height: MediaQuery.sizeOf(context).height, child: ChatBackground(bg)),
+        Positioned.fill(child: OnBackground(active: bg != null, child: list)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -681,6 +694,9 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                               if (v == 'media') {
                                 Navigator.of(context)
                                     .push(MaterialPageRoute(builder: (_) => ConversationMediaPage(contactKey: c.key)));
+                              } else if (v == 'fond') {
+                                Navigator.of(context)
+                                    .push(MaterialPageRoute(builder: (_) => BackgroundPage(contactKey: c.key, name: c.name)));
                               } else if (v == 'contact') {
                                 _openContact(c);
                               }
@@ -693,6 +709,14 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                                   leading: const Icon(Icons.perm_media_outlined),
                                   title: Text(groupChat ? 'Médias du groupe' : 'Médias de la conversation'),
                                   subtitle: const Text('Photos, vidéos, documents, liens'),
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'fond',
+                                child: ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(Icons.wallpaper_rounded),
+                                  title: Text('Fond de conversation'),
                                 ),
                               ),
                               PopupMenuItem(
@@ -723,7 +747,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                           // En entier s'il est court ; au-delà d'un tiers de l'écran : réduit, « Tout afficher ».
                           if (store.pinnedMsgOf(c) case final pin?) _pinnedBar(c, pin),
                           Expanded(
-                            child: ListView.builder(
+                            child: _onBackground(c, ListView.builder(
                               controller: _scroll,
                               reverse: true,
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -859,7 +883,7 @@ class _ConversationViewState extends State<ConversationView> with WidgetsBinding
                                   ),
                                 );
                               },
-                            ),
+                            )),
                           ),
                           Composer(
                             key: _composerKey,
