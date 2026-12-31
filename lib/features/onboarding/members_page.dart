@@ -9,7 +9,8 @@ import '../common/widgets.dart';
 import 'invite_page.dart';
 
 /// Les personnes qui utilisent ton serveur (administrateur seulement) :
-/// inviter quelqu'un, ou remettre un mot de passe oublié.
+/// la liste complète, inviter quelqu'un, et tout gérer en touchant une personne
+/// (nom, mot de passe, appareils, blocage, suppression). Ne donne jamais accès à ses conversations.
 class MembersPage extends StatefulWidget {
   const MembersPage({super.key});
   @override
@@ -28,17 +29,184 @@ class _MembersPageState extends State<MembersPage> {
 
   Future<void> _load() async {
     try {
-      final all = await store.api!.listUsers();
-      // les comptes techniques des passerelles (whatsapp_…, meta_…) ne sont pas des personnes
-      final people = all.where((u) {
-        final local = (u['name'] as String).split(':').first.substring(1);
-        return !RegExp(r'^(whatsapp|gmessages|meta|facebook|instagram|signal|telegram)').hasMatch(local) &&
-            !local.endsWith('bot');
-      }).toList();
-      if (mounted) setState(() => _users = people);
+      final people = await store.api!.listUsers();
+      // moi d'abord, puis par nom, le compte technique en dernier
+      int rank(Map<String, dynamic> u) => u['name'] == store.myUserId ? 0 : (_technical(u) ? 2 : 1);
+      people.sort((a, b) {
+        final r = rank(a).compareTo(rank(b));
+        return r != 0 ? r : _name(a).toLowerCase().compareTo(_name(b).toLowerCase());
+      });
+      if (mounted) setState(() {
+        _users = people;
+        _error = null;
+      });
     } catch (e) {
-      if (mounted) setState(() => _error = 'Liste indisponible (réservé au compte administrateur).');
+      if (!mounted) return;
+      final denied = e is MatrixException && e.status == 403;
+      // la liste déjà affichée reste, même si le serveur ne répond plus
+      if (_users != null) {
+        toast(context, 'Liste pas à jour : serveur injoignable');
+      } else {
+        setState(() => _error = denied ? 'Réservé au compte administrateur.' : 'Serveur injoignable pour l\'instant.');
+      }
     }
+  }
+
+  static String _login(Map<String, dynamic> u) => (u['name'] as String).split(':').first.substring(1);
+  static String _name(Map<String, dynamic> u) {
+    final n = (u['displayname'] as String?)?.trim() ?? '';
+    return n.isEmpty ? _login(u) : n;
+  }
+
+  /// Le compte qui envoie les messages « Nouvelle version » : pas une personne, on n'y touche pas.
+  static bool _technical(Map<String, dynamic> u) => _login(u) == 'messagerie';
+  static bool _yes(Object? v) => v == true || v == 1;
+
+  static String _date(Object? ms) {
+    if (ms is! num || ms <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms.toInt());
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.day)}/${two(d.month)}/${d.year}';
+  }
+
+  /// « Vu aujourd'hui », « Vu hier », « Vu le 03/12/2026 », « Jamais connecté ».
+  static String _seen(Map<String, dynamic> u) {
+    final ms = u['last_seen_ts'];
+    if (ms is! num || ms <= 0) return 'Jamais connecté';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms.toInt()), now = DateTime.now();
+    final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(d.year, d.month, d.day)).inDays;
+    return days <= 0 ? 'Vu aujourd\'hui' : days == 1 ? 'Vu hier' : 'Vu le ${_date(ms)}';
+  }
+
+  /// Toutes les actions sur une personne, au même endroit.
+  Future<void> _manage(Map<String, dynamic> u) async {
+    final id = u['name'] as String, name = _name(u), locked = _yes(u['locked']);
+    final red = Theme.of(context).colorScheme.error;
+    final created = _date(u['creation_ts']);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) {
+        Widget row(String key, IconData icon, String title, String sub, {Color? color}) => ListTile(
+              leading: Icon(icon, color: color),
+              title: Text(title, style: TextStyle(color: color)),
+              subtitle: Text(sub),
+              onTap: () => Navigator.pop(ctx, key),
+            );
+        return SafeArea(
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(
+                leading: PlainAvatar(name: name, radius: 20),
+                title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(['Identifiant : ${_login(u)}', if (created.isNotEmpty) 'créé le $created'].join(', ')),
+              ),
+              const Divider(height: 8),
+              row('rename', Icons.edit_outlined, 'Changer son nom', 'Le nom que les autres voient'),
+              row('password', Icons.key_outlined, 'Nouveau mot de passe', 'Si la personne l\'a oublié'),
+              row('devices', Icons.phonelink_erase, 'Déconnecter ses appareils', 'Téléphone perdu ou volé'),
+              locked
+                  ? row('unlock', Icons.lock_open, 'Débloquer le compte', 'La personne retrouve tout comme avant')
+                  : row('lock', Icons.lock_outline, 'Bloquer le compte', 'Rien n\'est effacé, tu peux débloquer quand tu veux'),
+              row('delete', Icons.delete_outline, 'Supprimer le compte', 'Définitif', color: red),
+              const SizedBox(height: 8),
+            ]),
+          ),
+        );
+      },
+    );
+    if (!mounted || action == null) return;
+    final api = store.api!;
+    switch (action) {
+      case 'rename':
+        final n = await _askName(name);
+        if (n != null && n != name) await _run(() => api.renameUser(id, n), 'Nom changé');
+      case 'password':
+        await _reset(id);
+      case 'devices':
+        if (await confirm(context, 'Déconnecter $name ?',
+            'Tous ses appareils seront déconnectés. Il faudra remettre le mot de passe pour revenir.', ok: 'Déconnecter')) {
+          await _run(() => api.disconnectUser(id), 'Appareils déconnectés');
+        }
+      case 'lock':
+        if (await confirm(context, 'Bloquer $name ?',
+            'La personne ne pourra plus se servir de l\'appli tant que tu ne l\'as pas débloquée. Rien n\'est effacé.', ok: 'Bloquer')) {
+          await _run(() => api.lockUser(id, true), 'Compte bloqué');
+        }
+      case 'unlock':
+        await _run(() => api.lockUser(id, false), 'Compte débloqué');
+      case 'delete':
+        if (await _confirmDelete(name, _login(u))) await _run(() => api.deleteUser(id), 'Compte supprimé');
+    }
+  }
+
+  /// Lance une action, dit si elle a marché, et recharge la liste.
+  Future<void> _run(Future<void> Function() action, String done) async {
+    String msg;
+    try {
+      await action();
+      msg = done;
+    } on MatrixException catch (e) {
+      msg = 'Le serveur a refusé (${e.status})';
+    } catch (_) {
+      msg = 'Serveur injoignable, réessaie dans un instant';
+    }
+    if (!mounted) return;
+    toast(context, msg);
+    await _load();
+  }
+
+  Future<String?> _askName(String current) async {
+    final c = TextEditingController(text: current);
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Changer son nom'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    return r == null || r.isEmpty ? null : r;
+  }
+
+  /// Suppression : il faut retaper l'identifiant, pour ne jamais supprimer quelqu'un par erreur.
+  Future<bool> _confirmDelete(String name, String login) async {
+    final c = TextEditingController();
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Supprimer $name ?'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('C\'est définitif : le compte est fermé et l\'identifiant « $login » ne pourra plus servir. '
+                'Pour une simple pause, choisis plutôt « Bloquer ».'),
+            const SizedBox(height: 14),
+            TextField(controller: c, autocorrect: false, decoration: InputDecoration(labelText: 'Tape $login pour confirmer')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: c,
+            builder: (_, v, __) => FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: v.text.trim().toLowerCase() == login ? () => Navigator.pop(ctx, true) : null,
+              child: const Text('Supprimer'),
+            ),
+          ),
+        ],
+      ),
+    );
+    return r == true;
   }
 
   static String _newPassword() {
@@ -241,6 +409,30 @@ class _MembersPageState extends State<MembersPage> {
     }
   }
 
+  static String _count(int n) => '$n compte${n > 1 ? 's' : ''}. Touche une personne pour gérer le sien.';
+
+  Widget _tile(Map<String, dynamic> u) {
+    final me = u['name'] == store.myUserId, tech = _technical(u), locked = _yes(u['locked']);
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      leading: PlainAvatar(name: _name(u), radius: 20),
+      title: Text(_name(u)),
+      subtitle: Text(tech
+          ? 'Compte technique (annonce les nouvelles versions)'
+          : [
+              _login(u),
+              if (_yes(u['admin'])) 'Administrateur',
+              if (locked) 'Bloqué' else if (!me) _seen(u),
+            ].join(' · ')),
+      trailing: me
+          ? const Text('Toi')
+          : tech
+              ? null
+              : Icon(locked ? Icons.lock_outline : Icons.chevron_right, color: locked ? scheme.error : scheme.onSurfaceVariant),
+      onTap: me || tech ? null : () => _manage(u),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final users = _users;
@@ -252,19 +444,26 @@ class _MembersPageState extends State<MembersPage> {
         label: const Text('Ajouter quelqu\'un'),
       ),
       body: _error != null
-          ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
+          ? Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Padding(padding: const EdgeInsets.all(16), child: Text(_error!, textAlign: TextAlign.center)),
+                TextButton(
+                    onPressed: () {
+                      setState(() => _error = null);
+                      _load();
+                    },
+                    child: const Text('Réessayer')),
+              ]),
+            )
           : users == null
               ? const Center(child: CircularProgressIndicator())
               : ListView(children: [
-                  for (final u in users)
-                    ListTile(
-                      leading: PlainAvatar(name: (u['displayname'] as String?) ?? u['name'] as String, radius: 20),
-                      title: Text((u['displayname'] as String?) ?? (u['name'] as String)),
-                      subtitle: Text(u['name'] as String),
-                      trailing: u['name'] == store.myUserId
-                          ? const Text('Toi')
-                          : TextButton(onPressed: () => _reset(u['name'] as String), child: const Text('Mot de passe oublié')),
-                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Text(_count(users.where((u) => !_technical(u)).length),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  ),
+                  for (final u in users) _tile(u),
                   const SizedBox(height: 90),
                 ]),
     );

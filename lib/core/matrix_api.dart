@@ -276,12 +276,63 @@ class MatrixApi {
     return r['token'] as String;
   }
 
-  Future<List<Map<String, dynamic>>> listUsers() async {
-    final r = await _request('GET', '/_synapse/admin/v2/users', query: {'guests': 'false', 'deactivated': 'false', 'limit': '100'});
-    return List<Map<String, dynamic>>.from(r['users'] ?? const [])
-        .where((u) => u['is_guest'] != true && (u['user_type'] == null))
-        .toList();
+  static final _bridgeAccount = RegExp(
+      r'^(whatsapp|gmessages|meta|facebook|messenger|instagram|signal|telegram|slack|twitter|bluesky|linkedin|discord|googlechat|gvoice)(_|bot$)');
+
+  /// Compte créé par une passerelle (un contact WhatsApp, un robot de réseau…) : pas une personne inscrite.
+  static bool isBridgeAccount(Map<String, dynamic> u) {
+    final id = '${u['name']}';
+    final local = id.split(':').first;
+    return u['appservice_id'] != null || _bridgeAccount.hasMatch(local.startsWith('@') ? local.substring(1) : local);
   }
+
+  /// Toutes les personnes inscrites sur le serveur, comptes bloqués compris.
+  /// Les passerelles créent un compte par contact (plus d'un millier) : on lit donc toutes les pages.
+  Future<List<Map<String, dynamic>>> listUsers() async {
+    final out = <String, Map<String, dynamic>>{};
+    String? from;
+    do {
+      final r = await _request('GET', '/_synapse/admin/v2/users', query: {
+        'guests': 'false',
+        'deactivated': 'false',
+        'locked': 'true', // sans quoi le serveur cache les comptes bloqués
+        'limit': '500',
+        if (from != null) 'from': from,
+      });
+      for (final u in List<Map<String, dynamic>>.from(r['users'] ?? const [])) {
+        if (u['name'] is! String || u['is_guest'] == true || u['is_guest'] == 1 || u['user_type'] != null) continue;
+        if (!isBridgeAccount(u)) out[u['name'] as String] = u;
+      }
+      final next = r['next_token']?.toString();
+      if (next == from) break;
+      from = next;
+    } while (from != null);
+    return out.values.toList();
+  }
+
+  Future<void> _editUser(String user, Map<String, dynamic> change) =>
+      _request('PUT', '/_synapse/admin/v2/users/${_enc(user)}', body: change);
+
+  Future<void> renameUser(String user, String name) => _editUser(user, {'displayname': name.trim()});
+
+  /// Bloque ou débloque un compte : rien n'est effacé, la personne ne peut simplement plus s'en servir.
+  Future<void> lockUser(String user, bool locked) => _editUser(user, {'locked': locked});
+
+  /// Déconnecte tous les appareils d'une personne. Renvoie leur nombre.
+  Future<int> disconnectUser(String user) async {
+    final r = await _request('GET', '/_synapse/admin/v2/users/${_enc(user)}/devices');
+    final ids = [
+      for (final d in List<Map<String, dynamic>>.from(r['devices'] ?? const [])) d['device_id'] as String
+    ];
+    if (ids.isNotEmpty) {
+      await _request('POST', '/_synapse/admin/v2/users/${_enc(user)}/delete_devices', body: {'devices': ids});
+    }
+    return ids.length;
+  }
+
+  /// Ferme définitivement un compte (l'identifiant ne pourra plus servir).
+  Future<void> deleteUser(String user) =>
+      _request('POST', '/_synapse/admin/v1/deactivate/${_enc(user)}', body: {'erase': false});
 
   /// Crée directement le compte d'une personne (administrateur seulement), jamais administrateur.
   /// Refuse si l'identifiant existe déjà (un compte existant n'est jamais modifié ici).

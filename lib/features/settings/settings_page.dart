@@ -360,7 +360,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     _Row(
                       leading: const _Icon(Icons.person_add_alt_1, Color(0xFF0A84FF)),
                       title: 'Personnes et comptes',
-                      value: 'Créer, inviter',
+                      value: 'Voir, créer, gérer',
                       onTap: () => _push(const MembersPage()),
                     ),
                 ],

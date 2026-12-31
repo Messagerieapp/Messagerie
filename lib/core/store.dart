@@ -515,7 +515,7 @@ class AppStore extends ChangeNotifier {
             await logout();
             return;
           }
-          syncError = e.toString();
+          syncError = e.errcode == 'M_USER_LOCKED' ? 'Compte bloqué par l\'administrateur' : e.toString();
           notifyListeners();
           await Future.delayed(Duration(seconds: backoff));
           backoff = (backoff * 2).clamp(2, 30);

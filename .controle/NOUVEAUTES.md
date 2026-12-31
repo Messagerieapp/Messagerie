@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.29
+- Administrateur : « Personnes et comptes » affiche maintenant tous les comptes (certains manquaient).
+- Touche une personne pour tout gérer : nom, mot de passe, déconnexion de ses appareils, blocage, suppression.
+
 ## 2.10.28
 - Dans le navigateur : « Mot de passe oublié ? » et « E-mail de secours » s'ouvrent à nouveau (écran gris corrigé).
 
