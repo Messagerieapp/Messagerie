@@ -10,7 +10,8 @@ if ! command -v adb >/dev/null; then
     curl -fsSLo pt.zip "https://dl.google.com/android/repository/platform-tools-latest-$os.zip" && unzip -oq pt.zip && rm pt.zip; }
   ADB=./platform-tools/adb
 else ADB=adb; fi
-read -rp "Adresse IP de la Fire TV : " IP
+DEF=$(cat ip.txt 2>/dev/null | tr -d "\r\n")
+read -rp "Adresse IP de la Fire TV [${DEF}] : " IP; IP=${IP:-$DEF}
 echo "Si une fenêtre apparaît sur la télé, coche « Toujours autoriser » puis OK."
 $ADB connect "$IP:5555"; sleep 8; $ADB connect "$IP:5555" | grep -q connected || { echo "Pas de connexion."; exit 1; }
 D="-s $IP:5555"

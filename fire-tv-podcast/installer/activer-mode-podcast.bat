@@ -23,7 +23,15 @@ if not exist "platform-tools\adb.exe" (
 )
 set ADB=platform-tools\adb.exe
 
-set /p IP= Adresse IP de la Fire TV (affichee dans l'appli Mode Podcast) : 
+set IP=
+if exist "ip.txt" set /p IP=<ip.txt
+if defined IP (
+  echo  Fire TV : %IP%   (Entree pour confirmer, ou tape une autre adresse)
+  set /p IP2= Adresse IP : 
+  if defined IP2 set IP=!IP2!
+) else (
+  set /p IP= Adresse IP de la Fire TV (affichee dans l'appli Mode Podcast) : 
+)
 "%ADB%" disconnect >nul 2>&1
 echo.
 echo  Connexion... Si une fenetre apparait sur la tele, coche "Toujours autoriser" puis OK.
