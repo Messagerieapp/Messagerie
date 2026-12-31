@@ -14,6 +14,10 @@ class FakeMatrix {
   final receipts = <String, String>{}; // salon -> événement lu
   final privateReceipts = <String, String>{}; // salon -> événement lu (accusé privé, m.read.private)
   final latestEvent = <String, String>{}; // salon -> dernier évènement renvoyé par /messages
+  /// Ancien historique d'un salon (du plus récent au plus ancien), servi page par page par /messages ;
+  /// avec le filtre contains_url, seulement ce qui porte un fichier.
+  final history = <String, List<Map<String, dynamic>>>{};
+  bool failMessages = false;
   final accountData = <String, Map<String, dynamic>>{};
   final searchResults = <Map<String, dynamic>>[];
   final requests = <String>[];
@@ -373,12 +377,23 @@ class FakeMatrix {
     } else if (path.endsWith('/messages')) {
       final id = Uri.decodeComponent(path.split('/')[5]);
       final last = latestEvent[id];
-      out = {
+      final q = req.uri.queryParameters;
+      if (failMessages) {
+        status = 502;
+      } else if (history[id] != null) {
+        final media = (jsonDecode(q['filter'] ?? '{}') as Map)['contains_url'] == true;
+        final all = [for (final e in history[id]!) if (!media || (e['content'] as Map)['url'] != null) e];
+        final from = int.tryParse(q['from'] ?? '') ?? 0;
+        final to = (from + 5).clamp(0, all.length); // petites pages : plusieurs allers-retours
+        out = {'chunk': all.sublist(from, to), 'start': '$from', if (to < all.length) 'end': '$to'};
+      } else {
+        out = {
         'chunk': [
           if (last != null) {'type': 'm.reaction', 'event_id': last, 'sender': '@x:test.local', 'content': {}}
         ],
         'start': 'debut'
-      };
+        };
+      }
     }
     req.response.statusCode = status;
     req.response.headers.contentType = ContentType.json;

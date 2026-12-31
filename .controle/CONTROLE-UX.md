@@ -16,6 +16,8 @@ ou un autre test ; ne pas le revérifier à la main.
 - Réseau déconnecté (ou « connecté » avec erreur) → bandeau « Reconnecter » sur l'accueil — bridge_health.dart.
 - Vidéo partagée (Reel, YouTube, TikTok) ou reçue : grande vignette façon Messenger (source en haut, ▶, légende, partager), repli sombre si pas d'image `[garde]` (flow_test « vidéo partagée », captures *_videos).
 - Plusieurs photos : glisser d'une photo à l'autre est fluide (voisines préchargées, miniature tout de suite) `[garde]`.
+- Photo d'une conversation : une pile s'ouvre sur la 1re (1 / 4) ; continuer à glisser remonte à toutes les photos plus anciennes, tous réseaux de la personne `[garde]` (gallery_nav_test).
+- Coller une capture (PC) : Entrée = Envoyer, Échap = Annuler `[garde]` (gallery_nav_test).
 - Notification d'arrière-plan : un évènement sans contenu n'empêche jamais la notification d'une conversation `[garde]`.
 - « Une seule notification » : la notification de l'appli d'origine (SMS Google…) n'est effacée que si celle de Messagerie est déjà là ; jamais de message silencieux si la passerelle est en retard `[garde]`.
 - Tout message de tout réseau notifie, quel que soit son type : texte, photo (MMS compris), vidéo, vocal, fichier, position, autocollant, sondage, avis d'un réseau (appel manqué…) ; jamais une 2e fois pour une modification. Règles serveur fr.louis.* posées par l'appli `[garde]` (flow_test « tout message notifie »).

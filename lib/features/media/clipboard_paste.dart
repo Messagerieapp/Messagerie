@@ -54,15 +54,10 @@ if (\$i) { \$i.Save('${png.replaceAll("'", "''")}', [Drawing.Imaging.ImageFormat
   }
 }
 
-/// Ctrl+V dans la zone d'écriture (PC) : s'il n'y a pas de texte à coller mais une image ou des
-/// fichiers, on les montre et on les envoie après « Envoyer ». Renvoie true si quelque chose est parti.
-Future<bool> pasteFilesInto(BuildContext context, RoomInfo room, {String? replyTo, String? to}) async {
-  final text = await Clipboard.getData(Clipboard.kTextPlain);
-  if ((text?.text ?? '').isNotEmpty) return false; // du texte : le collage normal s'en occupe
-  final files = await clipboardFiles();
-  if (files.isEmpty || !context.mounted) return false;
+/// « Envoyer cette image ? » : Entrée envoie, Échap annule.
+Future<bool?> confirmPaste(BuildContext context, List<(String, Uint8List)> files, {String? to}) {
   final images = files.where((f) => mimeForName(f.$1).startsWith('image/')).toList();
-  final ok = await showDialog<bool>(
+  return showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(
@@ -103,10 +98,21 @@ Future<bool> pasteFilesInto(BuildContext context, RoomInfo room, {String? replyT
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Envoyer')),
+        // Entrée = Envoyer (Échap = Annuler)
+        FilledButton(autofocus: true, onPressed: () => Navigator.pop(ctx, true), child: const Text('Envoyer')),
       ],
     ),
   );
+}
+
+/// Ctrl+V dans la zone d'écriture (PC) : s'il n'y a pas de texte à coller mais une image ou des
+/// fichiers, on les montre et on les envoie après « Envoyer ». Renvoie true si quelque chose est parti.
+Future<bool> pasteFilesInto(BuildContext context, RoomInfo room, {String? replyTo, String? to}) async {
+  final text = await Clipboard.getData(Clipboard.kTextPlain);
+  if ((text?.text ?? '').isNotEmpty) return false; // du texte : le collage normal s'en occupe
+  final files = await clipboardFiles();
+  if (files.isEmpty || !context.mounted) return false;
+  final ok = await confirmPaste(context, files, to: to);
   if (ok != true) return false;
   for (final (name, bytes) in files) {
     try {

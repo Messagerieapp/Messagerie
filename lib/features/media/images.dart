@@ -11,6 +11,7 @@ import '../../core/app.dart';
 import '../common/disk_image.dart';
 import '../common/widgets.dart';
 import 'camera_page.dart';
+import 'conversation_photos.dart';
 import 'save.dart';
 
 /// Choisir une photo ou une vidéo (galerie ou appareil photo) et l'envoyer, en qualité d'origine.
@@ -147,11 +148,28 @@ class ImageViewerPage extends StatelessWidget {
   }
 }
 
+/// Ouvre une photo d'une conversation ([photos] : son lot, dans l'ordre d'envoi) ; en continuant à glisser,
+/// on passe à toutes les autres photos de la conversation, jusqu'aux plus anciennes.
+Future<void> openPhotos(BuildContext context, List<Msg> photos, {int initial = 0}) {
+  final all = ConversationPhotos.around(photos[initial]);
+  return Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => all == null
+          ? GalleryPage(mxcs: [for (final p in photos) p.mxc!], initial: initial)
+          : GalleryPage.conversation(all, initial: all.indexOf(photos[initial])),
+    ),
+  );
+}
+
 /// Plusieurs photos en plein écran : on glisse de l'une à l'autre, zoom possible.
 class GalleryPage extends StatefulWidget {
   final List<String> mxcs;
   final int initial;
-  const GalleryPage({super.key, required this.mxcs, this.initial = 0});
+
+  /// Photos d'une conversation (la plus récente d'abord) : les plus anciennes, à gauche, arrivent au fur et à mesure.
+  final ConversationPhotos? conv;
+  const GalleryPage({super.key, required this.mxcs, this.initial = 0}) : conv = null;
+  const GalleryPage.conversation(ConversationPhotos this.conv, {super.key, this.initial = 0}) : mxcs = const [];
   @override
   State<GalleryPage> createState() => _GalleryPageState();
 }
@@ -160,6 +178,31 @@ class _GalleryPageState extends State<GalleryPage> {
   late int _i = widget.initial;
   late final _ctrl = PageController(initialPage: widget.initial);
   bool _zoomed = false;
+
+  ConversationPhotos? get _conv => widget.conv;
+  int get _count => _conv?.items.length ?? widget.mxcs.length;
+  String _mxc(int i) => _conv?.items[i].mxc ?? widget.mxcs[i];
+
+  @override
+  void initState() {
+    super.initState();
+    _conv?.addListener(_grown);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _older());
+  }
+
+  void _grown() {
+    if (!mounted) return;
+    setState(() {});
+    _preload(_i);
+  }
+
+  /// Près de la plus ancienne photo connue : les suivantes sont cherchées avant qu'on y arrive.
+  Future<void> _older() async {
+    final c = _conv;
+    while (c != null && mounted && _i >= c.items.length - 4) {
+      if (!await c.more()) return;
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -170,6 +213,7 @@ class _GalleryPageState extends State<GalleryPage> {
   @override
   void dispose() {
     _ctrl.dispose();
+    _conv?.dispose();
     super.dispose();
   }
 
@@ -197,10 +241,10 @@ class _GalleryPageState extends State<GalleryPage> {
 
   /// Les voisines sont chargées à l'avance : le glissement ne tombe jamais sur une page vide.
   void _preload(int i) {
-    for (final j in [i, i + 1, i - 1, i + 2]) {
-      if (j < 0 || j >= widget.mxcs.length) continue;
-      final t = _thumb(widget.mxcs[j]);
-      final f = _full(widget.mxcs[j]);
+    for (final j in [i, i + 1, i - 1, _conv == null ? i + 2 : i - 2]) {
+      if (j < 0 || j >= _count) continue;
+      final t = _thumb(_mxc(j));
+      final f = _full(_mxc(j));
       if (t != null) precacheImage(t, context, onError: (_, _) {});
       if (f != null) precacheImage(f, context, onError: (_, _) {});
     }
@@ -208,19 +252,19 @@ class _GalleryPageState extends State<GalleryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final n = widget.mxcs.length;
+    final n = _count;
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: n > 1 ? Text('${_i + 1} / $n') : null,
+        title: _conv != null ? _convTitle(_conv!) : (n > 1 ? Text('${_i + 1} / $n') : null),
         actions: [
           if (!kIsWeb)
             IconButton(
               tooltip: 'Enregistrer',
               icon: const Icon(Icons.download_rounded),
-              onPressed: () => saveMedia(context, widget.mxcs[_i], 'photo-${DateTime.now().millisecondsSinceEpoch}.jpg'),
+              onPressed: () => saveMedia(context, _mxc(_i), 'photo-${DateTime.now().millisecondsSinceEpoch}.jpg'),
             ),
         ],
       ),
@@ -229,6 +273,7 @@ class _GalleryPageState extends State<GalleryPage> {
         PageView.builder(
           controller: _ctrl,
           itemCount: n,
+          reverse: _conv != null, // conversation : la plus récente à droite, on remonte le temps vers la gauche
           // zoomé : le doigt déplace la photo ; sinon il passe à la suivante (plus de conflit qui fait accrocher)
           physics: _zoomed ? const NeverScrollableScrollPhysics() : const PageScrollPhysics(parent: BouncingScrollPhysics()),
           allowImplicitScrolling: true,
@@ -238,11 +283,12 @@ class _GalleryPageState extends State<GalleryPage> {
               _zoomed = false;
             });
             _preload(i);
+            _older();
           },
           itemBuilder: (_, i) => _ZoomPhoto(
-            key: ValueKey(widget.mxcs[i]),
-            full: _full(widget.mxcs[i]),
-            thumb: _thumb(widget.mxcs[i]),
+            key: ValueKey('$i ${_mxc(i)}'),
+            full: _full(_mxc(i)),
+            thumb: _thumb(_mxc(i)),
             onZoom: (z) {
               if (z != _zoomed) setState(() => _zoomed = z);
             },
@@ -252,9 +298,38 @@ class _GalleryPageState extends State<GalleryPage> {
     );
   }
 
+  /// Qui a envoyé la photo, sa place dans le lot (1 / 4) et quand.
+  Widget _convTitle(ConversationPhotos c) {
+    final m = c.items[_i];
+    final room = store.rooms[m.roomId];
+    final (pos, of) = c.placeInBatch(_i);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          [if (room != null) store.senderName(room, m.sender), if (of > 1) '$pos / $of'].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+        ),
+        Text('${formatDay(m.ts)} · ${formatTime(m.ts)}', maxLines: 1, style: const TextStyle(fontSize: 13, color: Colors.white70)),
+      ],
+    );
+  }
+
+  /// Sur la plus ancienne photo connue : recherche en cours, ou bouton pour réessayer (réseau coupé…).
+  Widget _olderPill(ConversationPhotos c) => c.loading
+      ? const Chip(
+          avatar: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          label: Text('Photos plus anciennes…'),
+        )
+      : ActionChip(avatar: const Icon(Icons.history_rounded, size: 18), label: const Text('Chercher plus ancien'), onPressed: _older);
+
+  /// [d] : 1 = photo de droite, -1 = photo de gauche.
   void _go(int d) {
-    final j = _i + d;
-    if (j < 0 || j >= widget.mxcs.length || !_ctrl.hasClients) return;
+    final j = _conv == null ? _i + d : _i - d;
+    if (j < 0 || j >= _count || !_ctrl.hasClients) return;
     _ctrl.animateToPage(j, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
   }
 
@@ -262,7 +337,7 @@ class _GalleryPageState extends State<GalleryPage> {
   Widget _desktopNav(int n, Widget pages) {
     final phone = !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
     Widget arrow(bool next) {
-      final on = next ? _i < n - 1 : _i > 0;
+      final on = next == (_conv == null) ? _i < n - 1 : _i > 0;
       return AnimatedOpacity(
         opacity: on ? 1 : 0,
         duration: const Duration(milliseconds: 150),
@@ -303,6 +378,11 @@ class _GalleryPageState extends State<GalleryPage> {
                 Align(alignment: Alignment.centerLeft, child: arrow(false)),
                 Align(alignment: Alignment.centerRight, child: arrow(true)),
               ],
+              if (_conv != null && _i == n - 1 && _conv!.hasMore)
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: SafeArea(child: Padding(padding: const EdgeInsets.only(bottom: 16), child: _olderPill(_conv!))),
+                ),
             ],
           ),
         ),

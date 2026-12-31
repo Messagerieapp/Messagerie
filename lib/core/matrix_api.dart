@@ -393,12 +393,19 @@ class MatrixApi {
         timeout: Duration(milliseconds: timeoutMs + 30000));
   }
 
-  Future<Map<String, dynamic>> messages(String roomId, {String? from, int limit = 40}) {
+  Future<Map<String, dynamic>> messages(String roomId, {String? from, int limit = 40, bool mediaOnly = false}) {
     return _request('GET', '/_matrix/client/v3/rooms/${_enc(roomId)}/messages', query: {
       'dir': 'b',
       'limit': '$limit',
       if (from != null) 'from': from,
-      'filter': jsonEncode({'lazy_load_members': true}),
+      'filter': jsonEncode({
+        'lazy_load_members': true,
+        // seulement ce qui porte un fichier (photos…) : le serveur saute tous les messages de texte
+        if (mediaOnly) ...{
+          'types': ['m.room.message', 'm.sticker'],
+          'contains_url': true,
+        },
+      }),
     });
   }
 

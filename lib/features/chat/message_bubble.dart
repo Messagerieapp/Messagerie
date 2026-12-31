@@ -713,7 +713,7 @@ class PhotoPile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final top = photos.last;
+    final top = photos.first; // celle qui s'ouvre au toucher
     final multi = photos.length > 1;
     final pad = multi ? 14.0 : 0.0; // place pour les photos décalées derrière
     final w = (maxWidth - 6 - pad).clamp(160.0, 420.0);
@@ -722,7 +722,7 @@ class PhotoPile extends StatelessWidget {
     // une seule photo sans dimensions connues (certains réseaux ne les donnent pas) : hauteur naturelle, rien n'est recadré
     if (!multi && (top.width == null || top.height == null)) {
       return GestureDetector(
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => GalleryPage(mxcs: [top.mxc!]))),
+        onTap: () => openPhotos(context, photos),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: ConstrainedBox(
@@ -753,14 +753,13 @@ class PhotoPile extends StatelessWidget {
           ),
         );
     return GestureDetector(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => GalleryPage(mxcs: [for (final p in photos) p.mxc!], initial: photos.length - 1))),
+      onTap: () => openPhotos(context, photos),
       child: SizedBox(
         width: size.width + pad,
         height: size.height + pad,
         child: Stack(clipBehavior: Clip.none, children: [
-          if (photos.length > 2) Positioned(left: pad, top: 0, child: card(photos[photos.length - 3], angle: 0.06, shadow: true)),
-          if (multi) Positioned(left: pad / 2, top: pad / 2, child: card(photos[photos.length - 2], angle: -0.04, shadow: true)),
+          if (photos.length > 2) Positioned(left: pad, top: 0, child: card(photos[2], angle: 0.06, shadow: true)),
+          if (multi) Positioned(left: pad / 2, top: pad / 2, child: card(photos[1], angle: -0.04, shadow: true)),
           Positioned(left: 0, top: pad, child: card(top, shadow: multi)),
           if (multi)
             Positioned(

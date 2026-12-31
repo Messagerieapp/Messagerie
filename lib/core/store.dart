@@ -2169,8 +2169,34 @@ class AppStore extends ChangeNotifier {
 
   List<Msg> mergedTimeline(Contact c) {
     final all = <Msg>[for (final r in c.rooms) ...r.timeline];
-    all.sort((a, b) => a.ts.compareTo(b.ts));
+    // tri stable : des photos reçues à la même seconde gardent leur ordre d'envoi
+    mergeSort(all, compare: (a, b) => a.ts.compareTo(b.ts));
     return all;
+  }
+
+  /// Photos et fichiers plus anciens que [from], du plus récent au plus ancien, et le repère pour continuer
+  /// (null = début de la conversation). Ne touche pas aux messages affichés.
+  Future<(List<Msg>, String?)> mediaBefore(RoomInfo room, String? from) async {
+    final res = await api!.messages(room.id, from: from, limit: 50, mediaOnly: true);
+    for (final ev in _list(res['state'])) {
+      _applyState(room, ev);
+    }
+    final out = <Msg>[];
+    for (var ev in _list(res['chunk'])) {
+      if (ev['unsigned'] is Map && ev['unsigned']['redacted_because'] != null) continue;
+      final content = ev['content'];
+      final rel = content is Map ? content['m.relates_to'] : null;
+      if (rel is Map && rel['rel_type'] == 'm.replace') {
+        // photo arrivée après coup (MMS « en attente ») : c'est la modification qui porte l'image
+        if (content['m.new_content'] is! Map) continue;
+        ev = {...ev, 'event_id': rel['event_id'], 'content': content['m.new_content']};
+      }
+      try {
+        final m = _parseMessage(room, ev);
+        if (m != null) out.add(m);
+      } catch (_) {} // un message mal formé n'arrête pas les autres
+    }
+    return (out, _str(res['end']));
   }
 
   Future<void> loadHistory(Contact c) async {

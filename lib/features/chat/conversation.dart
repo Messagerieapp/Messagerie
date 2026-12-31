@@ -14,6 +14,7 @@ import '../common/widgets.dart';
 import '../contacts/contact_page.dart';
 import '../contacts/reach.dart';
 import '../desktop/desktop.dart';
+import '../media/conversation_photos.dart';
 import '../media/open_file.dart';
 import 'composer.dart';
 import '../share/share_in.dart';
@@ -932,4 +933,4 @@ bool _pileable(Msg m) =>
 
 /// Deux photos qui vont dans la même pile : même personne, même conversation, à moins de 3 minutes.
 bool _samePile(Msg a, Msg b) =>
-    _pileable(a) && _pileable(b) && a.sender == b.sender && a.roomId == b.roomId && (b.ts - a.ts).abs() <= 180000;
+    _pileable(a) && _pileable(b) && samePhotoBatch(a, b);

@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.32
+- Photos : en plein écran, continue à glisser et tu remontes à toutes les photos de la conversation, jusqu'aux plus anciennes. La personne et la date s'affichent en haut.
+- Une pile de photos s'ouvre maintenant sur la première (1 / 4), plus sur la dernière.
+- Sur PC : après avoir collé une capture d'écran, Entrée confirme l'envoi (Échap annule).
+
 ## 2.10.31
 - Sur PC : la touche Effacer n'enlève plus tout le message d'un coup quand Alt ou Alt Gr est encore enfoncée (après un @ ou un €, par exemple), seulement la dernière lettre.
 

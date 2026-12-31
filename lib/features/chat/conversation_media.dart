@@ -128,8 +128,7 @@ class _ConversationMediaPageState extends State<ConversationMediaPage> {
                                 }
                                 // galerie dans l'ordre de la conversation (glisser = photo suivante)
                                 final ordered = photos.reversed.toList();
-                                Navigator.of(context).push(MaterialPageRoute(
-                                    builder: (_) => GalleryPage(mxcs: [for (final p in ordered) p.mxc!], initial: ordered.indexOf(m))));
+                                openPhotos(context, ordered, initial: ordered.indexOf(m));
                               },
                               child: Stack(fit: StackFit.expand, children: [
                                 if (!video)
