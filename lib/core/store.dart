@@ -146,6 +146,16 @@ class AppStore extends ChangeNotifier {
   /// Image d'une vidéo sur l'appareil (JPEG, largeur, hauteur), jointe à l'envoi comme vignette. Branchée par l'appli.
   Future<(Uint8List, int, int)?> Function(String path)? videoThumbnailer;
 
+  /// Allège une vidéo ou une photo pour qu'elle passe sous la limite du réseau (null = pas possible ici).
+  Future<XFile?> Function(XFile file, String mime, int maxBytes, void Function(double) onProgress)? mediaFitter;
+
+  /// Efface la version allégée (fichier temporaire) une fois envoyée.
+  Future<void> Function(XFile file)? mediaDiscard;
+
+  /// Range un fichier déjà envoyé sur le serveur dans mon Cloud et renvoie son lien de partage (30 jours).
+  Future<String> Function({required String mxc, required String name, required String mime, required int size, String? thumb})?
+      bigFileLinker;
+
   MatrixApi? api;
   bool restoring = true;
   bool initialSyncDone = false;
@@ -1104,6 +1114,7 @@ class AppStore extends ChangeNotifier {
         width: _int(info['w']),
         height: _int(info['h']),
         thumb: _str(thumbInfo),
+        size: hasMedia ? _int(info['size']) : null,
         caption: caption2,
         preview: preview);
   }
@@ -1344,7 +1355,8 @@ class AppStore extends ChangeNotifier {
     final known = room.findMsg(msg.eventId);
     if (known != null) {
       // mon envoi déjà confirmé : on remplace l'écho local par la version du serveur (photo, dimensions…)
-      if (known.txnId != null && known.mxc == null && msg.mxc != null) {
+      // (ou par le lien, quand le fichier était trop lourd pour le réseau)
+      if (known.txnId != null && known.mxc == null && (msg.mxc != null || known.msgtype != msg.msgtype)) {
         final i = room.timeline.indexOf(known);
         if (i >= 0) room.timeline[i] = msg;
       }
@@ -2413,6 +2425,10 @@ class AppStore extends ChangeNotifier {
 
   Future<void> sendImage(RoomInfo room, Uint8List bytes, String mime, String filename,
       {int? width, int? height, String? replyTo, String? caption}) async {
+    if (bytes.length > _smallEnough) {
+      return sendMedia(room, XFile.fromData(bytes, name: filename, mimeType: mime),
+          mime: mime, name: filename, replyTo: replyTo, caption: caption);
+    }
     final txn = MatrixApi.txnId();
     final cap = caption?.trim() ?? '';
     final local = _localEcho(room, mime == 'image/gif' ? 'GIF' : '📷 Photo', 'm.image', txn, replyTo: replyTo);
@@ -2448,6 +2464,10 @@ class AppStore extends ChangeNotifier {
   /// Envoie un fichier quelconque (PDF, document, fichier Drive…).
   /// Une vidéo part en vraie vidéo (lisible dans la conversation), le reste en fichier.
   Future<void> sendFile(RoomInfo room, Uint8List bytes, String mime, String filename, {String? replyTo, String? caption}) async {
+    if (bytes.length > _smallEnough) {
+      return sendMedia(room, XFile.fromData(bytes, name: filename, mimeType: mime),
+          mime: mime, name: filename, replyTo: replyTo, caption: caption);
+    }
     final txn = MatrixApi.txnId();
     final video = mime.startsWith('video/');
     final type = video ? 'm.video' : 'm.file';
@@ -2466,10 +2486,54 @@ class AppStore extends ChangeNotifier {
     });
   }
 
+  /// En dessous, tous les réseaux acceptent : inutile de demander la limite.
+  static const _smallEnough = 5 * 1000 * 1000;
+
+  /// Taille maximale acceptée par le réseau de cette conversation (null = pas de limite connue).
+  /// La passerelle l'annonce dans le salon ; sinon, limites habituelles.
+  Future<int?> mediaLimit(RoomInfo room, String kind) async {
+    try {
+      for (final e in await api!.roomState(room.id)) {
+        if (e['type'] != 'com.beeper.room_features') continue;
+        final content = e['content'];
+        final file = content is Map ? content['file'] : null;
+        final caps = file is Map ? file[kind] : null;
+        final max = caps is Map ? caps['max_size'] : null;
+        if (max is num && max > 0) return max.toInt();
+      }
+    } catch (_) {}
+    return switch (networkOf(room)) {
+      Network.messenger || Network.instagram => 25 * 1000 * 1000,
+      Network.linkedin => 20 * 1024 * 1024,
+      Network.twitter => kind == 'm.image' ? 5 * 1024 * 1024 : 100 * 1024 * 1024,
+      Network.signal || Network.sms => 100 * 1024 * 1024,
+      _ => null,
+    };
+  }
+
+  /// Message qui remplace un fichier trop lourd pour le réseau : son nom, sa taille et le lien pour l'ouvrir.
+  Future<Map<String, dynamic>> _linkContent(
+      {required String kind, required String mxc, required String name, required String mime, required int size, String? thumb, String caption = ''}) async {
+    final url = await bigFileLinker!(mxc: mxc, name: name, mime: mime, size: size, thumb: thumb);
+    final icon = switch (kind) { 'm.image' => '📷', 'm.video' => '🎬', _ => '📎' };
+    final text = '${caption.isEmpty ? '' : '$caption\n'}$icon $name (${(size / 1000 / 1000).round()} Mo, lien valable 30 jours)\n$url';
+    return {'msgtype': 'm.text', 'body': text};
+  }
+
   /// Envoi d'une photo, vidéo ou d'un fichier de n'importe quelle taille, lu par morceaux (jamais en entier
   /// en mémoire), avec l'avancement affiché dans la bulle. En cas d'échec, « Réessayer » reprend le même fichier.
+  /// Plus lourd que ce que le réseau accepte (Messenger : 25 Mo) : la vidéo ou la photo est allégée toute seule ;
+  /// si ce n'est pas possible, le fichier d'origine part sous forme de lien. Jamais de refus pour la taille.
+  /// [uploadedMxc] : fichier d'origine déjà sur le serveur (nouvel essai), à ne pas renvoyer.
   Future<void> sendMedia(RoomInfo room, XFile file,
-      {required String mime, String? name, int? width, int? height, int? durationMs, String? replyTo, String? caption}) async {
+      {required String mime,
+      String? name,
+      int? width,
+      int? height,
+      int? durationMs,
+      String? replyTo,
+      String? caption,
+      String? uploadedMxc}) async {
     final filename = (name != null && name.isNotEmpty) ? name : (file.name.isNotEmpty ? file.name : 'fichier');
     final kind = mime.startsWith('image/') && mime != 'image/heic'
         ? 'm.image'
@@ -2486,16 +2550,57 @@ class AppStore extends ChangeNotifier {
         replyTo: replyTo);
     if (cap.isNotEmpty) local.caption = cap;
     local.progress = 0;
-    _pendingMedia[local.eventId] = (target) =>
-        sendMedia(target, file, mime: mime, name: name, width: width, height: height, durationMs: durationMs, caption: caption);
+    // l'original n'est jamais modifié : « Réessayer » repart de lui
+    final w0 = width, h0 = height;
+    var original = uploadedMxc;
+    _pendingMedia[local.eventId] = (target) => sendMedia(target, file,
+        mime: mime, name: name, width: w0, height: h0, durationMs: durationMs, caption: caption, uploadedMxc: original);
+    XFile? lighter;
     await _sendWithEcho(room, local, () async {
-      final size = await file.length();
+      var source = file;
+      var size = await file.length();
+      var sentMime = mime;
+      var sentName = filename;
+      var asLink = false;
+      final limit = size > _smallEnough ? await mediaLimit(room, kind) : null;
+      if (limit != null && size > limit) {
+        if (kind != 'm.file' && mediaFitter != null) {
+          local.preparing = true;
+          notifyListeners();
+          try {
+            var at = 0.0;
+            lighter = await mediaFitter!(file, mime, limit, (p) {
+              if (p - at < 0.01) return;
+              at = p;
+              local.progress = p;
+              notifyListeners();
+            });
+          } catch (_) {}
+          local.preparing = false;
+          local.progress = 0;
+          notifyListeners();
+        }
+        final n = lighter == null ? 0 : await lighter!.length();
+        if (n > 0 && n <= limit) {
+          source = lighter!;
+          size = n;
+          sentMime = kind == 'm.video' ? 'video/mp4' : 'image/jpeg';
+          final dot = filename.lastIndexOf('.');
+          sentName = '${dot > 0 ? filename.substring(0, dot) : filename}${kind == 'm.video' ? '.mp4' : '.jpg'}';
+          // dimensions relues sur la version allégée
+          width = null;
+          height = null;
+        } else {
+          // sans service de liens, on envoie quand même : le réseau décidera
+          asLink = bigFileLinker != null;
+        }
+      }
       // vidéo : une image de la vidéo part avec elle (vignette visible par tous, sur tous les appareils).
       // Si on n'y arrive pas, la vidéo part quand même, sans vignette.
       Map<String, dynamic>? thumbInfo;
-      if (kind == 'm.video' && videoThumbnailer != null && file.path.isNotEmpty) {
+      if (kind == 'm.video' && videoThumbnailer != null && source.path.isNotEmpty) {
         try {
-          final t = await videoThumbnailer!(file.path);
+          final t = await videoThumbnailer!(source.path);
           if (t != null) {
             final (bytes, tw, th) = t;
             final tmxc = await api!.upload(bytes, 'image/jpeg', 'vignette.jpg');
@@ -2516,7 +2621,8 @@ class AppStore extends ChangeNotifier {
         } catch (_) {}
       }
       var shown = 0.0;
-      final mxc = await api!.uploadStream(file.openRead(), size, mime, filename, onProgress: (p) {
+      final mxc = (asLink ? original : null) ??
+          await api!.uploadStream(source.openRead(), size, sentMime, sentName, onProgress: (p) {
         // pas plus d'un rafraîchissement par pour cent
         if (p - shown >= 0.01 || p >= 1) {
           shown = p;
@@ -2524,9 +2630,22 @@ class AppStore extends ChangeNotifier {
           notifyListeners();
         }
       });
+      if (asLink) {
+        original = mxc;
+        return _withReply(
+            await _linkContent(
+                kind: kind,
+                mxc: mxc,
+                name: filename,
+                mime: mime,
+                size: size,
+                thumb: thumbInfo?['thumbnail_url'] as String?,
+                caption: cap),
+            replyTo);
+      }
       if (kind == 'm.image' && (width == null || height == null) && size < 40 * 1024 * 1024) {
         try {
-          final codec = await ui.instantiateImageCodec(await file.readAsBytes());
+          final codec = await ui.instantiateImageCodec(await source.readAsBytes());
           final f = await codec.getNextFrame();
           width = f.image.width;
           height = f.image.height;
@@ -2535,11 +2654,11 @@ class AppStore extends ChangeNotifier {
       }
       return _withReply({
         'msgtype': kind,
-        'body': cap.isNotEmpty ? cap : filename,
-        'filename': filename,
+        'body': cap.isNotEmpty ? cap : sentName,
+        'filename': sentName,
         'url': mxc,
         'info': {
-          'mimetype': mime,
+          'mimetype': sentMime,
           'size': size,
           if (width != null) 'w': width,
           if (height != null) 'h': height,
@@ -2549,6 +2668,7 @@ class AppStore extends ChangeNotifier {
       }, replyTo);
     });
     local.progress = null;
+    if (lighter != null) unawaited(mediaDiscard?.call(lighter!) ?? Future.value());
     if (!local.failed) _pendingMedia.remove('local-$txn');
   }
 
@@ -2603,7 +2723,27 @@ class AppStore extends ChangeNotifier {
     }
     final txn = MatrixApi.txnId();
     final local = _localEcho(target, m.body, m.msgtype, txn, replyTo: reply);
-    await _sendWithEcho(target, local, () async => _withReply({
+    await _sendWithEcho(target, local, () async {
+      // déjà refusé (ou trop lourd pour cet autre réseau) : le fichier, déjà sur le serveur, part en lien
+      final size = m.size ?? 0;
+      final limit = size > _smallEnough && bigFileLinker != null ? await mediaLimit(target, m.msgtype) : null;
+      if (limit != null && size > limit) {
+        return _withReply(
+            await _linkContent(
+                kind: m.msgtype,
+                mxc: m.mxc!,
+                name: switch (m.msgtype) {
+                  'm.video' => 'Vidéo.mp4',
+                  'm.image' => 'Photo.jpg',
+                  _ => m.body.replaceFirst('📎 ', ''),
+                },
+                mime: m.mimetype ?? 'application/octet-stream',
+                size: size,
+                thumb: m.thumb,
+                caption: m.caption ?? ''),
+            reply);
+      }
+      return _withReply({
           'msgtype': m.msgtype,
           'body': m.body,
           'url': m.mxc,
@@ -2612,7 +2752,8 @@ class AppStore extends ChangeNotifier {
             if (m.durationMs != null) 'duration': m.durationMs,
           },
           if (m.voice) 'org.matrix.msc3245.voice': {},
-        }, reply));
+        }, reply);
+    });
   }
 
   void discard(Msg m) {

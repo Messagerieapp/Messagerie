@@ -31,6 +31,7 @@ class FakeMatrix {
   final sent = <Map<String, dynamic>>[]; // messages envoyés
   bool failReceipts = false;
   bool failSends = false;
+  bool failLinks = false; // service de liens du Cloud en panne
   bool failAccountWrites = false;
   final joined = <String>[]; // invitations acceptées par l'appli
   int failJoins = 0; // nombre de /join refusés avant d'accepter (serveur occupé)
@@ -255,6 +256,18 @@ class FakeMatrix {
         status = 404;
       } else {
         out = cloudSpace;
+      }
+    } else if (path == '/_cloud/liens' && req.method == 'POST') {
+      if (failLinks) {
+        status = 502;
+      } else {
+        final j = jsonDecode(body) as Map;
+        out = {
+          'token': 'jeton-lien',
+          'item': j['item'],
+          'url': 'https://maison.test/_cloud/l/jeton-lien',
+          'expires': DateTime.now().add(Duration(days: j['days'] as int)).millisecondsSinceEpoch,
+        };
       }
     } else if (path.startsWith('/_matrix/client/v3/rooms/') && path.contains('/state')) {
       final parts = path.split('/');

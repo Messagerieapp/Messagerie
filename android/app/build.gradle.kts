@@ -77,4 +77,8 @@ dependencies {
     // push : le serveur réveille le téléphone à l'arrivée d'un message (configuration lue sur le serveur)
     implementation("com.google.firebase:firebase-messaging:24.1.0")
     implementation("androidx.core:core-ktx:1.13.1")
+    // vidéo trop lourde pour un réseau : allégée par la puce vidéo du téléphone (même version que le lecteur vidéo)
+    implementation("androidx.media3:media3-transformer:1.9.2")
+    implementation("androidx.media3:media3-effect:1.9.2")
+    implementation("androidx.media3:media3-common:1.9.2")
 }

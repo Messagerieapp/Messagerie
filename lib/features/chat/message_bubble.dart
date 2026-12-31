@@ -221,7 +221,12 @@ class MessageBubble extends StatelessWidget {
             height: 18,
             child: CircularProgressIndicator(strokeWidth: 2.2, color: fg, value: p != null && p > 0 ? p : null)),
         const SizedBox(width: 8),
-        Text(p != null && p > 0 && p < 1 ? 'Envoi de $what… ${(p * 100).round()} %' : 'Envoi de $what…',
+        Text(
+            msg.preparing
+                ? 'Préparation de $what…${p != null && p > 0 ? ' ${(p * 100).round()} %' : ''}'
+                : p != null && p > 0 && p < 1
+                    ? 'Envoi de $what… ${(p * 100).round()} %'
+                    : 'Envoi de $what…',
             style: TextStyle(color: fg, fontFeatures: const [FontFeature.tabularFigures()])),
       ]);
     } else {

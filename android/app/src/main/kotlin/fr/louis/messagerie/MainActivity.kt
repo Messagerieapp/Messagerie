@@ -148,6 +148,16 @@ open class MainActivity : FlutterActivity() {
                 }
             }
         }
+        // vidéo trop lourde pour un réseau : version allégée
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/video").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                if (call.method != "shrink") result.notImplemented()
+                else VideoShrink.start(
+                    applicationContext, call.argument<String>("path") ?: "", call.argument<Number>("max")?.toLong() ?: 0L,
+                    { p -> try { ch.invokeMethod("progress", mapOf("id" to call.argument<String>("id"), "p" to p)) } catch (_: Throwable) {} },
+                    { out -> try { result.success(out) } catch (_: Throwable) {} })
+            }
+        }
         // conversation en mini-fenêtre par-dessus toutes les applis (bulles d'Android)
         bubbleChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fr.louis.messagerie/bulle").also { ch ->
             ch.setMethodCallHandler { call, result ->

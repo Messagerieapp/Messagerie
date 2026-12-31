@@ -22,6 +22,7 @@ import 'features/contacts/home_shell.dart';
 import 'features/desktop/desktop.dart';
 import 'features/notifications/notifications.dart';
 import 'features/share/share_in.dart';
+import 'features/media/fit_media.dart';
 import 'features/media/video_thumbs.dart';
 
 // Organisation du code : une brique par fonction, dans lib/features/<fonction>/,
@@ -39,6 +40,7 @@ Future<void> main() async {
   Diag.installCrashHandlers();
   await store.restoreHome(); // juste l'accueil ; l'historique, les notifications et la synchro suivent l'affichage
   store.videoThumbnailer = VideoThumbs.ofLocalFile; // vidéo envoyée : sa vignette part avec elle
+  FitMedia.install(); // fichier trop lourd pour un réseau : allégé, sinon envoyé en lien
   await Desktop.instance.init();
   FloatingPip.instance.init(); // Android : la mini-fenêtre reste à l'écran quand on quitte l'appli
   Presence.install(); // PC / web : « lu » automatique seulement si quelqu'un est devant
@@ -106,6 +108,7 @@ Future<void> bubbleMain() async {
   await Bubble.initInBubble();
   await store.restore();
   store.videoThumbnailer = VideoThumbs.ofLocalFile;
+  FitMedia.install(); // fichier trop lourd pour un réseau : allégé, sinon envoyé en lien
   runApp(const BubbleApp());
 }
 

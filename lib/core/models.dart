@@ -91,6 +91,10 @@ class Msg {
   String? caption;
   /// Aperçu de lien fourni par la passerelle (com.beeper.linkpreviews) : url, title, image, site.
   Map<String, String>? preview;
+  /// Taille du fichier joint (info.size), si connue.
+  int? size;
+  /// Vidéo ou photo en train d'être allégée pour le réseau (avant l'envoi lui-même).
+  bool preparing = false;
   /// Envoi en cours d'un gros fichier : avancement de 0 à 1 (null = inconnu).
   double? progress;
 
@@ -119,6 +123,7 @@ class Msg {
     this.thumb,
     this.caption,
     this.preview,
+    this.size,
   });
 
   bool get isImage => msgtype == 'm.image';
@@ -141,6 +146,7 @@ class Msg {
         if (edited) 'ed': 1,
         if (relayPending) 'rp': 1,
         if (thumb != null) 'th': thumb,
+        if (size != null) 'sz': size,
         if (caption != null) 'ca': caption,
         if (preview != null) 'pv': preview,
       };
@@ -162,6 +168,7 @@ class Msg {
         edited: j['ed'] == 1,
         relayPending: j['rp'] == 1,
         thumb: j['th'],
+        size: j['sz'],
         caption: j['ca'],
         preview: j['pv'] is Map ? Map<String, String>.from((j['pv'] as Map).map((k, v) => MapEntry('$k', '$v'))) : null,
       );

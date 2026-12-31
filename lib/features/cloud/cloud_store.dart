@@ -663,6 +663,25 @@ class CloudStore extends ChangeNotifier with _SharedLists {
     return l;
   }
 
+  static const _sentFolder = 'envois-par-lien';
+
+  /// Fichier trop lourd pour un réseau, déjà sur le serveur : rangé dans mon Cloud (dossier « Envoyés par lien »)
+  /// et partagé par un lien de 30 jours, annulable comme les autres. Renvoie l'adresse du lien.
+  Future<String> linkForMessage({required String mxc, required String name, required String mime, required int size, String? thumb}) async {
+    await _reset();
+    final folder = items[_sentFolder];
+    if (folder == null || folder.trashed != null) {
+      await _putItem(CloudItem(id: _sentFolder, kind: 'folder', name: 'Envoyés par lien'));
+    }
+    // nouvel essai : le fichier est déjà rangé, on ne le range pas deux fois
+    var it = items.values.where((i) => i.mxc == mxc && i.trashed == null).firstOrNull;
+    if (it == null) {
+      it = CloudItem(id: newId(), kind: 'file', name: name, parent: _sentFolder, mxc: mxc, mime: mime, size: size, thumb: thumb);
+      await _putItem(it);
+    }
+    return (await createLink(it, 30)).url;
+  }
+
   Future<void> revokeLink(CloudLink l) async {
     await store.api!.deleteJson('/_cloud/liens/${Uri.encodeComponent(l.token)}');
     links.remove(l);

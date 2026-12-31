@@ -11,6 +11,11 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.30
+- Plus de refus « fichier trop gros » : une vidéo ou une photo trop lourde pour le réseau (Messenger : 25 Mo) est allégée toute seule avant l'envoi, sur le téléphone.
+- Si ce n'est pas possible (vidéo très longue, document, envoi depuis le PC), ton contact reçoit un lien pour l'ouvrir, valable 30 jours. Tu les retrouves dans Cloud › Envoyés par lien.
+- Un ancien envoi refusé : « Réessayer » le fait partir en lien.
+
 ## 2.10.29
 - Administrateur : « Personnes et comptes » affiche maintenant tous les comptes (certains manquaient).
 - Touche une personne pour tout gérer : nom, mot de passe, déconnexion de ses appareils, blocage, suppression.
