@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'fr.modepodcast.tv'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'fr.modepodcast.tv'
+        minSdk 22          // Fire TV Stick 1re génération (Fire OS 5) et plus récentes
+        targetSdk 30       // Fire OS 8
+        versionCode 1
+        versionName '1.0'
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            // clé de test : suffit pour installer à la main sur sa propre Fire TV
+            signingConfig signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError false }
+}

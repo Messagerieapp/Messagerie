@@ -1,0 +1,33 @@
+name: Appli Fire TV « Mode Podcast »
+
+# Compile l'APK de l'appli Fire TV (dossier fire-tv-podcast). N'utilise aucun secret.
+on:
+  push:
+    paths: ['fire-tv-podcast/**', '.github/workflows/podcast.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - working-directory: fire-tv-podcast
+        run: gradle --no-daemon assembleRelease
+      - run: |
+          mkdir out
+          cp fire-tv-podcast/app/build/outputs/apk/release/app-release.apk out/ModePodcast.apk
+          cp fire-tv-podcast/installer/* out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ModePodcast
+          path: out/

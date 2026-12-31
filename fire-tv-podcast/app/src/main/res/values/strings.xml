@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mode Podcast</string>
+    <string name="service_description">Un appui long sur la touche choisie met l\'écran dans le noir, le son continue. N\'importe quelle autre touche rallume l\'image. L\'appli ne lit rien de ce que tu regardes et n\'envoie rien sur Internet.</string>
+</resources>
