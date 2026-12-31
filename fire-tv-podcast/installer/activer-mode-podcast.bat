@@ -27,7 +27,7 @@ set IP=
 set IP2=
 if exist "ip.txt" set /p IP=<ip.txt
 if defined IP (
-  echo  Fire TV : %IP%   (Entree pour confirmer, ou tape une autre adresse)
+  echo  Fire TV : %IP%   - Entree pour confirmer, ou tape une autre adresse
   set /p IP2= Adresse IP : 
   if defined IP2 set IP=!IP2!
 ) else (
