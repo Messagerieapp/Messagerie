@@ -24,6 +24,7 @@ if not exist "platform-tools\adb.exe" (
 set ADB=platform-tools\adb.exe
 
 set IP=
+set IP2=
 if exist "ip.txt" set /p IP=<ip.txt
 if defined IP (
   echo  Fire TV : %IP%   (Entree pour confirmer, ou tape une autre adresse)
