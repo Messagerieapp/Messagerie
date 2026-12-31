@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.34
+- Messages programmés : plus de risque qu'un message parte en double (le téléphone laisse le serveur l'envoyer, et ne prend le relais qu'au bout d'une minute).
+
 ## 2.10.33
 - Nouvelle section « Mailing » (puce en haut de l'accueil, ou menu ⋮) : crée un groupe, par exemple « Nouvel an », écris une fois, et chacun reçoit le message dans sa propre conversation, sans voir les autres.
 - L'accueil reste propre : un envoi groupé ne fait pas remonter les conversations, seules celles des personnes qui répondent apparaissent.

@@ -101,7 +101,7 @@ void main() {
     }
 
     final now = DateTime(2026, 12, 4, 9);
-    final past = now.subtract(const Duration(minutes: 1)).millisecondsSinceEpoch;
+    final past = now.subtract(const Duration(minutes: 2)).millisecondsSinceEpoch;
     final later = now.add(const Duration(hours: 3)).millisecondsSinceEpoch;
 
     test('envoyé à l\'heure, retiré de la liste, une seule fois', () async {
@@ -137,6 +137,14 @@ void main() {
       expect(hs.accountData[outboxUrlType]!['items'], isEmpty);
       expect(p.getInt('outboxNext'), isNull);
       c.close();
+    });
+
+    test('à l\'heure pile, le téléphone laisse le serveur envoyer (pas de doublon)', () async {
+      final p = await prep([
+        {'id': 'o1', 'roomId': '!wa1:test.local', 'text': 'Bonne année', 'at': now.millisecondsSinceEpoch},
+      ]);
+      await sendDueOutbox(http.Client(), p, hs.url, 'jeton', FakeMatrix.me, now: now.add(const Duration(seconds: 20)));
+      expect(hs.sent, isEmpty);
     });
 
     test('rien de dû : aucune requête d\'envoi', () async {

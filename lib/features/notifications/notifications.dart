@@ -943,6 +943,10 @@ Future<void> pushWake() async {
   }
 }
 
+/// Le serveur envoie à l'heure (il regarde toutes les 15 s), l'appli ouverte prend le relais après 60 s, et ce
+/// service en dernier. Tous à la même seconde, un message pouvait partir en double, surtout un envoi à plusieurs.
+const kOutboxGrace = Duration(seconds: 90);
+
 /// Messages programmés arrivés à l'heure : envoyés d'ici, même appli fermée. La liste est partagée
 /// (compte Matrix) : on retire d'abord les messages de la liste, puis on envoie, pour qu'un seul
 /// appareil les envoie. Le numéro de transaction fixe évite tout doublon avec l'appli.
@@ -950,7 +954,7 @@ Future<void> pushWake() async {
 Future<void> sendDueOutbox(http.Client client, SharedPreferences p, String hs, String token, String? me,
     {DateTime? now}) async {
   final next = p.getInt('outboxNext');
-  final t = (now ?? DateTime.now()).millisecondsSinceEpoch;
+  final t = (now ?? DateTime.now()).subtract(kOutboxGrace).millisecondsSinceEpoch;
   if (next == null || next > t || me == null) return;
   final h = {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
   final url = Uri.parse('$hs/_matrix/client/v3/user/${Uri.encodeComponent(me)}/account_data/${Outbox.type}');
@@ -1159,8 +1163,8 @@ class _BackgroundSync extends TaskHandler {
           var wait = const Duration(minutes: 5);
           final next = p.getInt('outboxNext');
           if (next != null) {
-            // un message programmé : réveil pile à son heure
-            final d = Duration(milliseconds: next - DateTime.now().millisecondsSinceEpoch + 1000);
+            // un message programmé : réveil juste après son heure, au cas où le serveur ne l'aurait pas envoyé
+            final d = Duration(milliseconds: next - DateTime.now().millisecondsSinceEpoch + kOutboxGrace.inMilliseconds + 1000);
             if (d < wait) wait = d.isNegative ? Duration.zero : d;
           }
           await Future.any([_poke!.future, Future.delayed(wait)]);
