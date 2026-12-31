@@ -20,6 +20,7 @@ import 'features/assistant/ok_claude.dart';
 import 'features/auth/login_page.dart';
 import 'features/contacts/home_shell.dart';
 import 'features/desktop/desktop.dart';
+import 'features/desktop/safe_backspace.dart';
 import 'features/notifications/notifications.dart';
 import 'features/share/share_in.dart';
 import 'features/media/fit_media.dart';
@@ -199,7 +200,7 @@ class _MessagerieAppState extends State<MessagerieApp> {
         builder: (context, child) => ColoredBox(
           color: Theme.of(context).colorScheme.surface,
           // mini-fenêtre flottante (message ou liste) par-dessus toute l'appli
-          child: SafeArea(top: false, child: MouseBackButton(child: FloatingNoteLayer(child: child ?? const SizedBox.shrink()))),
+          child: SafeArea(top: false, child: SafeBackspace(child: MouseBackButton(child: FloatingNoteLayer(child: child ?? const SizedBox.shrink())))),
         ),
         home: ListenableBuilder(
           listenable: store,

@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.31
+- Sur PC : la touche Effacer n'enlève plus tout le message d'un coup quand Alt ou Alt Gr est encore enfoncée (après un @ ou un €, par exemple), seulement la dernière lettre.
+
 ## 2.10.30
 - Plus de refus « fichier trop gros » : une vidéo ou une photo trop lourde pour le réseau (Messenger : 25 Mo) est allégée toute seule avant l'envoi, sur le téléphone.
 - Si ce n'est pas possible (vidéo très longue, document, envoi depuis le PC), ton contact reçoit un lien pour l'ouvrir, valable 30 jours. Tu les retrouves dans Cloud › Envoyés par lien.
