@@ -4,6 +4,7 @@ import '../../core/app.dart';
 import '../chat/conversation.dart';
 import '../chat/schedule.dart';
 import '../common/widgets.dart';
+import '../contacts/device_contacts.dart';
 import '../contacts/tags.dart';
 import 'broadcast.dart';
 
@@ -94,11 +95,35 @@ class _SendGroupEditPageState extends State<SendGroupEditPage> {
   final _q = TextEditingController();
   final _members = <String, SendMember>{}; // clé du contact -> membre
   final _missing = <SendMember>[]; // conversations introuvables pour l'instant : jamais retirées en silence
+  final _phones = <String, (String, String)>{}; // contacts du répertoire sans conversation : numéro court -> (nom, numéro)
   bool _saving = false;
+  String? _progress;
+
+  /// Contacts du téléphone sans conversation : (clé, nom, numéro), un mobile de préférence.
+  List<(String, String, String)> get _book {
+    final out = <(String, String, String)>[];
+    final seen = <String>{};
+    for (final d in DeviceContacts.unlinked) {
+      final nums = [for (final p in d.phones) p.number].where((n) => ContactsData.cardValueKey('phones', n).length >= 9).toList();
+      if (nums.isEmpty) continue;
+      final n = nums.firstWhere((n) => RegExp(r'^[67]').hasMatch(ContactsData.cardValueKey('phones', n)), orElse: () => nums.first);
+      final k = ContactsData.cardValueKey('phones', n);
+      if (seen.add(k)) out.add((k, (d.displayName ?? '').trim().isEmpty ? n : d.displayName!, n));
+    }
+    return out;
+  }
+
+  Future<void> _loadBook({bool ask = false}) async {
+    if (!DeviceContacts.available) return;
+    if (ask && !await DeviceContacts.requestPermission()) return;
+    await DeviceContacts.sync();
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
+    _loadBook();
     final g = widget.group;
     if (g == null) return;
     for (final r in recipientsOf(g)) {
@@ -130,10 +155,40 @@ class _SendGroupEditPageState extends State<SendGroupEditPage> {
       members: [..._members.values, ..._missing],
       log: store.sendGroups.where((x) => x.id == widget.group?.id).firstOrNull?.log ?? const [],
     );
-    final ok = await store.saveSendGroup(g);
+    // enregistré tout de suite : la préparation des contacts du répertoire peut prendre un moment
+    var ok = await store.saveSendGroup(g);
+    final failed = <String>[];
+    if (ok && _phones.isNotEmpty) {
+      final added = <SendMember>[];
+      final list = _phones.values.toList();
+      for (final (i, (who, number)) in list.indexed) {
+        if (mounted) setState(() => _progress = 'Préparation ${i + 1} sur ${list.length} : $who');
+        final room = await store.openForMailing(who, number);
+        room == null ? failed.add(who) : added.add(SendMember(room.id, name: who));
+      }
+      if (added.isNotEmpty) {
+        ok = await store.saveSendGroup(SendGroup(id: g.id, name: g.name, log: g.log, members: [...g.members, ...added]));
+      }
+    }
     if (!mounted) return;
-    setState(() => _saving = false);
+    setState(() {
+      _saving = false;
+      _progress = null;
+    });
     if (!ok) return toast(context, 'Pas de connexion au serveur, réessaie dans un instant');
+    if (failed.isNotEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('${_people(failed.length)} pas ajoutée${failed.length > 1 ? 's' : ''}'),
+          content: SingleChildScrollView(
+              child: Text('${failed.join(', ')}\n\nImpossible d\'ouvrir une conversation par WhatsApp ou par SMS. '
+                  'Vérifie qu\'ils sont connectés dans Réglages → Mes réseaux. Les autres sont bien dans le groupe.')),
+          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ),
+      );
+      if (!mounted) return;
+    }
     Navigator.of(context).pop(g.id);
   }
 
@@ -143,6 +198,8 @@ class _SendGroupEditPageState extends State<SendGroupEditPage> {
     final all = store.contacts(focus: false).where((c) => c.rooms.isNotEmpty).toList();
     final q = AppStore.normalize(_q.text);
     final list = q.isEmpty ? all : all.where((c) => AppStore.normalize(c.name).contains(q)).toList();
+    final book = _book.where((b) => q.isEmpty || AppStore.normalize(b.$2).contains(q) || b.$3.replaceAll(' ', '').contains(_q.text.trim())).toList();
+    final total = _members.length + _phones.length;
     // raccourci : toute une étiquette d'un coup (« Famille »), sans les conversations de groupe
     final tags = [
       for (final t in allTags())
@@ -195,8 +252,21 @@ class _SendGroupEditPageState extends State<SendGroupEditPage> {
           ),
         Expanded(
           child: ListView.builder(
-            itemCount: list.length,
+            itemCount: list.length + 1 + book.length,
             itemBuilder: (_, i) {
+              if (i == list.length) return _bookHeader(book.length);
+              if (i > list.length) {
+                final (k, name, number) = book[i - list.length - 1];
+                final on = _phones.containsKey(k);
+                return ListTile(
+                  leading: PlainAvatar(name: name, radius: 20),
+                  title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(number),
+                  trailing: Icon(on ? Icons.check_circle_rounded : Icons.circle_outlined,
+                      color: on ? scheme.primary : scheme.outlineVariant),
+                  onTap: _saving ? null : () => setState(() => on ? _phones.remove(k) : _phones[k] = (name, number)),
+                );
+              }
               final c = list[i];
               final on = _members.containsKey(c.key);
               return ListTile(
@@ -214,14 +284,47 @@ class _SendGroupEditPageState extends State<SendGroupEditPage> {
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              onPressed: _members.isEmpty || _saving ? null : _save,
-              child: Text(_members.isEmpty ? 'Choisis des personnes' : 'Enregistrer (${_people(_members.length)})'),
-            ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (_progress != null) ...[
+                Text(_progress!, maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 6),
+                const LinearProgressIndicator(),
+                const SizedBox(height: 8),
+              ],
+              FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                onPressed: total == 0 || _saving ? null : _save,
+                child: Text(total == 0 ? 'Choisis des personnes' : 'Enregistrer (${_people(total)})'),
+              ),
+            ]),
           ),
         ),
       ]),
+    );
+  }
+}
+
+/// Titre de la partie « répertoire du téléphone », ou comment y accéder.
+extension on _SendGroupEditPageState {
+  Widget _bookHeader(int count) {
+    if (!DeviceContacts.available) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 16),
+        child: Text('Les contacts de ton répertoire s\'ajoutent depuis le téléphone.', textAlign: TextAlign.center),
+      );
+    }
+    if (DeviceContacts.lastRead < 0) {
+      return ListTile(
+        leading: const Icon(Icons.contacts_outlined),
+        title: const Text('Ajouter ceux du répertoire du téléphone'),
+        subtitle: const Text('Touche pour autoriser l\'accès aux contacts'),
+        onTap: () => _loadBook(ask: true),
+      );
+    }
+    if (count == 0) return const SizedBox.shrink();
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+      child: Text('RÉPERTOIRE DU TÉLÉPHONE (par WhatsApp, sinon SMS)', style: TextStyle(fontSize: 12, letterSpacing: 0.5)),
     );
   }
 }
@@ -259,14 +362,14 @@ class _BroadcastComposePageState extends State<BroadcastComposePage> {
     setState(() {});
   }
 
-  Future<bool> _confirm(String title, String text, String action) async =>
+  Future<bool> _confirm(String title, String text, String action, {String no = 'Annuler'}) async =>
       await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(title),
           content: SingleChildScrollView(child: Text(text)),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(no)),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
           ],
         ),
@@ -312,6 +415,47 @@ class _BroadcastComposePageState extends State<BroadcastComposePage> {
     await _sender.retry(g.id);
   }
 
+  static DateTime _startOf(List<OutboxItem> l) =>
+      DateTime.fromMillisecondsSinceEpoch(l.map((x) => x.at ?? 0).reduce((a, b) => a < b ? a : b));
+
+  /// Le texte tel qu'il a été écrit, avec {prénom}.
+  String _rawText(SendGroup g, List<OutboxItem> l) {
+    final at = _startOf(l).millisecondsSinceEpoch;
+    for (final x in g.log.reversed) {
+      final rx = l.first;
+      if (x.at <= at && at - x.at < 10 * 60000 && x.matches(rx.roomId, at, rx.text)) return x.text;
+    }
+    return l.first.text;
+  }
+
+  static const _tooLate = 'Trop tard ou pas de connexion : rien n\'a été changé';
+
+  Future<void> _cancelPlanned(String batch, int n) async {
+    if (!await _confirm('Annuler l\'envoi programmé ?', 'Rien ne partira pour ${n > 1 ? 'ces $n personnes' : 'cette personne'}.', 'Annuler l\'envoi', no: 'Garder')) return;
+    final ok = await store.cancelTagged(batch);
+    if (mounted) toast(context, ok ? 'Envoi annulé' : _tooLate);
+  }
+
+  Future<void> _editPlanned(SendGroup g, String batch, List<OutboxItem> items) async {
+    final r = await editScheduled(context, text: _rawText(g, items), at: _startOf(items));
+    if (r == null || !mounted) return;
+    final (text, at) = r;
+    final moved = at.difference(_startOf(items)).abs() > const Duration(seconds: 1);
+    // noté d'abord : les conversations restent hors de l'accueil avec le nouveau texte aussi
+    if (!await store.logMailing(g.id, MailingLog.of(at, text, items.map((x) => x.roomId)))) {
+      if (mounted) toast(context, _tooLate);
+      return;
+    }
+    final byRoom = {
+      for (final c in store.contacts(includeTrash: true))
+        for (final x in c.rooms) x.id: c
+    };
+    final ok = await store.changeTagged(
+        batch, (id) => byRoom[id] == null ? text.replaceAll(kFirstName, '').trim() : personalize(text, byRoom[id]!),
+        at: moved ? at : null);
+    if (mounted) toast(context, ok ? 'Modifié, envoi ${_when(at)}' : _tooLate);
+  }
+
   Future<void> _delete(SendGroup g) async {
     if (!await _confirm('Supprimer « ${g.name} » ?', 'Tes contacts et vos conversations restent. Seul le groupe disparaît.', 'Supprimer')) return;
     final ok = await store.deleteSendGroup(g.id);
@@ -335,7 +479,11 @@ class _BroadcastComposePageState extends State<BroadcastComposePage> {
           if (g == null) return Scaffold(appBar: AppBar(), body: const Center(child: Text('Ce groupe n\'existe plus.')));
           final to = recipientsOf(g);
           final run = _sender.runOf(g.id);
-          final planned = store.outboxTagged(_tag);
+          // un même groupe peut avoir plusieurs envois programmés : un par lot (« envoi-g1.<lot>.<numéro> »)
+          final planned = <String, List<OutboxItem>>{};
+          for (final x in store.outboxTagged(_tag)) {
+            (planned[x.id.substring(0, x.id.lastIndexOf('.'))] ??= []).add(x);
+          }
           final busy = run?.busy ?? false;
           final ready = _text.text.trim().isNotEmpty && to.isNotEmpty && !busy;
           final preview = to.where((r) => personalize(_text.text, r.contact) != _text.text.trim()).firstOrNull;
@@ -356,24 +504,27 @@ class _BroadcastComposePageState extends State<BroadcastComposePage> {
               Expanded(
                 child: ListView(children: [
                   if (run != null) _RunCard(run: run, onRetry: () => _retry(g, run), onClose: () => _sender.clear(g.id)),
-                  if (planned.isNotEmpty)
+                  for (final e in planned.entries)
                     Card(
                       margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                      child: ListTile(
-                        leading: const Icon(Icons.schedule_send),
-                        title: Text('Programmé pour ${_people(planned.length)}'),
-                        subtitle: Text(
-                            '${_when(DateTime.fromMillisecondsSinceEpoch(planned.map((x) => x.at ?? 0).reduce((a, b) => a < b ? a : b)))}\n${planned.first.text}',
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis),
-                        trailing: TextButton(
-                          onPressed: () async {
-                            final ok = await store.cancelTagged(_tag);
-                            if (context.mounted) toast(context, ok ? 'Envoi annulé' : 'Pas de connexion au serveur, réessaie');
-                          },
-                          child: const Text('Annuler'),
+                      child: Column(children: [
+                        ListTile(
+                          leading: const Icon(Icons.schedule_send),
+                          title: Text('Programmé pour ${_people(e.value.length)}, ${_when(_startOf(e.value))}'),
+                          subtitle: Text(_rawText(g, e.value), maxLines: 4, overflow: TextOverflow.ellipsis),
+                          onTap: () => _editPlanned(g, e.key, e.value),
                         ),
-                      ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                          child: Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
+                            TextButton(onPressed: () => _cancelPlanned(e.key, e.value.length), child: const Text('Annuler l\'envoi')),
+                            FilledButton.tonalIcon(
+                                onPressed: () => _editPlanned(g, e.key, e.value),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                label: const Text('Modifier')),
+                          ]),
+                        ),
+                      ]),
                     ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),

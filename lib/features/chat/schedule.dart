@@ -71,8 +71,18 @@ Future<DateTime?> pickScheduleTime(BuildContext context, {DateTime? initial}) as
 
 /// Modifier un message programmé : texte et heure.
 Future<void> editOutbox(BuildContext context, OutboxItem item) async {
-  final ctrl = TextEditingController(text: item.text);
-  var at = item.at == null ? null : DateTime.fromMillisecondsSinceEpoch(item.at!);
+  final r = await _editDialog(context, item.text, item.at == null ? null : DateTime.fromMillisecondsSinceEpoch(item.at!));
+  if (r != null) await store.updateOutbox(item, text: r.$1, at: r.$2);
+}
+
+/// Même fenêtre pour un envoi à plusieurs. null : rien à changer.
+Future<(String, DateTime)?> editScheduled(BuildContext context, {required String text, required DateTime at}) async {
+  final r = await _editDialog(context, text, at);
+  return r == null ? null : (r.$1, r.$2 ?? at);
+}
+
+Future<(String, DateTime?)?> _editDialog(BuildContext context, String initial, DateTime? at) async {
+  final ctrl = TextEditingController(text: initial);
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -100,7 +110,7 @@ Future<void> editOutbox(BuildContext context, OutboxItem item) async {
     ),
   );
   final text = ctrl.text.trim();
-  if (ok == true && text.isNotEmpty) await store.updateOutbox(item, text: text, at: at);
+  return ok == true && text.isNotEmpty ? (text, at) : null;
 }
 
 /// « aujourd'hui à 18h00 », « demain à 9h00 », « vendredi 5/12 à 9h00 ».

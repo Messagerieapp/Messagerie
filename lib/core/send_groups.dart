@@ -25,7 +25,14 @@ class SendGroup {
             ]),
       ];
 
-  static Map<String, dynamic> listToJson(List<SendGroup> l) => {
+  /// Conversations ouvertes seulement pour un envoi groupé (contact du répertoire) : salon -> heure d'ouverture.
+  static Map<String, int> openedFromJson(Object? j) => {
+        for (final e in (j is Map && j['opened'] is Map ? j['opened'] as Map : const {}).entries)
+          if (e.value is num) '${e.key}': (e.value as num).toInt(),
+      };
+
+  static Map<String, dynamic> listToJson(List<SendGroup> l, [Map<String, int> opened = const {}]) => {
+        if (opened.isNotEmpty) 'opened': opened,
         'groups': [
           for (final g in l)
             {

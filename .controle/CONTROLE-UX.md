@@ -29,6 +29,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Légende reçue sur une photo ou un fichier (WhatsApp…) affichée sous l'image ; vidéo envoyée = vraie vidéo, pas un fichier `[garde]` (flow_test « légende reçue »).
 - Transférer : appui long sur un message → Transférer → une ou plusieurs conversations ; une photo transférée garde le même média `[garde]` (flow_test « transférer un message »).
 - Mailing : un envoi groupé ne fait jamais remonter une conversation sur l'accueil (ni sur l'autre appareil, ni programmé) ; une réponse, si `[garde]` (envoi_groupe_test).
+- Mailing : contact du répertoire sans conversation = conversation ouverte sans rien envoyer, cachée de l'accueil jusqu'à une réponse ; envoi programmé modifiable, jamais renvoyé s'il est déjà parti `[garde]` (envoi_groupe_test).
 - Mailing (puce et ⋮ de l'accueil) : chacun le reçoit dans sa conversation, une seule fois, jamais dans un groupe commun ; un échec n'arrête pas les autres ; appli fermée au milieu = reprise sans doublon ; membres gardés même si un contact est renommé ou regroupé `[garde]` (envoi_groupe_test).
 - Messages programmés gardés après un redémarrage, même si on en programme un autre `[garde]` (envoi_groupe_test).
 - Couper une conversation (1 h, 8 h, 1 semaine, toujours) : aucune notification appli ouverte ou fermée, cloche barrée sur l'accueil, revient seule à l'heure dite, synchronisé sur tous les appareils `[garde]` (flow_test « couper une conversation »). Une conversation coupée reste visible sur l'accueil, même pendant « Off travail » (seule la règle pro cache).

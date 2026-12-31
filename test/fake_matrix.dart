@@ -34,6 +34,8 @@ class FakeMatrix {
   final bridgeAnswers = <Map<String, dynamic>>[];
   final sent = <Map<String, dynamic>>[]; // messages envoyés
   bool failReceipts = false;
+  /// Numéros joignables par les passerelles : numéro -> réseaux (« whatsapp », « gmessages »).
+  final dmNetworks = <String, Set<String>>{};
   bool failSends = false;
   bool failLinks = false; // service de liens du Cloud en panne
   bool failAccountWrites = false;
@@ -295,6 +297,16 @@ class FakeMatrix {
     } else if (path == '/_matrix/media/v3/upload') {
       uploads.add(raw.length);
       out = {'content_uri': 'mxc://test.local/envoi${requests.length}'};
+    } else if (path.startsWith('/_bridge/') && path.contains('/v3/create_dm/')) {
+      final net = path.split('/')[2], number = Uri.decodeComponent(path.split('/').last);
+      if (dmNetworks[number]?.contains(net) ?? false) {
+        final id = '!$net${number.substring(1)}:test.local';
+        invite(id, protocol: net, people: {'@${net}_${number.substring(1)}:test.local': number});
+        out = {'dm_room_mxid': id};
+      } else {
+        status = 404;
+        out = {'errcode': 'M_NOT_FOUND', 'error': 'inconnu'};
+      }
     } else if (path.startsWith('/_bridge/') && path.contains('/v3/login/')) {
       if (path.endsWith('/v3/login/flows')) {
         out = {

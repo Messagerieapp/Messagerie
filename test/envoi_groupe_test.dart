@@ -162,6 +162,62 @@ void main() {
     await end();
   });
 
+  test('contact du répertoire : conversation ouverte sans rien envoyer, cachée de l\'accueil jusqu\'à la réponse', () async {
+    await begin();
+    hs.dmNetworks.addAll({'+33611111111': {'whatsapp', 'gmessages'}, '+33622222222': {'gmessages'}});
+    Future<RoomInfo?> open(String n, String p) => s.openForMailing(n, p, poll: const Duration(milliseconds: 20));
+    final zoe = await open('Zoé Petit', '06 11 11 11 11');
+    final tom = await open('Tom', '0622222222');
+    expect(zoe!.id, contains('whatsapp'));
+    expect(tom!.id, contains('gmessages'), reason: 'pas sur WhatsApp : par SMS');
+    expect(await open('Personne', '0633333333'), isNull);
+    expect((await open('Déjà là', '+33612345678'))!.id, num, reason: 'conversation existante reprise');
+    expect(hs.sent, isEmpty);
+    Contact c() => s.contacts().firstWhere((c) => c.rooms.any((r) => r.id == zoe.id));
+    expect(c().name, 'Zoé Petit');
+    expect(personalize('Bonne année {prénom} !', c(), via: s), 'Bonne année Zoé !');
+    expect(s.onlyMailing(c()), true);
+    await s.saveSendGroup(group([zoe.id]));
+    await s.logMailing('g1', MailingLog.of(DateTime.now(), 'Coucou', [zoe.id]));
+    await s.sendText(zoe, 'Coucou');
+    expect(s.onlyMailing(c()), true);
+    expect(SendGroup.openedFromJson(hs.accountData[SendGroup.type]).keys, {zoe.id, tom.id});
+    hs.push(zoe.id, '@whatsapp_33611111111:test.local', 'Merci !');
+    await until(() => !s.onlyMailing(c()));
+    expect(s.contacts().any((c) => s.onlyMailing(c) && c.rooms.any((r) => r.id == lea)), false);
+    await end();
+  });
+
+  test('envoi programmé : texte et heure modifiables ; déjà parti ou imminent = rien ne change', () async {
+    await begin();
+    final at = DateTime.now().add(const Duration(hours: 1));
+    await s.scheduleText(s.rooms[num]!, 'Autre', at: at);
+    await s.scheduleMany([(s.rooms[lea]!, 'Bonne année Léa'), (s.rooms[num]!, 'Bonne année')], at, tag: 'envoi-g1');
+    List items() => hs.accountData[Outbox.type]!['items'] as List;
+    final ids = [for (final x in items()) x['id']];
+    expect(await s.changeTagged('envoi-g1', (id) => id == lea ? 'Bisous Léa' : 'Bisous'), true);
+    expect(items().map((x) => x['text']), ['Autre', 'Bisous Léa', 'Bisous']);
+    expect(items().map((x) => x['id']), ids, reason: 'même identifiant : jamais envoyé deux fois');
+    expect(items()[1]['at'], at.millisecondsSinceEpoch);
+    expect(s.outboxTagged('envoi-g1').first.text, 'Bisous Léa');
+    // le serveur en a déjà envoyé un : il ne revient pas dans la liste
+    hs.accountData[Outbox.type] = {'items': items().where((x) => x['text'] != 'Bisous Léa').toList()};
+    final later = at.add(const Duration(hours: 1));
+    expect(await s.changeTagged('envoi-g1', (_) => 'Fin', at: later), true);
+    expect(items().map((x) => x['text']), ['Autre', 'Fin']);
+    expect(items().last['at'], later.millisecondsSinceEpoch);
+    // hors ligne : rien ne change, et rien ne repart plus tard en douce
+    hs.failAccountWrites = true;
+    expect(await s.changeTagged('envoi-g1', (_) => 'Non'), false);
+    hs.failAccountWrites = false;
+    expect(s.outboxTagged('envoi-g1').single.text, 'Fin');
+    // à quelques secondes du départ : trop tard
+    expect(await s.changeTagged('envoi-g1', (_) => 'x', at: DateTime.now().add(const Duration(seconds: 5))), true);
+    expect(await s.changeTagged('envoi-g1', (_) => 'Trop tard'), false);
+    expect(items().last['text'], 'x');
+    await end();
+  });
+
   testWidgets('créer un groupe, écrire, confirmer', (t) async {
     t.view.physicalSize = const Size(400, 800);
     t.view.devicePixelRatio = 1;
@@ -208,6 +264,28 @@ void main() {
     await t.pump();
     expect(web.sent.length, 2);
     expect(find.text('Envoyé à 2 sur 2'), findsOneWidget);
+    // un envoi programmé se modifie depuis le groupe, avec {prénom}
+    await t.runAsync(() async {
+      final g = store.sendGroups.single;
+      final to = recipientsOf(g);
+      final at = DateTime.now().add(const Duration(hours: 2));
+      await store.logMailing(g.id, MailingLog.of(at, 'Bisous {prénom}', to.map((r) => r.room.id)));
+      await store.scheduleMany([for (final r in to) (r.room, personalize('Bisous {prénom}', r.contact))], at, tag: 'envoi-${g.id}');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Bisous {prénom}'), findsOneWidget);
+    await t.tap(find.text('Modifier'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Bisous {prénom}'), 'Gros bisous {prénom}');
+    await t.runAsync(() async {
+      await t.tap(find.text('Enregistrer'));
+      for (var i = 0; i < 40; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+        await Future.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    expect({for (final x in web.accountData[Outbox.type]!['items'] as List) x['text']}, {'Gros bisous Alex', 'Gros bisous Léa'});
+    expect(find.text('Gros bisous {prénom}'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.runAsync(() async {
       await store.logout();

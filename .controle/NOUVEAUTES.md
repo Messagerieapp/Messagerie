@@ -11,6 +11,10 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.35
+- Mailing : tu peux aussi choisir les contacts du répertoire de ton téléphone avec qui tu n'as pas encore de conversation (par WhatsApp, sinon par SMS). Ils n'apparaissent sur l'accueil que s'ils répondent.
+- Mailing : un envoi programmé se modifie (texte et heure) d'une touche, ou s'annule.
+
 ## 2.10.34
 - Messages programmés : plus de risque qu'un message parte en double (le téléphone laisse le serveur l'envoyer, et ne prend le relais qu'au bout d'une minute).
 

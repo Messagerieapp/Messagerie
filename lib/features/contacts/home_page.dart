@@ -570,6 +570,8 @@ class _HomePageState extends State<HomePage> {
     if (_tag == null && _query.isEmpty && !(favMode == 'tab' && _favTab)) {
       contacts = contacts.where((c) => !store.hiddenInAll(c)).toList();
     }
+    // ouverte pour un envoi groupé et restée sans réponse : elle n'apparaît que dans Mailing (et la recherche)
+    if (_query.isEmpty) contacts = contacts.where((c) => !store.onlyMailing(c)).toList();
     if (_query.isNotEmpty) {
       final q = AppStore.normalize(_query);
       contacts = contacts.where((c) => AppStore.normalize(c.name).contains(q)).toList();

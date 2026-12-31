@@ -313,6 +313,7 @@ class AppStore extends ChangeNotifier {
     data = ContactsData();
     outbox = Outbox();
     sendGroups = [];
+    mailingOpened = {};
     _accountToFetch.clear();
     mailConfig = null;
     cloudRoomId = null;
@@ -362,6 +363,7 @@ class AppStore extends ChangeNotifier {
     if (!mine(SendGroup.type)) {
       if (c['sendGroups'] is Map) {
         sendGroups = SendGroup.listFromJson(c['sendGroups']);
+        mailingOpened = SendGroup.openedFromJson(c['sendGroups']);
       } else {
         _accountToFetch.add(SendGroup.type);
       }
@@ -379,6 +381,7 @@ class AppStore extends ChangeNotifier {
           outbox.items.addAll(Outbox.fromJson(m).items.where((x) => !have.contains(x.id)));
           unawaited(_publishOutboxNext());
         } else {
+          mailingOpened = {...SendGroup.openedFromJson(m), ...mailingOpened};
           final have = {for (final g in sendGroups) g.id};
           sendGroups = [...sendGroups, ...SendGroup.listFromJson(m).where((g) => !have.contains(g.id))];
         }
@@ -501,7 +504,7 @@ class AppStore extends ChangeNotifier {
         'contacts': data.toJson(),
         'settings': settings.toJson(),
         if (!_accountToFetch.contains(Outbox.type)) 'outbox': outbox.toJson(),
-        if (!_accountToFetch.contains(SendGroup.type)) 'sendGroups': SendGroup.listToJson(sendGroups),
+        if (!_accountToFetch.contains(SendGroup.type)) 'sendGroups': SendGroup.listToJson(sendGroups, mailingOpened),
         'rooms': [for (final r in rooms.values) r.toJson()],
       };
 
@@ -680,6 +683,7 @@ class AppStore extends ChangeNotifier {
       }
       if (ev['type'] == SendGroup.type && !_dirtyAccount.containsKey(SendGroup.type) && !_writingAccount.contains(SendGroup.type)) {
         sendGroups = SendGroup.listFromJson(ev['content']);
+        mailingOpened = SendGroup.openedFromJson(ev['content']);
         _accountToFetch.remove(SendGroup.type);
       }
       if (ev['type'] == Outbox.type && !_dirtyAccount.containsKey(Outbox.type) && !_writingAccount.contains(Outbox.type)) {
@@ -3744,6 +3748,49 @@ class AppStore extends ChangeNotifier {
   // ---------- Groupes d'envoi (un message, chacun le reçoit séparément) ----------
 
   List<SendGroup> sendGroups = [];
+  Map<String, int> mailingOpened = {};
+
+  /// Conversation ouverte seulement pour un envoi groupé, où rien d'autre ne s'est dit depuis : pas sur l'accueil.
+  bool onlyMailing(Contact c) =>
+      c.rooms.isNotEmpty &&
+      c.rooms.every((r) {
+        final at = mailingOpened[r.id];
+        return at != null && (r.homeMsg?.ts ?? 0) < at;
+      });
+
+  /// Ouvre une conversation avec un numéro du répertoire (WhatsApp, sinon SMS), sans rien lui envoyer.
+  /// Celle qui existe déjà est reprise. null : ni l'un ni l'autre n'a marché.
+  Future<RoomInfo?> openForMailing(String name, String phone, {Duration poll = const Duration(milliseconds: 500)}) async {
+    final known = chatForPhone(phone);
+    if (known != null) return sendRoomOf(known);
+    final number = phone.replaceAll(RegExp(r'[^0-9+]'), '').replaceFirst(RegExp(r'^00'), '+').replaceFirst(RegExp(r'^0'), '+33');
+    for (final net in const ['whatsapp', 'gmessages']) {
+      try {
+        final r = await api!.bridge(net, 'POST', '/v3/create_dm/${Uri.encodeComponent(number)}');
+        final id = r['dm_room_mxid'] ?? r['dm_room_id'] ?? r['room_id'];
+        if (id is! String) continue;
+        if (!rooms.containsKey(id)) {
+          mailingOpened = {...mailingOpened, id: DateTime.now().millisecondsSinceEpoch};
+          await _saveSendGroups();
+        }
+        // la conversation arrive en invitation, l'appli la rejoint
+        for (var i = 0; i < 30 && contacts(includeTrash: true).every((c) => c.rooms.every((r) => r.id != id)); i++) {
+          if (i % 4 == 2) unawaited(acceptInvites());
+          await Future.delayed(poll);
+        }
+        final room = rooms[id];
+        if (room == null) continue;
+        final key = contactKeyOf(room);
+        final c = contactByKey(key);
+        if (name.trim().isNotEmpty && c != null && data.names[key] == null && looksLikePhone(c.name)) {
+          data.names[key] = name.trim();
+          await _saveContactsData();
+        }
+        return room;
+      } catch (_) {} // pas sur ce réseau, ou réseau déconnecté : on essaie l'autre
+    }
+    return null;
+  }
 
   /// Enregistre un groupe (nouveau ou modifié). Faux : pas de réseau, rien n'est changé.
   Future<bool> saveSendGroup(SendGroup g) async {
@@ -3765,7 +3812,7 @@ class AppStore extends ChangeNotifier {
   Future<void> _saveSendGroups() async {
     notifyListeners();
     _scheduleSave();
-    await _putAccount(SendGroup.type, () => SendGroup.listToJson(sendGroups));
+    await _putAccount(SendGroup.type, () => SendGroup.listToJson(sendGroups, mailingOpened));
   }
 
   /// Note un envoi (ou un envoi programmé) dans l'historique du groupe : tous mes appareils reconnaissent
@@ -3818,12 +3865,46 @@ class AppStore extends ChangeNotifier {
 
   List<OutboxItem> outboxTagged(String tag) => outbox.items.where((x) => x.id.startsWith('$tag.')).toList();
 
-  Future<bool> cancelTagged(String tag) async {
-    if (!await _listReady(Outbox.type)) return false;
-    outbox.items.removeWhere((x) => x.id.startsWith('$tag.'));
-    await _saveOutbox();
-    return true;
+  /// Modifie un envoi programmé : [text] donne le nouveau message de chaque conversation (null = retiré de la
+  /// liste), [at] la nouvelle heure de départ. Part toujours de la liste du serveur : un message déjà parti n'y
+  /// est plus, il ne peut donc pas repartir. Faux : trop tard, ou pas de connexion (rien n'est changé).
+  Future<bool> changeTagged(String tag, String? Function(String roomId) text, {DateTime? at}) async {
+    final a = api;
+    if (a == null || _dirtyAccount.containsKey(Outbox.type) || _writingAccount.contains(Outbox.type)) return false;
+    try {
+      final fresh = Outbox.fromJson(await a.getAccountData(Outbox.type));
+      final soon = DateTime.now().add(const Duration(seconds: 30)).millisecondsSinceEpoch;
+      final mine = fresh.items.where((x) => x.id.startsWith('$tag.')).toList();
+      if (mine.isEmpty || mine.any((x) => x.at != null && x.at! < soon)) return false;
+      final out = <OutboxItem>[];
+      var i = 0;
+      for (final x in fresh.items) {
+        if (!mine.contains(x)) {
+          out.add(x);
+          continue;
+        }
+        final t = text(x.roomId);
+        if (t == null) continue;
+        out.add(OutboxItem(
+            id: x.id, // le même : si le serveur l'envoyait à cet instant, il ne partirait qu'une fois
+            roomId: x.roomId,
+            text: t,
+            at: at == null ? x.at : at.add(Duration(seconds: 2 * i++)).millisecondsSinceEpoch));
+      }
+      final box = Outbox(out);
+      await a.setAccountData(Outbox.type, box.toJson());
+      if (!identical(a, api)) return false;
+      outbox = box;
+      _scheduleSave();
+      notifyListeners();
+      await _publishOutboxNext();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
+
+  Future<bool> cancelTagged(String tag) => changeTagged(tag, (_) => null);
 
   Future<void> scheduleText(RoomInfo room, String text, {DateTime? at, String? replyTo}) async {
     await _listReady(Outbox.type);
