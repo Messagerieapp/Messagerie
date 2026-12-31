@@ -74,7 +74,10 @@ class LocalCache {
   static Map<String, dynamic> _homeRoom(Map r, int recent) {
     final all = (r['tl'] as List?) ?? const [];
     final active = all.isNotEmpty && ((all.last['t'] as num?) ?? 0) > recent;
-    final from = (all.length - (active ? 8 : 1)).clamp(0, all.length);
+    // envoi groupé sans réponse : le message d'avant est gardé aussi, c'est lui que montre l'accueil
+    final shown = all.lastIndexWhere((m) => m['gm'] != 1);
+    var from = (all.length - (active ? 8 : 1)).clamp(0, all.length);
+    if (shown >= 0 && shown < from) from = shown;
     final mine = active ? all.lastIndexWhere((m) => m['me'] == 1) : -1;
     final tl = [if (mine >= 0 && mine < from) all[mine], ...all.skip(from)];
     final ids = {for (final m in tl) m['e']};

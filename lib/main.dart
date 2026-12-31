@@ -22,6 +22,7 @@ import 'features/contacts/home_shell.dart';
 import 'features/desktop/desktop.dart';
 import 'features/desktop/safe_backspace.dart';
 import 'features/notifications/notifications.dart';
+import 'features/broadcast/broadcast.dart';
 import 'features/share/share_in.dart';
 import 'features/media/fit_media.dart';
 import 'features/media/video_thumbs.dart';
@@ -77,6 +78,7 @@ Future<void> _afterFirstFrame() async {
   } catch (e, st) {
     Diag.error('demarrage_partage', e, st);
   }
+  store.afterSyncHooks.add(Broadcaster.instance.restore); // envoi à plusieurs interrompu : il reprend
   await store.completeRestore(before: notifications);
   Startup.mark('complet');
   if (!store.loggedIn) return; // écran de connexion : rien à mesurer

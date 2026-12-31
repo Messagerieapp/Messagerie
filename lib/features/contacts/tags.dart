@@ -177,21 +177,22 @@ Future<String?> editTag(BuildContext context, {String? id}) async {
 /// Ordre des puces de l'accueil : « all » (Tout), « unread » (Non lus) puis les étiquettes, dans l'ordre choisi.
 /// Une puce nouvelle (ex. Non lus) arrive juste après « Tout », bien visible, sans défaire l'ordre choisi.
 List<String> chipOrder() {
-  final all = ['all', 'unread', ...allTags()];
+  final all = ['all', 'unread', 'mailing', ...allTags()];
   final saved = store.data.tagOrder.where(all.contains).toList();
-  final out = [...saved, ...all.where((x) => !saved.contains(x) && x != 'unread')];
+  final out = [...saved, ...all.where((x) => !saved.contains(x) && x != 'unread' && x != 'mailing')];
   if (!out.contains('unread')) {
     final i = out.indexOf('all');
     out.insert(i < 0 ? 0 : i + 1, 'unread');
   }
+  if (!out.contains('mailing')) out.add('mailing');
   return out;
 }
 
-/// Puces qui ne sont pas des étiquettes : Tout, Non lus.
-bool isSpecialChip(String id) => id == 'all' || id == 'unread';
-String chipName(String id) => id == 'all' ? 'Tout' : (id == 'unread' ? 'Non lus' : tagName(id));
+/// Puces qui ne sont pas des étiquettes : Tout, Non lus, Mailing (envois groupés).
+bool isSpecialChip(String id) => id == 'all' || id == 'unread' || id == 'mailing';
+String chipName(String id) => id == 'all' ? 'Tout' : (id == 'unread' ? 'Non lus' : (id == 'mailing' ? 'Mailing' : tagName(id)));
 IconData chipIcon(String id) =>
-    id == 'all' ? Icons.all_inclusive : (id == 'unread' ? Icons.mark_chat_unread_rounded : tagIcon(id));
+    id == 'all' ? Icons.all_inclusive : (id == 'unread' ? Icons.mark_chat_unread_rounded : (id == 'mailing' ? Icons.forward_to_inbox_outlined : tagIcon(id)));
 
 /// Réglages → Étiquettes : ordre (glisser), affichage sur l'accueil (œil), contacts (toucher), ajouter/modifier/supprimer.
 class TagsPage extends StatelessWidget {
@@ -258,6 +259,8 @@ class TagsPage extends StatelessWidget {
                           ? 'Toutes les conversations'
                           : order[i] == 'unread'
                           ? 'Seulement les conversations à lire'
+                          : order[i] == 'mailing'
+                          ? 'Le même message à plusieurs personnes'
                           : order[i] == 'perso'
                               ? '${count(order[i])} contact(s), par défaut ceux qui n\'ont aucune autre étiquette'
                               : '${count(order[i])} contact(s)'),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 
 import '../../core/app.dart';
+import '../broadcast/broadcast_page.dart';
 import '../chat/conversation.dart';
 import '../../core/diag.dart';
 import '../../core/matrix_api.dart';
@@ -227,6 +228,14 @@ class _DirectoryPageState extends State<DirectoryPage> {
                   selected: {_all},
                   onSelectionChanged: (v) => setState(() => _all = v.first),
                 ),
+              ),
+            if (q.isEmpty)
+              ListTile(
+                leading: const Icon(Icons.forward_to_inbox_outlined),
+                title: const Text('Mailing'),
+                subtitle: const Text('Le même message, chacun le reçoit séparément'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BroadcastPage())),
               ),
             // tri rapide : un filtre, puis tout masquer d'un coup
             SizedBox(

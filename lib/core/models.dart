@@ -93,6 +93,8 @@ class Msg {
   Map<String, String>? preview;
   /// Taille du fichier joint (info.size), si connue.
   int? size;
+  /// Envoyé à plusieurs (section Mailing) : ne fait pas remonter la conversation sur l'accueil.
+  bool mailing = false;
   /// Vidéo ou photo en train d'être allégée pour le réseau (avant l'envoi lui-même).
   bool preparing = false;
   /// Envoi en cours d'un gros fichier : avancement de 0 à 1 (null = inconnu).
@@ -145,6 +147,7 @@ class Msg {
         if (deleted) 'del': 1,
         if (edited) 'ed': 1,
         if (relayPending) 'rp': 1,
+        if (mailing) 'gm': 1,
         if (thumb != null) 'th': thumb,
         if (size != null) 'sz': size,
         if (caption != null) 'ca': caption,
@@ -171,7 +174,7 @@ class Msg {
         size: j['sz'],
         caption: j['ca'],
         preview: j['pv'] is Map ? Map<String, String>.from((j['pv'] as Map).map((k, v) => MapEntry('$k', '$v'))) : null,
-      );
+      )..mailing = j['gm'] == 1;
 }
 
 /// Une réaction (emoji) posée sur un message.
@@ -224,6 +227,14 @@ class RoomInfo {
   RoomInfo(this.id);
 
   int get lastTs => timeline.isEmpty ? 0 : timeline.last.ts;
+
+  /// Dernier message pour l'accueil : un envoi groupé (Mailing) resté sans réponse ne compte pas.
+  Msg? get homeMsg {
+    for (var i = timeline.length - 1; i >= 0; i--) {
+      if (!timeline[i].mailing) return timeline[i];
+    }
+    return null;
+  }
 
   /// Réactions d'un message : emoji -> {expéditeur -> id de la réaction}.
   Map<String, Map<String, String>> reactionsFor(String eventId) {
@@ -332,14 +343,15 @@ class Contact {
   final List<RoomInfo> rooms = [];
   Contact(this.key, this.name);
 
-  int get lastTs => rooms.fold(0, (m, r) => r.lastTs > m ? r.lastTs : m);
+  int get lastTs => lastMsg?.ts ?? 0;
   int get unread => rooms.fold(0, (s, r) => s + r.unread);
   bool get markedUnread => rooms.any((r) => r.markedUnread);
   bool get isUnread => unread > 0 || markedUnread;
   Msg? get lastMsg {
     Msg? best;
     for (final r in rooms) {
-      if (r.timeline.isNotEmpty && (best == null || r.timeline.last.ts > best.ts)) best = r.timeline.last;
+      final m = r.homeMsg;
+      if (m != null && (best == null || m.ts > best.ts)) best = m;
     }
     return best;
   }

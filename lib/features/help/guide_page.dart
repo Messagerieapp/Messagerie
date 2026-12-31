@@ -45,6 +45,7 @@ class GuidePage extends StatelessWidget {
         'Mode voiture (Android) : relié au Bluetooth de la voiture, le téléphone lit les nouveaux messages à voix haute et tu réponds à la voix. Réglages → Mode voiture.',
         'Message en langue étrangère (Android) : touche « Traduire » en dessous. Tout se fait sur le téléphone.',
         'Un message contient un code (banque, site…) ? Sur le téléphone, touche « Copier le code » dans la notification.',
+        'Le même message à plein de gens (« Bonne année ! ») : puce « Mailing » en haut de l\'accueil (ou ⋮ → Mailing). Crée un groupe, écris, envoie : chacun le reçoit dans sa propre conversation, sans voir les autres. Ces envois restent dans Mailing : les conversations ne remontent sur l\'accueil que si la personne répond. Bouton « Prénom » pour mettre le prénom de chacun, horloge pour programmer l\'envoi.',
         'Appui long sur le bouton Envoyer : « Programmer l\'envoi » (dans 1 heure, demain 8h00, ou jour et heure au choix). Le message part du serveur, même téléphone éteint. Touche-le au-dessus de la zone d\'écriture pour le modifier.',
       ],
     ),

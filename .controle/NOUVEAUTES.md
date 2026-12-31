@@ -11,6 +11,12 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.33
+- Nouvelle section « Mailing » (puce en haut de l'accueil, ou menu ⋮) : crée un groupe, par exemple « Nouvel an », écris une fois, et chacun reçoit le message dans sa propre conversation, sans voir les autres.
+- L'accueil reste propre : un envoi groupé ne fait pas remonter les conversations, seules celles des personnes qui répondent apparaissent.
+- Bouton « Prénom » pour mettre le prénom de chacun, horloge pour programmer l'envoi (« Ce soir à minuit »), et le suivi personne par personne.
+- Messages programmés : en ajouter un après avoir relancé l'appli ne risque plus d'effacer les précédents.
+
 ## 2.10.32
 - Photos : en plein écran, continue à glisser et tu remontes à toutes les photos de la conversation, jusqu'aux plus anciennes. La personne et la date s'affichent en haut.
 - Une pile de photos s'ouvre maintenant sur la première (1 / 4), plus sur la dernière.

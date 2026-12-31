@@ -88,6 +88,39 @@ void main() {
     expect(_accueil(store), avant);
   });
 
+  test('messages programmés : ceux du serveur restent quand on en ajoute un après un redémarrage', () async {
+    hs.accountData[Outbox.type] = {
+      'items': [
+        {'id': 'ancien', 'roomId': '!a:test.local', 'text': 'Déjà programmé', 'at': 4000000000000}
+      ]
+    };
+    List textes() => [for (final x in hs.accountData[Outbox.type]!['items'] as List) x['text']];
+    await LocalCache.save(_copie()); // copie d'une ancienne version : elle ne les contient pas
+    await store.restoreHome();
+    await store.completeRestore();
+    await store.scheduleText(store.rooms['!b:test.local']!, 'Nouveau', at: DateTime(2090));
+    expect(textes().toSet(), {'Déjà programmé', 'Nouveau'});
+    // copie de cette version : relus sans rien demander
+    final boite = hs.accountData[Outbox.type];
+    await store.logout();
+    SharedPreferences.setMockInitialValues({'token': 'jeton', 'userId': FakeMatrix.me, 'hs': hs.url});
+    await LocalCache.save({..._copie(), 'outbox': boite});
+    store = AppStore();
+    await store.restoreHome();
+    expect(store.outbox.items.length, 2);
+  });
+
+  test('envoi groupé sans réponse : l\'instantané montre le même accueil que la copie complète', () async {
+    final c = _copie();
+    ((c['rooms'] as List).first['tl'] as List).add({..._msg('!a:test.local', 40, sender: FakeMatrix.me), 'me': 1, 'gm': 1});
+    await LocalCache.save(c);
+    await store.restoreHome();
+    final avant = _accueil(store);
+    expect(avant.any((x) => x.contains('message 40')), false);
+    await store.completeRestore();
+    expect(_accueil(store), avant);
+  });
+
   test('tout l\'historique et les réactions sont là ensuite', () async {
     await LocalCache.save(_copie());
     await store.restoreHome();

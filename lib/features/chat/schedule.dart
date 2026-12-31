@@ -17,6 +17,7 @@ Future<DateTime?> pickScheduleTime(BuildContext context, {DateTime? initial}) as
   final picks = <(String, DateTime)>[
     ('Dans 1 heure', now.add(const Duration(hours: 1))),
     if (now.hour < 19) ('Ce soir à 20h00', at(0, 20)),
+    if (now.hour >= 17) ('Ce soir à minuit', DateTime(now.year, now.month, now.day + 1)),
     ('Demain à 8h00', at(1, 8)),
     ('Demain à 12h00', at(1, 12)),
     if (work.difference(at(1, 8)).inHours.abs() >= 1)

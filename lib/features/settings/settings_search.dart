@@ -1,3 +1,4 @@
+import '../broadcast/broadcast_page.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app.dart';
@@ -39,6 +40,9 @@ final List<SettingsEntry> settingsIndex = [
   SettingsEntry('Étiquettes', 'Réglages › Pro / perso', Icons.label_outline,
       ['pub', 'publicite', 'promo', 'etiquette', 'label', 'tag', 'pro', 'perso', 'famille', 'masquer', 'cacher', 'tout', 'categorie'],
       page: () => const TagsPage()),
+  SettingsEntry('Mailing (message à plusieurs)', 'Accueil › ⋮', Icons.forward_to_inbox_outlined,
+      ['mailing', 'plusieurs', 'groupe', 'envoi', 'diffusion', 'liste', 'voeux', 'nouvel an', 'bonne annee', 'invitation', 'tous'],
+      page: () => const BroadcastPage()),
   SettingsEntry('Suggestions Pub', 'Accueil › ⋮', Icons.campaign_outlined, ['pub', 'publicite', 'promo', 'spam', 'marketing'],
       page: () => const PubSuggestionsPage()),
   SettingsEntry('Thème, couleurs et bulles', 'Réglages › Apparence', Icons.palette_outlined,

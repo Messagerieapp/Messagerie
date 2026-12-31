@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../broadcast/broadcast_page.dart';
 import '../chat/starred_page.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -471,6 +472,8 @@ class _HomePageState extends State<HomePage> {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PubSuggestionsPage()));
               case 'guide':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuidePage()));
+              case 'broadcast':
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BroadcastPage()));
               case 'stars':
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredPage()));
               case 'trash':
@@ -489,6 +492,14 @@ class _HomePageState extends State<HomePage> {
                   title: Text('E-mails'),
                 ),
               ),
+            const PopupMenuItem(
+              value: 'broadcast',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.forward_to_inbox_outlined),
+                title: Text('Mailing (message à plusieurs)'),
+              ),
+            ),
             PopupMenuItem(
               value: 'stars',
               child: ListTile(
@@ -687,6 +698,14 @@ class _HomePageState extends State<HomePage> {
                             _unreadOnly = !_unreadOnly;
                             _keptUnread.clear();
                           }),
+                        )
+                      else if (id == 'mailing')
+                        // section à part : les envois groupés ne remontent pas dans la liste des conversations
+                        _chip(
+                          label: 'Mailing',
+                          icon: chipIcon(id),
+                          selected: false,
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BroadcastPage())),
                         )
                       else
                         _chip(

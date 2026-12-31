@@ -13,9 +13,11 @@ import 'local_cache.dart';
 import 'matrix_api.dart';
 import 'server_move.dart';
 import 'models.dart';
+import 'send_groups.dart';
 import 'settings.dart';
 
 export 'models.dart';
+export 'send_groups.dart';
 export 'settings.dart';
 
 /// Aucune adresse de serveur dans le code : elle vient de l'invitation, ou se tape une fois.
@@ -293,7 +295,7 @@ class AppStore extends ChangeNotifier {
     }
     await p.remove('token');
     // rien du compte ne reste sur le téléphone : brouillons, widget, envois en attente
-    for (final k in const ['drafts', 'widgetData', 'outboxNext', 'outboxFailed', 'bgSince', 'transcripts', 'cloudCache', 'sharedListsCache', 'listSeen']) {
+    for (final k in const ['drafts', 'widgetData', 'outboxNext', 'outboxFailed', 'envoiGroupe', 'bgSince', 'transcripts', 'cloudCache', 'sharedListsCache', 'listSeen']) {
       await p.remove(k);
     }
     drafts.clear();
@@ -309,6 +311,9 @@ class AppStore extends ChangeNotifier {
     api = null;
     rooms.clear();
     data = ContactsData();
+    outbox = Outbox();
+    sendGroups = [];
+    _accountToFetch.clear();
     mailConfig = null;
     cloudRoomId = null;
     sharedListRooms.clear();
@@ -331,12 +336,61 @@ class AppStore extends ChangeNotifier {
       rooms.addEntries(list.map((r) => MapEntry(r.id, r)));
       if (c['contacts'] != null) data = ContactsData.fromJson(c['contacts']);
       settings = AppSettings.fromJson(c['settings']);
+      _useLists(c);
       _since = c['since'];
       initialSyncDone = rooms.isNotEmpty;
     } catch (_) {
       rooms.clear();
       _since = null;
     }
+  }
+
+  /// Messages programmés et groupes d'envoi : le serveur ne les renvoie que quand ils changent, ils sont donc
+  /// gardés dans la copie locale. Une copie d'une ancienne version ne les a pas : ils sont demandés au serveur.
+  /// Sans ça, programmer un message après un redémarrage effaçait ceux déjà programmés.
+  final Set<String> _accountToFetch = {};
+
+  void _useLists(Map<String, dynamic> c) {
+    bool mine(String t) => _dirtyAccount.containsKey(t) || _writingAccount.contains(t);
+    if (!mine(Outbox.type)) {
+      if (c['outbox'] is Map) {
+        outbox = Outbox.fromJson(c['outbox']);
+      } else {
+        _accountToFetch.add(Outbox.type);
+      }
+    }
+    if (!mine(SendGroup.type)) {
+      if (c['sendGroups'] is Map) {
+        sendGroups = SendGroup.listFromJson(c['sendGroups']);
+      } else {
+        _accountToFetch.add(SendGroup.type);
+      }
+    }
+  }
+
+  /// Complète avec ce que le serveur connaît, sans rien perdre de ce qui vient d'être ajouté ici.
+  Future<void> _fetchLists() async {
+    for (final t in _accountToFetch.toList()) {
+      try {
+        final m = await api!.getAccountData(t);
+        if (!_accountToFetch.remove(t) || m == null) continue; // reçu entre-temps par la synchro
+        if (t == Outbox.type) {
+          final have = {for (final x in outbox.items) x.id};
+          outbox.items.addAll(Outbox.fromJson(m).items.where((x) => !have.contains(x.id)));
+          unawaited(_publishOutboxNext());
+        } else {
+          final have = {for (final g in sendGroups) g.id};
+          sendGroups = [...sendGroups, ...SendGroup.listFromJson(m).where((g) => !have.contains(g.id))];
+        }
+        notifyListeners();
+      } catch (_) {} // hors ligne : redemandé après la prochaine synchro
+    }
+  }
+
+  /// Avant de modifier une de ces listes. Faux : la liste du serveur n'est pas connue, l'écrire en effacerait une partie.
+  Future<bool> _listReady(String type) async {
+    if (_accountToFetch.contains(type)) await _fetchLists();
+    return !_accountToFetch.contains(type);
   }
 
   /// Repère de synchro de l'instantané affiché (pour savoir s'il va avec la copie complète).
@@ -388,6 +442,7 @@ class AppStore extends ChangeNotifier {
       bool mine(String t) => _dirtyAccount.containsKey(t) || _writingAccount.contains(t);
       if (meta['contacts'] != null && !mine(ContactsData.type)) data = ContactsData.fromJson(meta['contacts']);
       if (!mine(AppSettings.type)) settings = AppSettings.fromJson(meta['settings']);
+      _useLists(meta);
     }
     _since = meta['since'];
     initialSyncDone = rooms.isNotEmpty;
@@ -445,6 +500,8 @@ class AppStore extends ChangeNotifier {
         'since': _since,
         'contacts': data.toJson(),
         'settings': settings.toJson(),
+        if (!_accountToFetch.contains(Outbox.type)) 'outbox': outbox.toJson(),
+        if (!_accountToFetch.contains(SendGroup.type)) 'sendGroups': SendGroup.listToJson(sendGroups),
         'rooms': [for (final r in rooms.values) r.toJson()],
       };
 
@@ -621,7 +678,12 @@ class AppStore extends ChangeNotifier {
       if (ev['type'] == AppSettings.type && !_dirtyAccount.containsKey(AppSettings.type) && !_writingAccount.contains(AppSettings.type)) {
         settings = AppSettings.fromJson(ev['content']);
       }
-      if (ev['type'] == Outbox.type) {
+      if (ev['type'] == SendGroup.type && !_dirtyAccount.containsKey(SendGroup.type) && !_writingAccount.contains(SendGroup.type)) {
+        sendGroups = SendGroup.listFromJson(ev['content']);
+        _accountToFetch.remove(SendGroup.type);
+      }
+      if (ev['type'] == Outbox.type && !_dirtyAccount.containsKey(Outbox.type) && !_writingAccount.contains(Outbox.type)) {
+        _accountToFetch.remove(Outbox.type);
         outbox = Outbox.fromJson(ev['content']);
         unawaited(_publishOutboxNext());
       }
@@ -1673,11 +1735,12 @@ class AppStore extends ChangeNotifier {
       final map = <String, Contact>{};
       for (final room in rooms.values) {
         if (networkOf(room) == null) continue;
+        _markMailing(room);
         final key = contactKeyOf(room);
         map.putIfAbsent(key, () => Contact(key, '')).rooms.add(room);
       }
       for (final c in map.values) {
-        c.rooms.sort((a, b) => b.lastTs.compareTo(a.lastTs));
+        c.rooms.sort((a, b) => (b.homeMsg?.ts ?? 0).compareTo(a.homeMsg?.ts ?? 0));
         c.name = data.names[c.key] ?? _bestName(c);
       }
       _contactsCache = map.values.toList()..sort((a, b) => b.lastTs.compareTo(a.lastTs));
@@ -3658,6 +3721,7 @@ class AppStore extends ChangeNotifier {
 
   Future<void> _saveOutbox() async {
     notifyListeners();
+    _scheduleSave();
     await _publishOutboxNext();
     await _putAccount(Outbox.type, () => outbox.toJson());
   }
@@ -3677,7 +3741,92 @@ class AppStore extends ChangeNotifier {
     } catch (_) {}
   }
 
+  // ---------- Groupes d'envoi (un message, chacun le reçoit séparément) ----------
+
+  List<SendGroup> sendGroups = [];
+
+  /// Enregistre un groupe (nouveau ou modifié). Faux : pas de réseau, rien n'est changé.
+  Future<bool> saveSendGroup(SendGroup g) async {
+    if (!await _listReady(SendGroup.type)) return false;
+    final i = sendGroups.indexWhere((x) => x.id == g.id);
+    sendGroups = [...sendGroups];
+    i < 0 ? sendGroups.add(g) : sendGroups[i] = g;
+    await _saveSendGroups();
+    return true;
+  }
+
+  Future<bool> deleteSendGroup(String id) async {
+    if (!await _listReady(SendGroup.type)) return false;
+    sendGroups = sendGroups.where((g) => g.id != id).toList();
+    await _saveSendGroups();
+    return true;
+  }
+
+  Future<void> _saveSendGroups() async {
+    notifyListeners();
+    _scheduleSave();
+    await _putAccount(SendGroup.type, () => SendGroup.listToJson(sendGroups));
+  }
+
+  /// Note un envoi (ou un envoi programmé) dans l'historique du groupe : tous mes appareils reconnaissent
+  /// ainsi ces messages et ne font pas remonter les conversations sur l'accueil.
+  Future<bool> logMailing(String groupId, MailingLog log) async {
+    final g = sendGroups.where((x) => x.id == groupId).firstOrNull;
+    if (g == null) return true;
+    final kept = g.log.length > 30 ? g.log.sublist(g.log.length - 30) : g.log;
+    return saveSendGroup(g.withLog([...kept, log]));
+  }
+
+  void _markMailing(RoomInfo room) {
+    if (sendGroups.isEmpty) return;
+    for (final m in room.timeline.reversed) {
+      if (m.mailing) continue;
+      if (!m.mine || !sendGroups.any((g) => g.log.any((l) => l.matches(room.id, m.ts, m.body)))) return;
+      m.mailing = true;
+      _scheduleSave();
+    }
+  }
+
+  /// Le réseau où écrire à quelqu'un : celui où il a écrit en dernier (comme dans sa conversation).
+  /// Snapchat et TikTok, qui dépendent des notifications du téléphone, seulement s'il n'y a rien d'autre.
+  RoomInfo? sendRoomOf(Contact c) {
+    final ok = c.rooms.where((r) => !(networkOf(r)?.viaPhone ?? true)).toList();
+    RoomInfo? best;
+    var ts = -1;
+    for (final r in ok.isEmpty ? c.rooms : ok) {
+      final heard = r.timeline.where((m) => !m.mine).lastOrNull?.ts ?? 0;
+      if (heard > ts) {
+        ts = heard;
+        best = r;
+      }
+    }
+    return best;
+  }
+
+  /// Programme un message différent pour chaque conversation, en une seule écriture. Ils partent à quelques
+  /// secondes d'écart. [tag] permet de les retrouver ensemble (voir [outboxTagged]).
+  Future<bool> scheduleMany(List<(RoomInfo, String)> messages, DateTime at, {required String tag}) async {
+    if (!await _listReady(Outbox.type)) return false;
+    final now = DateTime.now().microsecondsSinceEpoch;
+    for (final (i, (room, text)) in messages.indexed) {
+      outbox.items.add(OutboxItem(
+          id: '$tag.$now.$i', roomId: room.id, text: text, at: at.add(Duration(seconds: 2 * i)).millisecondsSinceEpoch));
+    }
+    await _saveOutbox();
+    return true;
+  }
+
+  List<OutboxItem> outboxTagged(String tag) => outbox.items.where((x) => x.id.startsWith('$tag.')).toList();
+
+  Future<bool> cancelTagged(String tag) async {
+    if (!await _listReady(Outbox.type)) return false;
+    outbox.items.removeWhere((x) => x.id.startsWith('$tag.'));
+    await _saveOutbox();
+    return true;
+  }
+
   Future<void> scheduleText(RoomInfo room, String text, {DateTime? at, String? replyTo}) async {
+    await _listReady(Outbox.type);
     outbox.items.add(OutboxItem(
       id: 'o${DateTime.now().microsecondsSinceEpoch}',
       roomId: room.id,
@@ -3943,6 +4092,7 @@ class AppStore extends ChangeNotifier {
     try {
       await acceptInvites();
     } catch (_) {}
+    await _fetchLists();
     if (_dirtyAccount.isNotEmpty) {
       try {
         await _retryAccountWrites();
