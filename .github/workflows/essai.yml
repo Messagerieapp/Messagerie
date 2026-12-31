@@ -1,0 +1,40 @@
+name: Essai vidéo (temporaire)
+on:
+  push:
+    branches: ['claude/project-thread-lhjns3']
+permissions:
+  contents: read
+jobs:
+  emu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift || true
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21', cache: gradle}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, flutter-version: 3.50.1, cache: true}
+      - run: |
+          sudo apt-get install -y -q ffmpeg >/dev/null
+          A=android/app/src/androidTest/assets; mkdir -p $A
+          ffmpeg -v error -f lavfi -i testsrc2=s=1920x1080:r=30,noise=alls=25:allf=t -f lavfi -i sine=440 -t 20 -c:v libx264 -preset ultrafast -b:v 9M -maxrate 9M -bufsize 9M -pix_fmt yuv420p -c:a aac $A/a0.mp4
+          mv $A/a0.mp4 $A/a.mp4
+          ffmpeg -v error -display_rotation 90 -i $A/a.mp4 -c copy $A/b.mp4
+          head -c 3000000 /dev/urandom > $A/c.mp4
+          ls -l $A
+          flutter pub get
+          for f in $HOME/.pub-cache/hosted/pub.dev/flutter_inappwebview_android-*/android/build.gradle; do
+            sed -i "s/proguard-android.txt/proguard-android-optimize.txt/g; s/lintOptions {/lint {/g" "$f"
+          done
+          flutter build apk --debug --target-platform android-x64
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          working-directory: android
+          script: adb logcat -c; (./gradlew :app:connectedDebugAndroidTest -Ptarget-platform=android-x64; echo $? > /tmp/rc); adb logcat -d -s ESSAI TestRunner; exit $(cat /tmp/rc)
