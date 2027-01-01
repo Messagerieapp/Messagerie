@@ -76,6 +76,7 @@ ou un autre test ; ne pas le revérifier à la main.
 - Hors ligne, un favori / une étiquette / un réglage n'est jamais perdu ni appliqué dans le désordre `[garde]`.
 - Après redémarrage : « non lu » forcé, « Lu » et numéro SMS gardés, pas de trou en remontant l'historique `[garde]`.
 - Une réponse montre **qui répond** et à qui `[garde]`.
+- Notification : « Marquer comme lu » à gauche, « Répondre » à droite, sous le pouce `[garde]`.
 - Notes de version (Réglages) à jour : section `## X.Y.Z` présente pour chaque version `[garde]` (nouveautes_test).
 - Les annonces de version n'arrivent que dans le salon « Messagerie » (déployeur `_safe_target`).
 - Aucun texte technique montré à l'utilisateur (codes d'erreur, identifiants Matrix, « null »).

@@ -697,6 +697,8 @@ Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title,
                 if (code != null)
                   // la notification reste tant que le code n'est pas vraiment copié
                   const AndroidNotificationAction('code', 'Copier le code', cancelNotification: false),
+                const AndroidNotificationAction('read', 'Marquer comme lu', semanticAction: SemanticAction.markAsRead),
+                // « Répondre » en dernier : à droite, sous le pouce
                 if (canReply)
                   AndroidNotificationAction(
                     'reply',
@@ -706,7 +708,6 @@ Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title,
                     allowGeneratedReplies: true,
                     semanticAction: SemanticAction.reply,
                   ),
-                const AndroidNotificationAction('read', 'Marquer comme lu', semanticAction: SemanticAction.markAsRead),
               ],
       ),
       windows: const WindowsNotificationDetails(),

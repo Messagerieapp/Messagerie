@@ -189,4 +189,11 @@ void main() {
     expect(main, contains("@pragma('vm:entry-point')\nFuture<void> bubbleMain()"));
     expect(src('lib/features/chat/conversation.dart'), contains('Bubble.open(context, c)'));
   });
+
+  test('notification : « Marquer comme lu » à gauche, « Répondre » à droite (sous le pouce)', () {
+    final n = src('lib/features/notifications/notifications.dart');
+    final read = n.indexOf("AndroidNotificationAction('read'");
+    expect(read, greaterThan(0));
+    expect(n.indexOf("'Répondre',"), greaterThan(read));
+  });
 }
