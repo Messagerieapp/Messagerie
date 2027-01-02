@@ -1,0 +1,19 @@
+name: bandeau
+description: Durée du bandeau de notification Android (réglage de l'appli), même appli fermée.
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.5.0
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: fr.louis.bandeau
+        pluginClass: BandeauPlugin

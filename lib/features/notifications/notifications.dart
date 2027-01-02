@@ -20,6 +20,7 @@ import '../cloud/lists_page.dart' show ListPage;
 import '../desktop/desktop.dart';
 import '../mail/mail_notify.dart';
 import '../mail/mail_page.dart';
+import 'package:bandeau/bandeau.dart';
 import 'package:copie_fond/copie_fond.dart';
 import '../car/car_mode.dart';
 import 'codes.dart';
@@ -339,7 +340,7 @@ class Notifications with WidgetsBindingObserver {
       if (isAndroid) {
         bool read(ActiveNotification n) {
           final id = n.id;
-          if (id == null || (n.channelId != null && n.channelId != messagesChannelId)) return false;
+          if (id == null || (n.channelId != null && n.channelId != messagesChannelId && n.channelId != bannerChannelId)) return false;
           // réaction : disparaît dès que la conversation est vue (ouverte), sinon reste jusqu'à ce qu'on la balaie
           if (reactionIds.contains(id)) return seenReactionIds.contains(id);
           final r = byId[id];
@@ -675,6 +676,7 @@ Future<void> showMessageNotification(FlutterLocalNotificationsPlugin plugin,
 
 Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title, String body, String? roomId,
     String? eventId, bool canReply, StyleInformation style, List<String> choices, [Uint8List? face, String? code]) async {
+  final stay = await bannerStaySeconds();
   await plugin.show(
     id: id,
     title: title,
@@ -691,6 +693,7 @@ Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title,
         styleInformation: style,
         largeIcon: face == null ? null : ByteArrayAndroidBitmap(face),
         when: DateTime.now().millisecondsSinceEpoch,
+        fullScreenIntent: stay > 0,
         actions: roomId == null
             ? null
             : [
@@ -713,6 +716,31 @@ Future<void> _show(FlutterLocalNotificationsPlugin plugin, int id, String title,
       windows: const WindowsNotificationDetails(),
     ),
   );
+  if (stay > 0) await endBannerAfter(id, stay);
+}
+
+/// Réglages → Notifications → Durée du bandeau.
+const bannerChoices = {
+  '0': 'Normale (environ 5 secondes)',
+  '8': '8 secondes',
+  '10': '10 secondes',
+  '15': '15 secondes',
+  '20': '20 secondes',
+  '30': '30 secondes',
+  '60': '1 minute',
+};
+
+/// Combien de secondes garder le bandeau de la prochaine notification (réglage « Durée du bandeau »).
+/// 0 = laisser faire Android : réglage « Normale », téléphone verrouillé, ou autre appareil.
+/// Lu dans les préférences : ce code tourne aussi appli fermée.
+Future<int> bannerStaySeconds() async {
+  if (!Notifications.isAndroid) return 0;
+  try {
+    final secs = (await SharedPreferences.getInstance()).getInt('bannerSeconds') ?? 10;
+    return secs > 0 && await bannerCanStay() ? secs : 0;
+  } catch (_) {
+    return 0;
+  }
 }
 
 /// Réponse rapide ou « lu » depuis la notification, même appli fermée : envoi direct au serveur.

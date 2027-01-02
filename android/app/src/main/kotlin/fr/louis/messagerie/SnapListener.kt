@@ -128,7 +128,7 @@ class SnapListener : NotificationListenerService() {
     }
 
     private fun isMessagesChannel(n: Notification?): Boolean =
-        n != null && android.os.Build.VERSION.SDK_INT >= 26 && n.channelId == MESSAGES_CHANNEL
+        n != null && android.os.Build.VERSION.SDK_INT >= 26 && (n.channelId == MESSAGES_CHANNEL || n.channelId == fr.louis.bandeau.Bandeau.CANAL)
 
     private fun clearSet(): Set<String> =
         getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(CLEAR, emptySet()) ?: emptySet()

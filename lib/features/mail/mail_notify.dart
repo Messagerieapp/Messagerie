@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bandeau/bandeau.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
@@ -57,8 +58,11 @@ Future<void> checkMailInBackground(
   }
 }
 
-Future<void> showMailNotification(FlutterLocalNotificationsPlugin plugin, MailItem m) => plugin.show(
-      id: 'mail|${m.account}|${m.uid}'.hashCode,
+Future<void> showMailNotification(FlutterLocalNotificationsPlugin plugin, MailItem m) async {
+  final id = 'mail|${m.account}|${m.uid}'.hashCode;
+  final stay = await bannerStaySeconds();
+  await plugin.show(
+      id: id,
       title: '✉️ ${m.fromName.isEmpty ? m.fromEmail : m.fromName}',
       body: m.subject,
       payload: jsonEncode({'mail': m.account}),
@@ -71,10 +75,13 @@ Future<void> showMailNotification(FlutterLocalNotificationsPlugin plugin, MailIt
           category: AndroidNotificationCategory.email,
           styleInformation: BigTextStyleInformation(m.subject, summaryText: m.account),
           when: m.date.millisecondsSinceEpoch,
+          fullScreenIntent: stay > 0,
         ),
         windows: const WindowsNotificationDetails(),
       ),
     );
+  if (stay > 0) await endBannerAfter(id, stay);
+}
 
 /// Ajoute ou retire un expéditeur important (synchronisé sur tous les appareils).
 Future<void> setImportantSender(String email, bool on) async {

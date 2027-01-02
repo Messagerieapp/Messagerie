@@ -46,6 +46,8 @@ class AppSettings {
   int undoSendSeconds;
   /// Bouton « Copier le code » sur la notification d'un message qui contient un code.
   bool copyCodes;
+  /// Bandeau d'une notification en haut de l'écran (Android) : combien de secondes, 0 = durée d'Android (5 s environ).
+  int bannerSeconds;
   /// Colis attendus dans le bandeau de l'accueil ; « Traduire » sous les messages étrangers (Android).
   bool parcelBanner;
   bool translateButton;
@@ -80,6 +82,7 @@ class AppSettings {
     this.replyReminderHours = 3,
     this.undoSendSeconds = 5,
     this.copyCodes = true,
+    this.bannerSeconds = 10,
     this.chatBackground,
     this.parcelBanner = true,
     this.translateButton = true,
@@ -134,6 +137,7 @@ class AppSettings {
       replyReminderHours: (j['replyReminderHours'] as num?)?.toInt() ?? 3,
       undoSendSeconds: (j['undoSendSeconds'] as num?)?.toInt() ?? 5,
       copyCodes: (j['copyCodes'] as bool?) ?? true,
+      bannerSeconds: (j['bannerSeconds'] as num?)?.toInt() ?? 10,
       chatBackground: j['chatBackground'] as String?,
       parcelBanner: (j['parcelBanner'] as bool?) ?? true,
       translateButton: (j['translateButton'] as bool?) ?? true,
@@ -168,6 +172,7 @@ class AppSettings {
         'replyReminderHours': replyReminderHours,
         'undoSendSeconds': undoSendSeconds,
         'copyCodes': copyCodes,
+        'bannerSeconds': bannerSeconds,
         'chatBackground': ?chatBackground,
         'parcelBanner': parcelBanner,
         'translateButton': translateButton,

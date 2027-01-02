@@ -648,6 +648,17 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                     ),
                     _Row(
+                      leading: const _Icon(Icons.timer_outlined, Color(0xFF007AFF)),
+                      title: 'Durée du bandeau',
+                      value: bannerChoices['${s.bannerSeconds}'] ?? '${s.bannerSeconds} secondes',
+                      onTap: () async {
+                        final v = await _choose(context, 'Le bandeau reste en haut de l\'écran', '${s.bannerSeconds}', bannerChoices);
+                        if (v == null) return;
+                        s.bannerSeconds = int.parse(v);
+                        _save();
+                      },
+                    ),
+                    _Row(
                       leading: const _Icon(Icons.mail_outline, Color(0xFF007AFF)),
                       title: 'E-mails',
                       value: switch (s.mailNotify) { 'all' => 'Tous', 'important' => 'Importants', _ => 'Aucune' },

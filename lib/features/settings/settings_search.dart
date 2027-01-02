@@ -81,6 +81,9 @@ final List<SettingsEntry> settingsIndex = [
       ['annuler', 'envoi', 'envoyer', 'erreur', 'secondes', 'delai'], section: 'Conversations'),
   SettingsEntry('Copier le code', 'Réglages › Notifications', Icons.password_rounded,
       ['code', 'sms', 'banque', 'copier', 'verification', 'notification'], section: 'Notifications'),
+  if (Notifications.isAndroid)
+    SettingsEntry('Durée du bandeau', 'Réglages › Notifications', Icons.timer_outlined,
+        ['duree', 'bandeau', 'notification', 'notif', 'temps', 'secondes', 'longtemps', 'popup'], section: 'Notifications'),
   SettingsEntry('Conversations bloquées', 'Réglages › Conversations', Icons.block, ['bloquer', 'bloque', 'spam', 'harcelement', 'indesirable'],
       page: () => const BlockedPage()),
   SettingsEntry('Pro / perso et horaires', 'Réglages', Icons.work_outline,
