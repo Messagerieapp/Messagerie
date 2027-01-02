@@ -10,8 +10,8 @@ def crop(i): return i.crop((0,int(H*.05),W,int(H*.17)))
 def base():
     bc('vide'); sh('cmd statusbar collapse'); sh('input keyevent HOME'); time.sleep(3); return crop(shot())
 def vu(i,b): return sum(ImageStat.Stat(ImageChops.difference(crop(i),b)).mean)>12
-def trace(nom,s,dur,act=None,imgs=()):
-    b=base(); bc('poste',id=1,s=s); t0=time.time(); out=[]; done=set()
+def trace(nom,s,dur,act=None,imgs=(),v=-1):
+    b=base(); bc('poste',id=1,s=s,v=v); t0=time.time(); out=[]; done=set()
     while time.time()-t0<dur:
         t=time.time()-t0
         if act and t>=act[0] and 'a' not in done: done.add('a'); act[1]()
@@ -22,22 +22,17 @@ def trace(nom,s,dur,act=None,imgs=()):
     bc('etat'); print('==',nom,' '.join(out),'|',sh("logcat -d -s ESSAI | tail -1").strip(),flush=True)
 sh('pm grant essai.bandeau android.permission.POST_NOTIFICATIONS'); sh('settings put global heads_up_notifications_enabled 1')
 print(sh('getprop ro.build.version.release; getprop ro.build.version.sdk; cmd appops get essai.bandeau USE_FULL_SCREEN_INTENT; settings get global cached_apps_freezer'))
-def repondre():
+P=[None]
+def bouton():
     x=subprocess.run('adb exec-out uiautomator dump --windows /dev/tty',shell=True,capture_output=True,text=True).stdout
-    m=re.search(r'text="(?:Répondre|RÉPONDRE)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x) or re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="Répondre"',x)
-    print('bouton',m and m.groups(),flush=True)
-    if m:
-        a=list(map(int,m.groups())); sh(f'input tap {(a[0]+a[2])//2} {(a[1]+a[3])//2}'); time.sleep(1.5); sh('input text bonjour')
-def haut(): sh(f'input swipe {W//2} {int(H*.12)} {W//2} 5 150')
+    m=re.search(r'text="Répondre"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x); print('bouton',m and m.groups(),flush=True)
+    if m: a=list(map(int,m.groups())); P[0]=((a[0]+a[2])//2,(a[1]+a[3])//2)
+def repondre(): sh('input tap %d %d; sleep 1; input text bonjour'%P[0])
 trace('chauffe',12,8)
-trace('tenu12',12,17)
-trace('reponse',12,20,(2,repondre),imgs=(6,16))
-sh('input keyevent BACK')
-sh('cmd appops set essai.bandeau USE_FULL_SCREEN_INTENT deny')
-trace('refuse12',12,18,imgs=(9,))
-sh('cmd appops set essai.bandeau USE_FULL_SCREEN_INTENT allow')
-trace('tenu20',20,25)
-trace('balaye',12,18,(3,haut),imgs=(9,))
-# verrouille : l'activite ne doit jamais s'ouvrir
-sh('locksettings set-disabled false'); sh('logcat -c'); sh('input keyevent SLEEP'); time.sleep(3); bc('poste',id=2,s=10); time.sleep(3)
-print('== verrou', sh('logcat -d -s ESSAI'), sh('dumpsys power | grep mWakefulness='),flush=True)
+trace('repere',12,10,(1,bouton))
+for v in (0,1,2,3,4):
+    trace(f'v{v}',9,16,(1,repondre),imgs=(7,14),v=v); sh('input keyevent BACK; input keyevent BACK')
+trace('v1-sans-reponse',9,20,v=1)
+trace('v2-sans-reponse',9,16,v=2)
+# brouillon garde dans le volet ?
+trace('brouillon',9,13,(1,repondre),v=2); sh('cmd statusbar expand-notifications'); time.sleep(2); img('volet',shot())
