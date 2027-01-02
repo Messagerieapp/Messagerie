@@ -30,10 +30,13 @@ def bouton():
 def repondre(): sh('input tap %d %d; sleep 1; input text bonjour'%P[0])
 trace('chauffe',12,8)
 trace('repere',12,10,(1,bouton))
-trace('tenu12',12,17)
-trace('tenu30',30,35)
-for n in (14,18):
-    trace(f'reponse{n}',n,n+7,(2,repondre),imgs=(8,n+5)); sh('input keyevent BACK; input keyevent BACK')
-for v in (0,1,2):
-    trace(f'v{v}',11,18,(2,repondre),imgs=(16,),v=v); sh('input keyevent BACK; input keyevent BACK')
-trace('v2-sans-reponse',9,18,v=2)
+while float(sh('cut -d" " -f1 /proc/uptime'))<210: time.sleep(5)  # Android retient les bandeaux 2 min apres un demarrage
+trace('normal',0,9)
+trace('tenu12',12,16)
+trace('reponse14',14,20,(2,repondre),imgs=(8,18)); sh('input keyevent BACK; input keyevent BACK')
+trace('balaye',12,16,(2.5,haut))
+trace('relance',10,20,(5,lambda: bc('poste',id=1,s=10)))
+trace('tenu30',30,34)
+time.sleep(25)
+sh('cmd appops set essai.bandeau USE_FULL_SCREEN_INTENT deny')
+trace('refuse12',12,16)
