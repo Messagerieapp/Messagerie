@@ -1987,7 +1987,7 @@ class AppStore extends ChangeNotifier {
     }.toList()
       ..sort();
     final names = notifNamesJson();
-    final notif = '${settings.copyCodes}|${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}|${names.hashCode}';
+    final notif = '${settings.copyCodes}|${settings.bannerSeconds}|${settings.notifyReactions}|${settings.mailNotify}|${settings.importantSenders.join(',')}|${names.hashCode}';
     final stamp = '${blocked.join(',')}|${pro.join(',')}|$rule|$notif|$muted|${favRooms.join(',')}';
     if (stamp == _mutedStamp) return;
     _mutedStamp = stamp;
@@ -2000,6 +2000,7 @@ class AppStore extends ChangeNotifier {
     // lus par l'arrière-plan (appli fermée) : réactions, e-mails
     await p.setBool('notifyReactions', settings.notifyReactions);
     await p.setBool('copyCodes', settings.copyCodes);
+    await p.setInt('bannerSeconds', settings.bannerSeconds);
     await p.setString('mailNotify', settings.mailNotify);
     await p.setStringList('importantSenders', settings.importantSenders);
     await p.setString('notifNames', names);

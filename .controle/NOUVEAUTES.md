@@ -11,6 +11,9 @@ Sans section pour la version, les titres des commits servent de liste (moins lis
 
 
 
+## 2.10.37
+- Notifications : le bandeau en haut de l'écran reste maintenant 10 secondes au lieu de 5 environ. Tu choisis la durée, de 5 secondes à 1 minute : Réglages → Notifications → Durée du bandeau.
+
 ## 2.10.36
 - Notifications : « Répondre » est maintenant à droite, sous le pouce, et « Marquer comme lu » à gauche.
 

@@ -97,6 +97,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.4.1"
+  bandeau:
+    dependency: "direct main"
+    description:
+      path: "packages/bandeau"
+      relative: true
+    source: path
+    version: "1.0.0"
   basic_utils:
     dependency: transitive
     description:
