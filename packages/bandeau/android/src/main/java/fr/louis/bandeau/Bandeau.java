@@ -20,19 +20,16 @@ import java.util.Map;
 /**
  * Durée du bandeau de notification. Android le retire de lui-même au bout de 5 s environ et n'offre pas de
  * réglage par appli, mais il laisse en place une notification « prioritaire » (fullScreenIntent). On s'en sert
- * téléphone déverrouillé seulement. À la fin choisie, la même notification est reposée sans
- * priorité, sur un canal sans son : Android reprend alors la main et replie le bandeau.
+ * téléphone déverrouillé seulement. Cinq secondes avant la fin choisie, la même notification est reposée sans
+ * priorité, sur un canal sans son : Android reprend alors son compte à rebours habituel et replie le bandeau.
  * (La reposer « silencieuse » la replierait aussi, mais couperait une réponse en train d'être écrite dans le
  * bandeau. Ici Android attend la fin de la réponse, et ne la remontre pas si on l'a balayée vers le haut.)
  */
 public final class Bandeau {
     /** Canal de la notification reposée : bandeau permis, ni son ni vibration. */
     public static final String CANAL = "messages_suite";
-    /**
-     * Une fois la priorité retirée, Android 15 et avant compte encore 5 s ; les plus récents replient aussitôt
-     * (les 5 s sont comptées depuis l'arrivée du message). Vérifié sur émulateurs.
-     */
-    private static final long ANDROID_MS = Build.VERSION.SDK_INT >= 36 ? 0 : 5_000;
+    /** Une fois la priorité retirée, Android garde encore le bandeau sa durée habituelle. */
+    private static final long ANDROID_MS = 5_000;
     private static final int JOB_BASE = 0x42000000;
     private static final int FLAG_FSI_REFUSE = 0x00004000; // Notification.FLAG_FSI_REQUESTED_BUT_DENIED (Android 14)
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -82,7 +79,7 @@ public final class Bandeau {
         synchronized (FINS) {
             Long prevu = FINS.get(id);
             if (prevu != null && prevu != at) return; // un message plus récent a relancé la durée
-            FINS.remove(id);
+            FINS.put(id, 0L); // fait : le minuteur et la tâche ne la reposent pas deux fois
         }
         replier(ctx, id);
     }

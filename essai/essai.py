@@ -2,7 +2,7 @@ import subprocess, time, io, base64, re
 from PIL import Image, ImageChops, ImageStat
 def sh(c): return subprocess.run(['adb','shell',c],capture_output=True,text=True).stdout
 def shot(): return Image.open(io.BytesIO(subprocess.run(['adb','exec-out','screencap','-p'],capture_output=True).stdout)).convert('RGB')
-def bc(cmd,**k): sh('am broadcast -n essai.bandeau/.R --es cmd '+cmd+''.join(f' --ei {a} {b}' for a,b in k.items()))
+def bc(cmd,**k): sh(('' if cmd!='poste' else 'nohup ')+'am broadcast -n essai.bandeau/.R --es cmd '+cmd+''.join(f' --ei {a} {b}' for a,b in k.items())+(' >/dev/null 2>&1 &' if cmd=='poste' else ''))
 def img(n,i):
     i=i.copy(); i.thumbnail((270,600)); b=io.BytesIO(); i.save(b,'JPEG',quality=45); print('IMG',n,base64.b64encode(b.getvalue()).decode(),flush=True)
 W,H=map(int,re.findall(r'(\d+)x(\d+)',sh('wm size'))[-1])
@@ -30,9 +30,10 @@ def bouton():
 def repondre(): sh('input tap %d %d; sleep 1; input text bonjour'%P[0])
 trace('chauffe',12,8)
 trace('repere',12,10,(1,bouton))
-for v in (0,1,2,3,4):
-    trace(f'v{v}',9,16,(1,repondre),imgs=(7,14),v=v); sh('input keyevent BACK; input keyevent BACK')
-trace('v1-sans-reponse',9,20,v=1)
-trace('v2-sans-reponse',9,16,v=2)
-# brouillon garde dans le volet ?
-trace('brouillon',9,13,(1,repondre),v=2); sh('cmd statusbar expand-notifications'); time.sleep(2); img('volet',shot())
+trace('tenu12',12,17)
+trace('tenu30',30,35)
+for n in (14,18):
+    trace(f'reponse{n}',n,n+7,(2,repondre),imgs=(8,n+5)); sh('input keyevent BACK; input keyevent BACK')
+for v in (0,1,2):
+    trace(f'v{v}',11,18,(2,repondre),imgs=(16,),v=v); sh('input keyevent BACK; input keyevent BACK')
+trace('v2-sans-reponse',9,18,v=2)
