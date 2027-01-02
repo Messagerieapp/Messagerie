@@ -100,6 +100,7 @@ public final class Bandeau {
                 Notification suite = Notification.Builder.recoverBuilder(ctx, n)
                         .setFullScreenIntent(null, false)
                         .setChannelId(CANAL)
+                        .setOnlyAlertOnce(!possible(ctx)) // verrouillé entre-temps : ne pas rallumer l'écran
                         .build();
                 suite.flags &= ~FLAG_FSI_REFUSE;
                 nm.notify(sbn.getTag(), id, suite);
