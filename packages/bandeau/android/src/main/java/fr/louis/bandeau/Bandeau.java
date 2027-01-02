@@ -20,16 +20,19 @@ import java.util.Map;
 /**
  * Durée du bandeau de notification. Android le retire de lui-même au bout de 5 s environ et n'offre pas de
  * réglage par appli, mais il laisse en place une notification « prioritaire » (fullScreenIntent). On s'en sert
- * téléphone déverrouillé seulement. Cinq secondes avant la fin choisie, la même notification est reposée sans
- * priorité, sur un canal sans son : Android reprend alors son compte à rebours habituel et replie le bandeau.
+ * téléphone déverrouillé seulement. À la fin choisie, la même notification est reposée sans
+ * priorité, sur un canal sans son : Android reprend alors la main et replie le bandeau.
  * (La reposer « silencieuse » la replierait aussi, mais couperait une réponse en train d'être écrite dans le
  * bandeau. Ici Android attend la fin de la réponse, et ne la remontre pas si on l'a balayée vers le haut.)
  */
 public final class Bandeau {
     /** Canal de la notification reposée : bandeau permis, ni son ni vibration. */
     public static final String CANAL = "messages_suite";
-    /** Durée habituelle d'Android, qui finit le travail. */
-    private static final long ANDROID_MS = 5_000;
+    /**
+     * Une fois la priorité retirée, Android 15 et avant compte encore 5 s ; les plus récents replient aussitôt
+     * (les 5 s sont comptées depuis l'arrivée du message). Vérifié sur émulateurs.
+     */
+    private static final long ANDROID_MS = Build.VERSION.SDK_INT >= 36 ? 0 : 5_000;
     private static final int JOB_BASE = 0x42000000;
     private static final int FLAG_FSI_REFUSE = 0x00004000; // Notification.FLAG_FSI_REQUESTED_BUT_DENIED (Android 14)
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -84,14 +87,15 @@ public final class Bandeau {
         replier(ctx, id);
     }
 
-    /** Même notification, sans priorité ni son : Android la replie tout seul au bout de sa durée habituelle. */
+    /** Même notification, sans priorité ni son : Android la replie tout seul. */
     static void replier(Context ctx, int id) {
         try {
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             for (StatusBarNotification sbn : nm.getActiveNotifications()) {
                 if (sbn.getId() != id) continue;
                 Notification n = sbn.getNotification();
-                if (n.fullScreenIntent == null) continue; // déjà fait, ou jamais prolongée
+                // permission « plein écran » refusée : Android a mis ce drapeau à la place de l'intention
+                if (n.fullScreenIntent == null && (n.flags & FLAG_FSI_REFUSE) == 0) continue; // déjà fait, ou jamais prolongée
                 NotificationChannel c = new NotificationChannel(CANAL, "Messages (fin du bandeau, sans son)", NotificationManager.IMPORTANCE_HIGH);
                 c.setSound(null, null);
                 c.enableVibration(false);
